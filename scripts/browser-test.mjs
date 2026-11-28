@@ -1,0 +1,54 @@
+import { chromium } from 'playwright';
+import { spawn } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const port = 18462;
+const url = 'http://127.0.0.1:'+port;
+const server = spawn('python3', ['-m','http.server',String(port),'--bind','127.0.0.1','--directory','public'], {stdio:'ignore'});
+let browser;
+try {
+  for (let i=0; i<50; i++) {
+    try { if ((await fetch(url)).ok) break; } catch {}
+    if(i===49) throw new Error('Preview server did not start');
+    await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  await mkdir('artifacts',{recursive:true});
+  browser = await chromium.launch({headless:true});
+  for (const width of [1440, 768, 430, 390, 375, 320]) {
+    const page = await browser.newPage({viewport:{width,height:1000}});
+    const errors=[];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(url+'/');
+    const toggle=page.getByRole('button',{name:'Products'});
+    await toggle.click();
+    const link=page.locator('#product-list a');
+    assert.equal(await link.isVisible(),true);
+    const box=await page.locator('#product-list').boundingBox();
+    assert.ok(box.x>=0 && box.x+box.width<=width,'menu clipped at '+width);
+    assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+    await page.keyboard.press('Escape');
+    assert.equal(await link.isVisible(),false);
+    assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+    await toggle.click();
+    await link.click();
+    assert.ok(page.url().endsWith('/products/weblibrary/'));
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'overflow '+width);
+    await page.goto(url+'/');
+    await toggle.click();
+    await page.locator('#hero-title').click();
+    assert.equal(await link.isVisible(),false);
+    if (width===1440 || width===375) {
+      await page.screenshot({path:'artifacts/landing-'+width+'.png',fullPage:true});
+      await toggle.click();
+      await page.screenshot({path:'artifacts/products-'+width+'.png'});
+    }
+    await page.goto(url+'/privacy/');
+    assert.ok(await page.getByRole('heading',{name:'Privacy Policy',exact:true}).isVisible());
+    assert.equal(errors.length,0);
+    await page.close();
+    console.log('Browser passed:',width);
+  }
+} finally {
+  if(browser) await browser.close();
+  server.kill();
+}
