@@ -2,7 +2,7 @@
 
 **SwordLab's official website and shared product backend platform**, intended for [swordlab.dev](https://swordlab.dev).
 
-SwordLab builds independent software products. This repository brings their public web experiences and backend services together in one modular Cloudflare Workers application. Product clients can remain in their own repositories and release independently.
+Our studio motto is **Software, thoughtfully crafted.** SwordLab builds independent software products. This repository brings their public web experiences and backend services together in one modular Cloudflare Workers application. Product clients can remain in their own repositories and release independently.
 
 ## Scope
 
@@ -39,7 +39,7 @@ npm run preview
 
 Open http://localhost:8080. The build currently refreshes the permanent WebLibrary product page from the home page. Once the home becomes a studio overview, maintain product pages independently using shared components.
 
-GitHub Actions runs static tests and Chromium checks at desktop and mobile widths. Screenshots are available as the `swordlab-page-preview` CI artifact.
+GitHub Actions runs static tests and Chromium checks at desktop and mobile widths. Dark and light theme screenshots are available as the `swordlab-page-preview` CI artifact.
 
 ## Deployment
 

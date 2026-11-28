@@ -14,6 +14,7 @@ jobs:
           node-version: '22'
       - run: npm test
       - run: node --check public/assets/site.js
+      - run: node --check public/assets/theme.js
   browser:
     runs-on: ubuntu-24.04
     steps:

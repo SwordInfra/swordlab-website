@@ -15,10 +15,20 @@ try {
   await mkdir('artifacts',{recursive:true});
   browser = await chromium.launch({headless:true});
   for (const width of [1440, 768, 430, 390, 375, 320]) {
-    const page = await browser.newPage({viewport:{width,height:1000}});
+    const page = await browser.newPage({viewport:{width,height:1000},colorScheme:'dark'});
     const errors=[];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(url+'/');
+    assert.equal(await page.title(),'SwordLab - Software, thoughtfully crafted');
+    const root=page.locator('html');
+    assert.equal(await root.getAttribute('data-theme'),'dark');
+    const theme=page.getByRole('button',{name:'Switch to light mode'});
+    await theme.click();
+    assert.equal(await root.getAttribute('data-theme'),'light');
+    await page.reload();
+    assert.equal(await root.getAttribute('data-theme'),'light');
+    await page.getByRole('button',{name:'Switch to dark mode'}).click();
+    assert.equal(await root.getAttribute('data-theme'),'dark');
     const toggle=page.getByRole('button',{name:'Products'});
     await toggle.click();
     const link=page.locator('#product-list a');
@@ -32,6 +42,7 @@ try {
     await toggle.click();
     await link.click();
     assert.ok(page.url().endsWith('/products/weblibrary/'));
+    assert.equal(await page.title(),'WebLibrary - SwordLab');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'overflow '+width);
     await page.goto(url+'/');
     await toggle.click();
@@ -41,9 +52,13 @@ try {
       await page.screenshot({path:'artifacts/landing-'+width+'.png',fullPage:true});
       await toggle.click();
       await page.screenshot({path:'artifacts/products-'+width+'.png'});
+      await page.keyboard.press('Escape');
+      await page.getByRole('button',{name:'Switch to light mode'}).click();
+      await page.screenshot({path:'artifacts/light-'+width+'.png',fullPage:true});
     }
     await page.goto(url+'/privacy/');
     assert.ok(await page.getByRole('heading',{name:'Privacy Policy',exact:true}).isVisible());
+    assert.equal(await root.getAttribute('data-theme'),width===1440||width===375?'light':'dark');
     assert.equal(errors.length,0);
     await page.close();
     console.log('Browser passed:',width);
