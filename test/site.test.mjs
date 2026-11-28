@@ -5,7 +5,9 @@ const read = path => readFile(new URL('../public/'+path, import.meta.url), 'utf8
 test('home and permanent product route share the current landing design', async () => {
   const home = await read('index.html');
   const product = await read('products/weblibrary/index.html');
-  assert.equal(product, home.replace('https://swordlab.dev/"', 'https://swordlab.dev/products/weblibrary/"'));
+  assert.equal(product, home.replace('https://swordlab.dev/"', 'https://swordlab.dev/products/weblibrary/"').replace('SwordLab - Software, designed with humanity', 'WebLibrary - SwordLab').replace('SwordLab creates software designed with humanity. Discover our products, starting with WebLibrary.', 'WebLibrary by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
+  assert.match(home, /<title>SwordLab - Software, designed with humanity<\/title>/);
+  assert.match(product, /<title>WebLibrary - SwordLab<\/title>/);
   assert.match(home, /aria-controls="product-list"/);
   assert.match(home, /href="\/products\/weblibrary\/"/);
   assert.match(home, /Cloud sync is planned, not yet available/);
@@ -29,4 +31,18 @@ test('published privacy content states current local-only behavior in both langu
   assert.match(policy, /WebLibrary offers no cloud synchronization/);
   assert.match(policy, /WebLibrary 不提供云端同步/);
   assert.match(policy, /mailto:dj@swordlab.dev/);
+});
+
+test('both landing and policy pages load the shared theme initializer', async () => {
+  for (const page of ['index.html','products/weblibrary/index.html','privacy/index.html']) {
+    const html=await read(page);
+    assert.match(html, /<script src="\/assets\/theme.js"><\/script>/);
+    assert.match(html, /class="theme-toggle"/);
+  }
+});
+
+test('Cloudflare config supports branch Preview builds', async () => {
+  const config = JSON.parse(await readFile(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
+  assert.ok(config.previews && typeof config.previews === 'object' && !Array.isArray(config.previews), 'wrangler preview requires a previews configuration block');
+  assert.equal(config.assets.directory, './public');
 });
