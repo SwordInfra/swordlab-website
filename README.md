@@ -1,27 +1,57 @@
-# SwordLab / WebLibrary Server
+# SwordLab Website
 
-The public website for SwordLab, intended for **swordlab.dev**, and the future home of WebLibrary backend services. The first version is a dependency-free static site for Cloudflare Workers Static Assets.
+**SwordLab's official website and shared product backend platform**, intended for [swordlab.dev](https://swordlab.dev).
 
-## Site structure
+SwordLab builds independent software products. This repository brings their public web experiences and backend services together in one modular Cloudflare Workers application. Product clients can remain in their own repositories and release independently.
 
-- `/` — SwordLab home; features WebLibrary while it is the only product.
-- `/products/weblibrary/` — permanent product landing route.
-- `/privacy/` — bilingual WebLibrary privacy policy from the browser extension (main, ab65601).
-- `/assets/` — shared styling, navigation and brand assets.
+## Scope
 
-The WebLibrary product page and home share a single initial layout. Run `npm run build` after editing the home page to refresh the product page. When SwordLab gains more products, the home can become a studio overview while retaining the product URL. Extend the Products menu at that time.
+- Studio website, product discovery and product landing pages.
+- Product-specific privacy policies, support information and public resources.
+- Shared backend capabilities such as authentication, account management and infrastructure, as needed.
+- Independent product service modules, with clear API and data ownership boundaries.
+
+## Products
+
+| Product | Client | Product page | Backend |
+| --- | --- | --- | --- |
+| WebLibrary | [Browser extension](https://github.com/SwordInfra/WebLibrary) | `/products/weblibrary/` | Planned |
+
+WebLibrary is the first product on the platform, not the platform itself. While it is the only product, the home page features it; additional products can be introduced without changing existing product URLs.
+
+## Architecture
+
+One Cloudflare Workers deployment serves static assets and, as product services are introduced, backend API requests. Shared infrastructure is reusable across products, while product-specific code and data remain logically isolated.
+
+See [platform architecture](docs/architecture.md) for the intended module boundaries, routes and deployment model.
+
+The current implementation contains the public website, product navigation, WebLibrary landing page and its bilingual privacy policy. Authentication, product APIs, D1 and R2 bindings are planned, not implemented.
 
 ## Development
 
-Node.js 22+ and Python 3:
+Requires Node.js 22+ and Python 3.
 
 ```sh
+npm run build
 npm test
 npm run preview
 ```
 
-Open http://localhost:8080. For Cloudflare preview, run `npx wrangler dev`; deployment uses `npx wrangler deploy` after the Cloudflare account is configured. Bind `swordlab.dev` as a Worker custom domain in Cloudflare after DNS/account ownership is verified. No deployment, DNS changes, authentication, sync API or storage is included in this initial milestone.
+Open http://localhost:8080. The build currently refreshes the permanent WebLibrary product page from the home page. Once the home becomes a studio overview, maintain product pages independently using shared components.
 
-The browser extension remains local-first; store links are intentionally not shown until actual store listing URLs are available. Keep the privacy page in sync with the extension's shipped policy whenever data handling changes.
+GitHub Actions runs static tests and Chromium checks at desktop and mobile widths. Screenshots are available as the `swordlab-page-preview` CI artifact.
 
-GitHub Actions also runs the landing page in Chromium at desktop and mobile viewport widths. Desktop/mobile screenshots and the Products dropdown preview are attached to the CI run as the `swordlab-page-preview` artifact.
+## Deployment
+
+The target is one Cloudflare Worker named `swordlab-website` with the custom domain `swordlab.dev`.
+
+```sh
+npx wrangler dev
+npx wrangler deploy
+```
+
+Cloudflare account configuration and custom-domain binding must be completed before production deployment. The repository does not automatically deploy or change DNS.
+
+## Contribution workflow
+
+All changes must use a dedicated branch and a pull request targeting `main`. Never push directly to `main`; merge only after all required CI checks pass. See [AGENTS.md](AGENTS.md).
