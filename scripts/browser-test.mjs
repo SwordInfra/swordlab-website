@@ -19,7 +19,7 @@ try {
     const errors=[];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(url+'/');
-    assert.equal(await page.title(),'SwordLab - Software, thoughtfully crafted');
+    assert.equal(await page.title(),'SwordLab - Software, designed with humanity');
     const root=page.locator('html');
     assert.equal(await root.getAttribute('data-theme'),'dark');
     const theme=page.getByRole('button',{name:'Switch to light mode'});

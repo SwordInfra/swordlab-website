@@ -5,8 +5,8 @@ const read = path => readFile(new URL('../public/'+path, import.meta.url), 'utf8
 test('home and permanent product route share the current landing design', async () => {
   const home = await read('index.html');
   const product = await read('products/weblibrary/index.html');
-  assert.equal(product, home.replace('https://swordlab.dev/"', 'https://swordlab.dev/products/weblibrary/"').replace('SwordLab - Software, thoughtfully crafted', 'WebLibrary - SwordLab').replace('SwordLab creates thoughtfully crafted software for everyday life. Discover our products, starting with WebLibrary.', 'WebLibrary by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
-  assert.match(home, /<title>SwordLab - Software, thoughtfully crafted<\/title>/);
+  assert.equal(product, home.replace('https://swordlab.dev/"', 'https://swordlab.dev/products/weblibrary/"').replace('SwordLab - Software, designed with humanity', 'WebLibrary - SwordLab').replace('SwordLab creates software designed with humanity. Discover our products, starting with WebLibrary.', 'WebLibrary by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
+  assert.match(home, /<title>SwordLab - Software, designed with humanity<\/title>/);
   assert.match(product, /<title>WebLibrary - SwordLab<\/title>/);
   assert.match(home, /aria-controls="product-list"/);
   assert.match(home, /href="\/products\/weblibrary\/"/);

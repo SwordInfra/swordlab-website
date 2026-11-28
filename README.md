@@ -2,7 +2,7 @@
 
 **SwordLab's official website and shared product backend platform**, intended for [swordlab.dev](https://swordlab.dev).
 
-Our studio motto is **Software, thoughtfully crafted.** SwordLab builds independent software products. This repository brings their public web experiences and backend services together in one modular Cloudflare Workers application. Product clients can remain in their own repositories and release independently.
+Our studio motto is **Software, designed with humanity.** SwordLab builds independent software products. This repository brings their public web experiences and backend services together in one modular Cloudflare Workers application. Product clients can remain in their own repositories and release independently.
 
 ## Scope
 
