@@ -45,6 +45,8 @@ GitHub Actions runs static tests and Chromium checks at desktop and mobile width
 
 The target is one Cloudflare Worker named `swordlab-website` with the custom domain `swordlab.dev`.
 
+Non-production branches use Cloudflare Worker Previews (`npx wrangler preview`). The empty `previews` block in `wrangler.jsonc` is required even for an assets-only Worker. Keep production bindings out of Preview-specific configuration.
+
 ```sh
 npx wrangler dev
 npx wrangler deploy

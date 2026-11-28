@@ -40,3 +40,9 @@ test('both landing and policy pages load the shared theme initializer', async ()
     assert.match(html, /class="theme-toggle"/);
   }
 });
+
+test('Cloudflare config supports branch Preview builds', async () => {
+  const config = JSON.parse(await readFile(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
+  assert.ok(config.previews && typeof config.previews === 'object' && !Array.isArray(config.previews), 'wrangler preview requires a previews configuration block');
+  assert.equal(config.assets.directory, './public');
+});

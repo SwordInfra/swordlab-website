@@ -4,5 +4,6 @@
   "assets": {
     "directory": "./public",
     "html_handling": "auto-trailing-slash"
-  }
+  },
+  "previews": {}
 }
