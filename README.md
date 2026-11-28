@@ -50,7 +50,7 @@ npx wrangler dev
 npx wrangler deploy
 ```
 
-Cloudflare account configuration and custom-domain binding must be completed before production deployment. The repository does not automatically deploy or change DNS.
+Cloudflare account configuration and custom-domain binding must be completed before production deployment. A legacy Cloudflare Pages integration currently reports preview deployments under the project name `weblibrary-server`. It is not the target Worker deployment. Verify the existing Pages project and domain bindings before migrating to Workers; this change does not alter Cloudflare resources or DNS.
 
 ## Contribution workflow
 

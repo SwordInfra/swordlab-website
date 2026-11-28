@@ -4,7 +4,7 @@
 
 SwordLab Website is a modular platform deployed as a single Cloudflare Worker. Workers Static Assets serve public pages, while a Worker entry point will handle API requests when backend modules are added. A single deployment is an operational choice, not permission for products to depend on each other's business logic.
 
-The public domain is intended to be `swordlab.dev`. No production deployment or domain binding is established by this document.
+The public domain is intended to be `swordlab.dev`. An existing Cloudflare Pages integration reports previews under the legacy project name `weblibrary-server`. The target architecture is a Worker; migration and domain binding are separate deployment tasks. No Cloudflare resources or DNS are changed by this document.
 
 ## Routes
 
