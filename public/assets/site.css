@@ -218,6 +218,14 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
   .record { gap: 9px; padding: 10px 0; }
   .availability-inner { padding: 23px; }
 }
+/* Keep the account entry and product menu usable on very narrow screens. */
+@media (max-width: 360px) {
+  .nav { gap: 8px; }
+  .wordmark { font-size: 23px; }
+  .nav nav { gap: 8px; font-size: 13px; }
+  .menu-toggle { gap: 4px; }
+  .theme-toggle { width: 32px; height: 32px; }
+}
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition: none !important; }

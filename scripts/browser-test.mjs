@@ -50,6 +50,17 @@ try {
     await page.getByRole('button',{name:'Switch to light mode'}).click();
     await assertSlogansFit();
     await page.getByRole('button',{name:'Switch to dark mode'}).click();
+    async function assertNavigationFits() {
+      const account = page.getByRole('link', {name:'Account', exact:true});
+      assert.ok(await account.isVisible());
+      assert.equal(await account.getAttribute('href'), '/account/');
+      const controls = await page.locator('.nav .wordmark, .nav .menu-toggle, .nav .nav-account, .nav .theme-toggle').evaluateAll(elements => elements.map(element => {
+        const rect = element.getBoundingClientRect();
+        return {label:element.textContent.trim() || element.getAttribute('aria-label'), fits:rect.left>=0 && rect.right<=innerWidth};
+      }));
+      for (const control of controls) assert.ok(control.fits, 'Navigation clipped at '+width+': '+control.label);
+    }
+    await assertNavigationFits();
     const toggle=page.getByRole('button',{name:'Products'});
     await toggle.click();
     const link=page.locator('#product-list a');
@@ -64,6 +75,7 @@ try {
     await link.click();
     assert.ok(page.url().endsWith('/products/weblibrary/'));
     assert.equal(await page.title(),'WebLibrary - SwordLab');
+    await assertNavigationFits();
     await assertSlogansFit();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'overflow '+width);
     await page.goto(url+'/');
