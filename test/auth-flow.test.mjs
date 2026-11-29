@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import worker from '../src/index.mjs';
+import { digest } from '../src/shared/auth/extension.mjs';
+
+test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and logout',async()=>{
+  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'auth-test'},compatibilityDate:'2026-10-26'}));
+  const origin='https://swordlab.dev', id='a'.repeat(32), messages=[], tasks=[];
+  const db=await mf.getD1Database('AUTH_DB');
+  const env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),TURNSTILE_SECRET_KEY:'test-only',TURNSTILE_SITE_KEY:'test-site',WEBLIBRARY_EXTENSION_IDS:id,EMAIL:{send:async message=>{messages.push(message);}}};
+  const ctx={waitUntil:task=>tasks.push(task)};
+  const oldFetch=globalThis.fetch;
+  globalThis.fetch=async(input,init)=>{
+    if(String(input).includes('challenges.cloudflare.com/turnstile/v0/siteverify'))return Response.json({success:true,hostname:init.body.get('response')==='valid'?'swordlab.dev':'evil.test'});
+    return oldFetch(input,init);
+  };
+  try{
+    for(const file of ['0001_auth.sql','0002_extension.sql']){
+      const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
+      for(const stmt of sql.split(';').map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
+    }
+    const request=(path,body,headers={})=>worker.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{origin,'cf-connecting-ip':'198.51.100.10',...(body===undefined?{}:{'content-type':'application/json'}),...headers},body:body===undefined?undefined:JSON.stringify(body)}),env,ctx);
+    const credentials={email:'reader@example.test',password:'a-test-password-123'};
+    assert.equal((await request('/api/auth/sign-up/email',{name:'Reader',...credentials,turnstileToken:'wrong'})).status,400);
+    const registration=await request('/api/auth/sign-up/email',{name:'Reader',...credentials,turnstileToken:'valid'});
+    assert.equal(registration.status,200,await registration.clone().text());
+    assert.equal(messages.length,1);
+    assert.equal(messages[0].from.email,'verify@swordlab.dev');
+    assert.equal((await request('/api/auth/sign-in/email',credentials)).status,403);
+    const verification=messages[0].text.match(/https:\/\/[^\s]+/)[0];
+    const verified=await worker.fetch(new Request(verification),env,ctx);
+    assert.equal(verified.status,302,await verified.clone().text());
+    await Promise.all(tasks);
+    assert.equal(messages.filter(m=>m.subject==='Welcome to SwordLab').length,1);
+    const replayVerification=await worker.fetch(new Request(verification),env,ctx);
+    assert.equal(replayVerification.status,302);
+    await Promise.all(tasks);
+    assert.equal(messages.filter(m=>m.subject==='Welcome to SwordLab').length,1);
+    const login=await request('/api/auth/sign-in/email',credentials);
+    assert.equal(login.status,200,await login.clone().text());
+    const cookie=login.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
+    assert.match(login.headers.get('set-cookie'),/HttpOnly/i);
+    const session=await request('/api/auth/get-session',undefined,{cookie});
+    assert.equal((await session.json()).user.email,credentials.email);
+    const redirect_uri='https://'+id+'.chromiumapp.org/swordlab',verifier='v'.repeat(43);
+    const authorization={client_id:id,redirect_uri,state:'s'.repeat(43),code_challenge:await digest(verifier),code_challenge_method:'S256'};
+    assert.equal((await request('/api/account/authorize',authorization)).status,401);
+    assert.equal((await request('/api/account/authorize',authorization,{cookie,origin:'https://evil.test'})).status,403);
+    const issue=await request('/api/account/authorize',authorization,{cookie});
+    assert.equal(issue.status,200,await issue.clone().text());
+    const callback=new URL((await issue.json()).redirect);
+    assert.equal(callback.searchParams.get('state'),authorization.state);
+    const payload={client_id:id,redirect_uri,code:callback.searchParams.get('code'),code_verifier:verifier};
+    const tokenPath='/api/weblibrary/v1/account/token';
+    assert.equal((await request(tokenPath,{...payload,code_verifier:'w'.repeat(43)})).status,400);
+    const exchange=await request(tokenPath,payload);
+    assert.equal(exchange.status,200,await exchange.clone().text());
+    const token=(await exchange.json()).access_token;
+    assert.equal((await request(tokenPath,payload)).status,400);
+    const header={authorization:'Bearer '+token};
+    const me=await request('/api/weblibrary/v1/account/me',undefined,header);
+    assert.equal(me.status,200,await me.clone().text());
+    assert.equal((await me.json()).user.email,credentials.email);
+    const stored=await db.prepare('SELECT token_hash FROM extension_session').first();
+    assert.equal(stored.token_hash,await digest(token));
+    assert.equal((await request('/api/weblibrary/v1/account/logout',{},header)).status,200);
+    assert.equal((await request('/api/weblibrary/v1/account/me',undefined,header)).status,401);
+    const secondIssue=await request('/api/account/authorize',authorization,{cookie});
+    const secondCode=new URL((await secondIssue.json()).redirect).searchParams.get('code');
+    const secondExchange=await request(tokenPath,{...payload,code:secondCode});
+    assert.equal(secondExchange.status,200);
+    const secondToken=(await secondExchange.json()).access_token;
+    assert.equal((await request('/api/auth/sign-out',{},{cookie})).status,200);
+    assert.equal((await request('/api/weblibrary/v1/account/me',undefined,{authorization:'Bearer '+secondToken})).status,401);
+    const reset=await request('/api/auth/request-password-reset',{email:credentials.email});
+    assert.equal(reset.status,200,await reset.clone().text());
+    const resetMail=messages.find(m=>m.subject==='Reset your SwordLab password');
+    assert.ok(resetMail);
+    const resetLink=resetMail.text.match(/https:\/\/[^\s]+/)[0];
+    const resetRedirect=await worker.fetch(new Request(resetLink),env,ctx);
+    assert.equal(resetRedirect.status,302,await resetRedirect.clone().text());
+    const resetToken=new URL(resetRedirect.headers.get('location'),origin).searchParams.get('token');
+    assert.ok(resetToken);
+    const newPassword='a-new-password-456';
+    const changed=await request('/api/auth/reset-password',{token:resetToken,newPassword});
+    assert.equal(changed.status,200,await changed.clone().text());
+    assert.notEqual((await request('/api/auth/reset-password',{token:resetToken,newPassword:'another-password-456'})).status,200);
+    assert.equal((await request('/api/auth/sign-in/email',{email:credentials.email,password:newPassword})).status,200);
+
+  }finally{globalThis.fetch=oldFetch;await mf.dispose();}
+});

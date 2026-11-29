@@ -14,8 +14,8 @@ The public domain is intended to be `swordlab.dev`. An existing Cloudflare Pages
 | `/products/weblibrary/` | WebLibrary landing page | Implemented |
 | `/privacy/` | Existing WebLibrary privacy policy | Implemented; retain for compatibility |
 | `/products/<product>/` | Future product pages and related public information | Planned |
-| `/account/` | Shared account center | Planned |
-| `/api/auth/*` | Shared authentication endpoints | Planned |
+| `/account/` | Shared account center | Implemented (requires production bindings) |
+| `/api/auth/*` | Shared authentication endpoints | Implemented (requires production bindings) |
 | `/api/<product>/v1/*` | Versioned product APIs | Planned |
 
 ## Repository organization
@@ -46,7 +46,7 @@ src/
 migrations/             Version-controlled database schema changes
 ```
 
-These backend directories are a proposed layout, not existing implementation.
+The shared auth module and migrations are implemented; remaining product modules are planned. See [shared accounts](account.md) for the implemented routes, security model and deployment prerequisites.
 
 ## Boundaries
 

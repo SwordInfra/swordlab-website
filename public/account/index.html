@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+  <title>SwordLab Account</title><link rel="icon" href="/assets/swordlab.svg">
+  <script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/account.css"><script type="module" src="/assets/account.js"></script>
+</head>
+<body class="account-page">
+  <header class="site-header"><div class="shell nav"><a class="wordmark" href="/"><img src="/assets/swordlab.svg" width="30" height="30" alt=""><span class="brand-sword">Sword</span>Lab</a><a href="/privacy/">Privacy</a></div></header>
+  <main class="account-main">
+    <section class="account-card" aria-labelledby="account-title">
+      <div class="account-kicker">ONE ACCOUNT · SWORDLAB</div>
+      <h1 id="account-title">Sign in</h1><p id="account-intro">Your account for SwordLab products.</p>
+      <p id="account-message" role="status" aria-live="polite" hidden></p>
+      <form id="account-form" hidden>
+        <label id="name-label" hidden>Display name<input name="name" autocomplete="name" maxlength="64"></label>
+        <label id="email-label">Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+        <label id="password-label">Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+        <div id="turnstile" hidden></div>
+        <button class="primary account-submit" type="submit">Sign in</button>
+      </form>
+      <div id="account-links" class="account-links" hidden>
+        <button id="mode-toggle" type="button">Create an account</button>
+        <button id="forgot" type="button">Forgot password?</button>
+        <button id="resend" type="button">Resend verification email</button>
+      </div>
+      <div id="signed-in" hidden>
+        <p id="account-profile"></p>
+        <div id="authorize-panel" hidden><p>Allow WebLibrary to use your SwordLab account. Your reading records stay on this device.</p><button id="authorize" class="primary" type="button">Continue to WebLibrary</button></div>
+        <button id="signout" class="secondary" type="button">Sign out</button>
+      </div>
+      <p class="account-footnote">Private by design. Your reading records stay yours.</p>
+    </section>
+  </main>
+</body>
+</html>

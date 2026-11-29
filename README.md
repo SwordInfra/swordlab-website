@@ -15,7 +15,7 @@ Our studio motto is **Software, designed with humanity.** SwordLab builds indepe
 
 | Product | Client | Product page | Backend |
 | --- | --- | --- | --- |
-| WebLibrary | [Browser extension](https://github.com/SwordInfra/WebLibrary) | `/products/weblibrary/` | Planned |
+| WebLibrary | [Browser extension](https://github.com/SwordInfra/WebLibrary) | `/products/weblibrary/` | Shared account API |
 
 WebLibrary is the first product on the platform, not the platform itself. Its landing page highlights native browser reading, privacy by design and planned cross-device continuity; third-party synchronization is explicitly identified as a roadmap item. While it is the only product, the home page features it; additional products can be introduced without changing existing product URLs.
 
@@ -25,7 +25,7 @@ One Cloudflare Workers deployment serves static assets and, as product services 
 
 See [platform architecture](docs/architecture.md) for the intended module boundaries, routes and deployment model.
 
-The current implementation contains the public website, product navigation, WebLibrary landing page and its bilingual privacy policy. Authentication, product APIs, D1 and R2 bindings are planned, not implemented.
+The current implementation contains the public website, product navigation, WebLibrary landing page and its bilingual privacy policy. Shared account authentication is implemented with Better Auth and a dedicated D1 schema. Production account bindings must be configured; product sync and R2 remain planned. See [shared account setup](docs/account.md).
 
 ## Development
 
