@@ -9,7 +9,7 @@
     root.dataset.theme = theme;
     root.style.colorScheme = theme;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = theme === 'light' ? '#f6f7fb' : '#07111f';
+    if (meta) meta.content = theme === 'light' ? '#f8f5fc' : '#181222';
     const next = theme === 'light' ? 'dark' : 'light';
     document.querySelectorAll('.theme-toggle').forEach(button => {
       button.setAttribute('aria-label', 'Switch to ' + next + ' mode');

@@ -29,6 +29,12 @@ try {
     assert.equal(await root.getAttribute('data-theme'),'light');
     await page.getByRole('button',{name:'Switch to dark mode'}).click();
     assert.equal(await root.getAttribute('data-theme'),'dark');
+    for (const id of ['features','privacy-first','cross-device']) {
+      const section=page.locator('#'+id);
+      assert.equal(await section.locator('.benefit-card').count(),3);
+      assert.equal(await section.locator('.benefit-visual').count(),3);
+      assert.ok(await section.getByRole('heading',{level:2}).isVisible());
+    }
     const toggle=page.getByRole('button',{name:'Products'});
     await toggle.click();
     const link=page.locator('#product-list a');
@@ -50,6 +56,10 @@ try {
     assert.equal(await link.isVisible(),false);
     if (width===1440 || width===375) {
       await page.screenshot({path:'artifacts/landing-'+width+'.png',fullPage:true});
+      for (const id of ['features','privacy-first','cross-device']) {
+        await page.locator('#'+id).screenshot({path:'artifacts/'+id+'-'+width+'.png'});
+      }
+      await page.evaluate(()=>window.scrollTo(0,0));
       await toggle.click();
       await page.screenshot({path:'artifacts/products-'+width+'.png'});
       await page.keyboard.press('Escape');
