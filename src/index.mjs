@@ -1,3 +1,4 @@
+import {getSettings,setSettings,supportedMode} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { parseAuthorization, issueCode, exchangeCode, extensionPrincipal, revokeExtension } from './shared/auth/extension.mjs';
@@ -99,6 +100,22 @@ async function handle(request,env,ctx) {
   }
   if(path==='/api/orna/v1/account/me'&&request.method==='GET'){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env);return user?json({user}):error(401,'sign_in_required');
+  }
+  if(path==='/api/products/orna/settings'){
+    if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
+    if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+    const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
+    if(!session?.user.emailVerified)return error(401,'sign_in_required');
+    const userId=session.user.id;
+    if(request.method==='GET')return json(await getSettings(env.AUTH_DB,userId));
+    let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
+    if(Object.keys(input).length!==1||!supportedMode(input.sync_mode))return error(400,'invalid_sync_mode');
+    return json(await setSettings(env.AUTH_DB,userId,input.sync_mode));
+  }
+  if(path==='/api/orna/v1/settings'){
+    if(request.method!=='GET')return error(405,'method_not_allowed');
+    const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env);
+    return user?json(await getSettings(env.AUTH_DB,user.id)):error(401,'sign_in_required');
   }
   if(path.startsWith('/api/orna/v1/progress/')){
     const op=path.slice('/api/orna/v1/progress/'.length);

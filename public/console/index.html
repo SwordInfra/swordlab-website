@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+  <title>Products — SwordLab</title><link rel="icon" href="/assets/swordlab.svg">
+  <script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/account.css"><script type="module" src="/assets/console.js"></script>
+</head>
+<body class="account-page">
+  <header class="site-header"><div class="shell nav console-nav">
+    <a class="wordmark" href="/"><img src="/assets/swordlab.svg" width="30" height="30" alt=""><span class="brand-sword">Sword</span>Lab</a>
+    <nav aria-label="Console navigation"><a href="/console/" aria-current="page">Products</a><a href="/account/?view=profile">Account</a></nav>
+  </div></header>
+  <main class="product-console">
+    <div class="console-heading"><span class="account-kicker">SWORDLAB · CONSOLE</span><h1>Your products</h1><p>Manage your SwordLab products in one place.</p></div>
+    <p id="console-message" role="status" aria-live="polite">Loading products…</p>
+    <button id="console-retry" class="secondary" type="button" hidden>Retry</button>
+    <section id="console-products" class="product-grid" aria-label="Products" hidden>
+      <a class="product-card" href="/console/orna/" aria-label="Manage Orna">
+        <div class="product-card-header"><img src="/assets/orna.png" alt="" width="52" height="52"><div><h2>Orna</h2><span class="product-card-type">Browser-native reader</span></div></div>
+        <p>Manage your reading experience and cloud synchronization.</p>
+        <div class="product-card-footer"><span>Manage product</span><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      </a>
+    </section>
+  </main>
+</body>
+</html>
