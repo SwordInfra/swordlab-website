@@ -14,7 +14,7 @@ try {
   }
   await mkdir('artifacts',{recursive:true});
   browser = await chromium.launch({headless:true});
-  for (const width of [1440, 768, 430, 390, 375, 320]) {
+  for (const width of [1440, 768, 430, 400, 390, 375, 361, 360, 320]) {
     const page = await browser.newPage({viewport:{width,height:1000},colorScheme:'dark'});
     const errors=[];
     page.on('pageerror', e => errors.push(e.message));
@@ -79,11 +79,15 @@ try {
       assert.equal(await account.getAttribute('href'), '/account/');
       const controls = await page.locator('.nav .wordmark, .nav .menu-toggle, .nav .nav-account, .nav .theme-toggle').evaluateAll(elements => elements.map(element => {
         const rect = element.getBoundingClientRect();
-        return {label:element.textContent.trim() || element.getAttribute('aria-label'), fits:rect.left>=0 && rect.right<=innerWidth};
+        const shell = element.closest('.nav').getBoundingClientRect();
+        return {label:element.textContent.trim() || element.getAttribute('aria-label'), fits:rect.left>=shell.left-1 && rect.right<=shell.right+1};
       }));
       for (const control of controls) assert.ok(control.fits, 'Navigation clipped at '+width+': '+control.label);
     }
     await assertNavigationFits();
+    await page.getByRole('button',{name:'Switch to light mode'}).click();
+    await assertNavigationFits();
+    await page.getByRole('button',{name:'Switch to dark mode'}).click();
     const toggle=page.getByRole('button',{name:'Products'});
     await toggle.click();
     const link=page.locator('#product-list a');
@@ -100,6 +104,9 @@ try {
     assert.equal(await page.title(),'Orna - SwordLab');
     await assertNavigationFits();
     await assertStudioMark();
+    await page.getByRole('button',{name:'Switch to light mode'}).click();
+    await assertNavigationFits();
+    await page.getByRole('button',{name:'Switch to dark mode'}).click();
     await assertSlogansFit();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'overflow '+width);
     await page.goto(url+'/');

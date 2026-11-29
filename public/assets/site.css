@@ -206,7 +206,8 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 }
 @media (max-width: 440px) {
   .shell { width: calc(100% - 32px); }
-  .nav nav { gap: 14px; }
+  .nav { gap: 8px; }
+  .nav nav { gap: 10px; }
   .nav-contact { display: none; }
   .theme-toggle { width: 36px; height: 36px; }
   .wordmark { font-size: 24px; }
@@ -220,8 +221,8 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
   .record { gap: 9px; padding: 10px 0; }
   .availability-inner { padding: 23px; }
 }
-/* Keep the account entry and product menu usable on very narrow screens. */
-@media (max-width: 360px) {
+/* Reserve room for the studio mark and all three controls on narrow phones. */
+@media (max-width: 400px) {
   .nav { gap: 8px; }
   .wordmark { font-size: 20px; }
   .wordmark img { width: 21px; height: 21px; margin-right: 3px; }
