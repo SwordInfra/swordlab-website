@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id);
 const form=$('sync-form'), options=$('sync-options'), save=$('sync-save'), retry=$('sync-retry'), message=$('sync-message');
 let current=null,busy=false;
-const path='/api/account/orna/settings';
+const path='/api/products/orna/settings';
 function signIn(){location.replace('/account/?product=orna');}
 function say(text){message.textContent=text;message.hidden=!text;}
 async function request(body){

@@ -247,17 +247,26 @@ try {
       await page.unroute('**/api/auth/get-session');
       await page.route('**/api/auth/get-session',route=>route.fulfill({json:signedIn?{user:{id:'reader',name:'Reader',email:'reader@example.test',emailVerified:true}}:null}));
       const providers=[{mode:'off',available:true},{mode:'orna_cloud',available:true},{mode:'google_drive',available:false},{mode:'evernote',available:false}];
-      await page.route('**/api/account/orna/settings',async route=>{
+      await page.route('**/api/products/orna/settings',async route=>{
         if(!signedIn){await route.fulfill({status:401,json:{error:'sign_in_required'}});return;}
         if(route.request().method()==='POST'){syncMode=route.request().postDataJSON().sync_mode;updates++;}
         await route.fulfill({json:{user_id:'reader',sync_mode:syncMode,updated_at:100,providers}});
       });
-      await page.goto(url+'/account/orna/');
+      await page.goto(url+'/console/orna/');
       await page.waitForURL('**/account/?product=orna');
       await page.getByRole('button',{name:'Sign in',exact:true}).waitFor();
       signedIn=true;
       await page.goto(url+'/account/');
+      await page.waitForURL('**/console/');
+      await page.getByRole('heading',{name:'Your products'}).waitFor();
+      await page.getByRole('link',{name:'Account',exact:true}).click();
+      await page.getByRole('heading',{name:'Your account'}).waitFor();
+      assert.equal(await page.getByRole('heading',{name:'Cloud Sync'}).count(),0);
+      await page.getByRole('link',{name:'Products',exact:true}).click();
+      await page.getByRole('heading',{name:'Your products'}).waitFor();
+      await page.screenshot({path:'artifacts/product-console-'+width+'.png',fullPage:true});
       await page.getByRole('link',{name:'Manage Orna'}).click();
+      await page.waitForURL('**/console/orna/');
       await page.getByRole('heading',{name:'Cloud Sync'}).waitFor();
       assert.ok(await page.locator('input[value=off]').isChecked());
       assert.ok(await page.locator('input[value=google_drive]').isDisabled());
@@ -276,6 +285,11 @@ try {
       await page.getByRole('button',{name:'Save changes'}).click();
       await page.getByText('Changes saved.',{exact:true}).waitFor();
       assert.equal(syncMode,'off');
+      await page.getByRole('link',{name:'All products'}).click();
+      await page.getByRole('heading',{name:'Your products'}).waitFor();
+      signedIn=false;
+      await page.reload();
+      await page.waitForURL('**/account/');
     }
     assert.equal(errors.length,0);
     await page.close();

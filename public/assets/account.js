@@ -3,6 +3,7 @@ const params=new URLSearchParams(location.search);
 const authorize=Object.fromEntries(['client_id','redirect_uri','state','code_challenge','code_challenge_method'].map(key=>[key,params.get(key)]));
 const hasAuthorization=!!authorize.client_id;
 const returnToOrna=params.get('product')==='orna'&&!hasAuthorization;
+const showProfile=params.get('view')==='profile'&&!hasAuthorization;
 const resetToken=params.get('token');
 const form=$('account-form');
 const fields=form.elements;
@@ -61,8 +62,9 @@ function verify(email){
   $('verification-address').textContent='If this email can be registered, a verification link will be sent to '+email+'.';
 }
 function profile(user){
-  if(returnToOrna){location.replace('/account/orna/');return;}
-  $('orna-management').hidden=hasAuthorization;
+  if(returnToOrna){location.replace('/console/orna/');return;}
+  if(!hasAuthorization&&!showProfile){location.replace('/console/');return;}
+  $('account-products').hidden=hasAuthorization;
   message('');$('account-title').textContent='Your account';$('account-intro').textContent='One account for SwordLab products.';
   $('account-profile').textContent=user.name+' · '+user.email;
   form.hidden=true;$('account-links').hidden=true;$('verification-panel').hidden=true;$('signed-in').hidden=false;$('authorize-panel').hidden=!hasAuthorization;

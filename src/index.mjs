@@ -101,7 +101,7 @@ async function handle(request,env,ctx) {
   if(path==='/api/orna/v1/account/me'&&request.method==='GET'){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env);return user?json({user}):error(401,'sign_in_required');
   }
-  if(path==='/api/account/orna/settings'){
+  if(path==='/api/products/orna/settings'){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
     if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});

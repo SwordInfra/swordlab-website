@@ -1,3 +1,4 @@
+// Orna product settings only. The user ID identifies the owner, not a shared account preference.
 // Only implemented providers may be persisted. Future providers need a
 // migration and authorization flow before becoming selectable.
 export const providers=Object.freeze([

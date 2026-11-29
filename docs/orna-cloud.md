@@ -3,7 +3,7 @@
 ## Scope and consent
 
 Reuse the SwordLab Worker and verified extension bearer credentials.
-Local-first, explicit opt-in through the account-level Cloud Sync setting. Only
+Local-first, explicit opt-in through the Orna product-specific Cloud Sync setting. Only
 explicitly saved online PDFs with identical normalized URLs can be matched.
 Do not upload URLs (including file paths), titles, covers, content, categories,
 browser history, credentials or reading duration. Local PDFs and webpages are
@@ -66,19 +66,21 @@ production bindings with preview config. Confirm real extension sign-in and
 two-device sync before enabling for users. Roll back code without dropping
 progress rows. Existing auth migration/configuration remains unchanged.
 
-## Account-level sync mode
+## Orna product settings and sync mode
 
-Manage Orna at `/account/orna/` after SwordLab sign-in. A verified web session
-can read/update `GET/POST /api/account/orna/settings` (POST requires same
+SwordLab sign-in lands at `/console/` (product catalog). Select Orna to enter
+`/console/orna/`. Shared account identity is managed separately at
+`/account/?view=profile`. The product console is intentionally extensible. A verified web session
+can read/update `GET/POST /api/products/orna/settings` (POST requires same
 Origin). POST accepts exactly `{"sync_mode":"orna_cloud"}` or
 `{"sync_mode":"off"}`. An extension bearer token can only read
 `GET /api/orna/v1/settings`. Both return authenticated user ID, sync mode,
 update time and provider availability. Responses are not cached.
 
-Migration `0004_orna_settings.sql` adds one row per user with user_id (PK/FK,
+Migration `0004_orna_settings.sql` adds one Orna settings row per user with user_id (PK/FK,
 cascade delete), sync_mode (CHECK constraint), and updated_at (Unix ms).
 Missing rows mean off. Existing local opt-ins do not silently enable the new
-account-wide setting. Google Drive and Evernote are unavailable until their
+product-specific setting. Google Drive and Evernote are unavailable until their
 authorization and adapters ship.
 
 The native progress endpoints reject inactive Orna Cloud with HTTP 409.
@@ -87,5 +89,9 @@ reads the mode each cycle; unavailable/unknown settings never fall back to
 the native provider. Mode changes reset the local revision baseline; changing
 accounts on an associated installation requires explicit device attachment.
 Disabling preserves existing progress. Apply migration 0004 before Worker
-deployment, then release the updated extension. Existing users must select
+deployment, then release the updated extension. Existing Orna users must select
 Orna Cloud in the management page to resume synchronization.
+
+The authenticated SwordLab user ID identifies the owner of the Orna product
+settings; it does not make Cloud Sync a shared SwordLab account preference.
+Other products own their separate settings modules, routes and tables.

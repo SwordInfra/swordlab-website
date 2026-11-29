@@ -90,7 +90,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const me=await request('/api/orna/v1/account/me',undefined,header);
     assert.equal(me.status,200,await me.clone().text());
     assert.equal((await me.json()).user.email,credentials.email);
-    const webSettings='/api/account/orna/settings', pluginSettings='/api/orna/v1/settings';
+    const webSettings='/api/products/orna/settings', pluginSettings='/api/orna/v1/settings';
     assert.equal((await request(webSettings)).status,401);
     assert.equal((await request(pluginSettings,undefined,{cookie})).status,401);
     assert.equal((await request(webSettings,undefined,header)).status,401);

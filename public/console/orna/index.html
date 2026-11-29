@@ -8,14 +8,15 @@
   <link rel="stylesheet" href="/assets/account.css"><script type="module" src="/assets/orna-settings.js"></script>
 </head>
 <body class="account-page">
-  <header class="site-header"><div class="shell nav"><a class="wordmark" href="/"><img src="/assets/swordlab.svg" width="30" height="30" alt=""><span class="brand-sword">Sword</span>Lab</a><a href="/account/">Account</a></div></header>
+  <header class="site-header"><div class="shell nav console-nav"><a class="wordmark" href="/"><img src="/assets/swordlab.svg" width="30" height="30" alt=""><span class="brand-sword">Sword</span>Lab</a><nav aria-label="Console navigation"><a href="/console/" aria-current="page">Products</a><a href="/account/?view=profile">Account</a></nav></div></header>
   <main class="orna-settings-main">
-    <div class="orna-settings-heading"><img src="/assets/orna.png" width="52" height="52" alt=""><div><div class="account-kicker">SWORDLAB · PRODUCTS</div><h1>Orna Settings</h1></div></div>
+    <a class="console-back" href="/console/"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6 6-6-6 6-6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>All products</a>
+    <div class="orna-settings-heading"><img src="/assets/orna.png" width="52" height="52" alt=""><div><div class="account-kicker">PRODUCT SETTINGS</div><h1>Orna Settings</h1></div></div>
     <p id="sync-message" role="status" aria-live="polite">Loading settings…</p>
     <button id="sync-retry" class="secondary" type="button" hidden>Retry</button>
     <section id="sync-panel" class="account-card sync-panel" hidden aria-labelledby="sync-title">
       <h2 id="sync-title">Cloud Sync</h2>
-      <p>Choose where your reading progress is synchronized. Applies to your signed-in devices.</p>
+      <p>Choose where your reading progress is synchronized. Applies only to Orna across your signed-in devices.</p>
       <form id="sync-form">
         <fieldset id="sync-options" disabled>
           <legend>Sync mode</legend>
