@@ -32,7 +32,7 @@
     {
       "name": "EMAIL",
       "allowed_sender_addresses": [
-        "verify@swordlab.dev"
+        "accounts@swordlab.dev"
       ]
     }
   ],

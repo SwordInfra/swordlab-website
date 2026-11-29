@@ -52,7 +52,8 @@ function show(next){
   challengeToken='';mode=next;message('');
   const signup=mode==='signup',reset=mode==='reset',forgot=mode==='forgot',verify=mode==='verify';
   $('account-title').textContent={login:'Sign in',signup:'Sign up',reset:'Choose a new password',forgot:'Reset your password',verify:'Check your inbox'}[mode];
-  $('account-intro').textContent={login:'Your account for SwordLab products.',signup:'One account for all SwordLab products.',reset:'Choose a secure new password.',forgot:'Enter your account email to reset your password.',verify:'Verify your email to activate your account.'}[mode];
+  $('account-intro').textContent={login:'Your account for SwordLab products.',signup:'One account for all SwordLab products.',reset:'Choose a secure new password.',forgot:'Enter your account email to reset your password.',verify:''}[mode];
+  $('account-intro').hidden=verify;
   $('name-label').hidden=!signup;fields.name.required=signup;fields.name.disabled=!signup;
   $('email-label').hidden=reset;fields.email.required=!reset;fields.email.disabled=reset;
   $('password-label').hidden=forgot;fields.password.required=!forgot;fields.password.disabled=forgot;
@@ -73,13 +74,15 @@ function show(next){
 function verify(email){
   verificationEmail=email;
   show('verify');
-  $('verification-address').textContent='If this email can be registered, a verification link will be sent to '+email+'.';
+  const address=document.createElement('strong');
+  address.textContent=email;
+  $('verification-address').replaceChildren('A verification link has been sent to ',address,'. It expires in one hour.');
 }
 function profile(user){
   if(returnToOrna){location.replace('/console/orna/');return;}
   if(!hasAuthorization&&!showProfile){location.replace('/console/');return;}
   $('account-products').hidden=hasAuthorization;
-  message('');$('account-title').textContent='Your account';$('account-intro').textContent='One account for SwordLab products.';
+  message('');$('account-title').textContent='Your account';$('account-intro').hidden=false;$('account-intro').textContent='One account for SwordLab products.';
   $('account-profile').textContent=user.name+' · '+user.email;
   form.hidden=true;$('account-links').hidden=true;$('verification-panel').hidden=true;$('signed-in').hidden=false;$('authorize-panel').hidden=!hasAuthorization;
 }

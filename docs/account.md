@@ -13,7 +13,7 @@ Better Auth 1.7.12 uses the dedicated `AUTH_DB` Cloudflare D1 binding, persisten
 rate limiting and Secure/HttpOnly/SameSite=Lax cookies. Registration requires
 Cloudflare Turnstile with hostname verification and working email configuration.
 Verification, welcome and reset messages use the Cloudflare Email Service
-binding `EMAIL`, restricted to `verify@swordlab.dev`. The welcome email is
+binding `EMAIL`, restricted to `accounts@swordlab.dev`. All account messages use the SwordLab display name and `contact@swordlab.dev` as Reply-To. The welcome email is
 best-effort after verification, and does not block account activation.
 
 ## Browser extension authorization
@@ -53,7 +53,7 @@ Production activation checklist:
 1. Ensure the `swordlab-website` Worker serves `swordlab.dev` and apply D1
    migrations using `npx wrangler d1 migrations apply swordlab-db-auth --remote`.
 2. Enable Cloudflare Email Sending for `swordlab.dev` and confirm sender DNS
-   configuration for `verify@swordlab.dev`. Use the managed Turnstile widget
+   configuration for `accounts@swordlab.dev`. Use the managed Turnstile widget
    restricted to `swordlab.dev`.
 3. Configure independent `BETTER_AUTH_SECRET` (at least 32 characters) and
    `TURNSTILE_SECRET_KEY` with `npx wrangler secret put <name>`.
