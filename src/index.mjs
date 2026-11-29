@@ -16,12 +16,37 @@ async function readBody(request) {
   if(!value || typeof value!=='object' || Array.isArray(value))throw new Error('invalid_request');
   return value;
 }
+// A successful browser challenge is not sufficient: fail closed on any
+// verification error and retain only safe diagnostic categories (no tokens/IPs).
 async function human(token,env,request) {
-  if(typeof token!=='string'||!token||token.length>2048)return false;
-  const form=new FormData();form.set('secret',env.TURNSTILE_SECRET_KEY);form.set('response',token);
+  if(typeof token!=='string'||!token||token.length>2048)return {status:400,code:'verification_failed'};
+  const form=new FormData();form.set('secret',env.TURNSTILE_SECRET_KEY.trim());form.set('response',token);
   const ip=request.headers.get('cf-connecting-ip');if(ip)form.set('remoteip',ip);
-  const response=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:form});
-  const result=await response.json();return response.ok && result.success===true && result.hostname===new URL(request.url).hostname;
+  try{
+    const response=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:form});
+    if(!response.ok)return {status:503,code:'verification_unavailable'};
+    const result=await response.json();
+    if(result.success===true){
+      if(result.hostname===new URL(request.url).hostname)return null;
+      console.warn('Turnstile: hostname mismatch');
+      return {status:400,code:'verification_failed'};
+    }
+    const codes=Array.isArray(result['error-codes'])?result['error-codes']:[];
+    if(codes.includes('invalid-input-secret')||codes.includes('missing-input-secret')){
+      console.warn('Turnstile: invalid or missing server secret');
+      return {status:503,code:'verification_configuration_error'};
+    }
+    if(codes.includes('timeout-or-duplicate'))return {status:400,code:'verification_expired'};
+    if(codes.includes('internal-error')||codes.includes('bad-request')){
+      console.warn('Turnstile: upstream error');
+      return {status:503,code:'verification_unavailable'};
+    }
+    console.warn('Turnstile: rejected response token');
+    return {status:400,code:'verification_failed'};
+  }catch{
+    console.warn('Turnstile: verification request failed');
+    return {status:503,code:'verification_unavailable'};
+  }
 }
 async function handle(request,env,ctx) {
   const url=new URL(request.url),path=url.pathname,origin=url.origin;
@@ -31,7 +56,6 @@ async function handle(request,env,ctx) {
   if(!accountAvailable)return error(503,'account_unavailable');
   // Do not trust arbitrary Host headers for auth links. Preview requires an explicitly configured origin.
   if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
-  const auth=createAuth(env,origin,ctx);
   if(path.startsWith('/api/auth/')){
     const endpoint=path.slice('/api/auth/'.length);
     if(!authPaths.has(endpoint)&&!/^reset-password\/[A-Za-z0-9_-]+$/.test(endpoint))return error(404,'not_found');
@@ -45,25 +69,26 @@ async function handle(request,env,ctx) {
       if(endpoint==='sign-up/email'){
         if(!env.TURNSTILE_SECRET_KEY||!env.TURNSTILE_SITE_KEY)return error(503,'registration_unavailable');
         if(typeof body.name!=='string'||body.name.trim().length<2||body.name.trim().length>64||typeof body.password!=='string'||body.password.length<12||body.password.length>128)return error(400,'invalid_request');
-        if(!await human(body.turnstileToken,env,request))return error(400,'verification_failed');
+        const failure=await human(body.turnstileToken,env,request);
+        if(failure)return error(failure.status,failure.code);
         body={name:body.name.trim(),email:body.email,password:body.password,callbackURL:'/account/?verified=1'};
       }else{
         body=endpoint==='send-verification-email'?{email:body.email,callbackURL:'/account/?verified=1'}:{email:body.email,redirectTo:origin+'/account/'};
       }
       const headers=new Headers(request.headers);headers.delete('content-length');
-      const result=await auth.handler(new Request(request.url,{method:'POST',headers,body:JSON.stringify(body)}));
+      const result=await createAuth(env,origin,ctx).handler(new Request(request.url,{method:'POST',headers,body:JSON.stringify(body)}));
       if(result.status===429)return result;
       if(result.status>=500)return error(503,'email_unavailable');
       if(endpoint==='sign-up/email'&&!result.ok)return result;
       return json({status:'check_email'});
     }
-    return auth.handler(request);
+    return createAuth(env,origin,ctx).handler(request);
   }
   if(path==='/api/account/authorize'&&request.method==='POST'){
     if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     let input;try{input=parseAuthorization(await readBody(request),env);}catch{return error(400,'invalid_request');}
     if(!input)return error(400,'invalid_client');
-    const session=await auth.api.getSession({headers:request.headers});
+    const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
     if(!session?.user.emailVerified)return error(401,'sign_in_required');
     return json({redirect:await issueCode(env.AUTH_DB,input,session.session.id)});
   }

@@ -6,7 +6,7 @@ const resetToken=params.get('token');
 const form=$('account-form');
 const fields=form.elements;
 const submit=form.querySelector('button[type=submit]');
-let mode='login', config={}, widget=null, busy=false, challengeLoading=null, verificationEmail='';
+let mode='login', config={}, widget=null, busy=false, challengeLoading=null, verificationEmail='', challengeToken='';
 const message=text=>{$('account-message').textContent=text;$('account-message').hidden=!text;};
 async function api(path,body){
   const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
@@ -21,13 +21,19 @@ async function renderChallenge(){
     script.onload=resolve;script.onerror=reject;document.head.append(script);
   });
   await challengeLoading;
-  if(mode==='signup'&&widget===null)widget=window.turnstile.render('#turnstile',{sitekey:config.turnstileSiteKey});
+  if(mode==='signup'&&widget===null)widget=window.turnstile.render('#turnstile',{
+    sitekey:config.turnstileSiteKey,
+    'refresh-expired':'auto',
+    callback:token=>{if(mode==='signup'){challengeToken=token;syncSubmit();}},
+    'expired-callback':()=>{challengeToken='';syncSubmit();},
+    'error-callback':()=>{challengeToken='';syncSubmit();if(mode==='signup')message('Security check failed. Please refresh the page and try again.');}
+  });
 }
 function available(){return config.accountAvailable===true&&(mode!=='signup'||config.registrationAvailable);}
-function syncSubmit(){submit.disabled=busy||!available();}
+function syncSubmit(){submit.disabled=busy||!available()||(mode==='signup'&&!challengeToken);}
 function show(next){
   if(widget!==null){window.turnstile.remove(widget);widget=null;}
-  mode=next;message('');
+  challengeToken='';mode=next;message('');
   const signup=mode==='signup',reset=mode==='reset',forgot=mode==='forgot',verify=mode==='verify';
   $('account-title').textContent={login:'Sign in',signup:'Sign up',reset:'Choose a new password',forgot:'Reset your password',verify:'Check your inbox'}[mode];
   $('account-intro').textContent={login:'Your account for SwordLab products.',signup:'One account for all SwordLab products.',reset:'Choose a secure new password.',forgot:'Enter your account email to reset your password.',verify:'Verify your email to activate your account.'}[mode];
@@ -83,8 +89,9 @@ form.onsubmit=async event=>{
   const email=fields.email.value.trim(),password=fields.password.value;
   try{
     if(mode==='signup'){
-      const token=widget!==null?window.turnstile.getResponse(widget):'';
+      const token=challengeToken;
       if(!token){message('Complete the security check first.');return;}
+      challengeToken='';
       await api('/api/auth/sign-up/email',{name:fields.name.value.trim(),email,password,turnstileToken:token});
       verify(email);
     }else if(mode==='forgot'){
@@ -101,8 +108,8 @@ form.onsubmit=async event=>{
     }
   }catch(error){
     if(mode==='login'&&error.code==='EMAIL_NOT_VERIFIED'){verify(email);return;}
-    message(error.status===429?'Too many attempts. Please try again later.':error.status===503?'The account service is currently unavailable. Please try again later.':mode==='login'?'Unable to sign in. Check your credentials and verify your email.':'Unable to complete the request. Please try again.');
-    if(widget!==null)window.turnstile.reset(widget);
+    message(error.code==='verification_expired'?'Security check expired. Wait for it to refresh, then try again.':error.code==='verification_failed'?'Security check could not be verified. Please try again after it refreshes.':error.code==='verification_configuration_error'||error.code==='verification_unavailable'?'Security verification is temporarily unavailable. Please try again later.':error.status===429?'Too many attempts. Please try again later.':error.status===503?'The account service is currently unavailable. Please try again later.':mode==='login'?'Unable to sign in. Check your credentials and verify your email.':'Unable to complete the request. Please try again.');
+    if(widget!==null){challengeToken='';window.turnstile.reset(widget);}
   }finally{busy=false;syncSubmit();}
 };
 (async()=>{

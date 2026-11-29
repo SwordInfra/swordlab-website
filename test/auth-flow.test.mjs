@@ -13,7 +13,14 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
   const ctx={waitUntil:task=>tasks.push(task)};
   const oldFetch=globalThis.fetch;
   globalThis.fetch=async(input,init)=>{
-    if(String(input).includes('challenges.cloudflare.com/turnstile/v0/siteverify'))return Response.json({success:true,hostname:init.body.get('response')==='valid'?'swordlab.dev':'evil.test'});
+    if(String(input).includes('challenges.cloudflare.com/turnstile/v0/siteverify')){
+      const token=init.body.get('response');
+      if(token==='bad-secret')return Response.json({success:false,'error-codes':['invalid-input-secret']});
+      if(token==='expired')return Response.json({success:false,'error-codes':['timeout-or-duplicate']});
+      if(token==='invalid')return Response.json({success:false,'error-codes':['invalid-input-response']});
+      if(token==='outage')return new Response('unavailable',{status:503});
+      return Response.json({success:true,hostname:token==='valid'?'swordlab.dev':'evil.test'});
+    }
     return oldFetch(input,init);
   };
   try{
@@ -23,7 +30,19 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     }
     const request=(path,body,headers={})=>worker.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{origin,'cf-connecting-ip':'198.51.100.10',...(body===undefined?{}:{'content-type':'application/json'}),...headers},body:body===undefined?undefined:JSON.stringify(body)}),env,ctx);
     const credentials={email:'reader@example.test',password:'a-test-password-123'};
-    assert.equal((await request('/api/auth/sign-up/email',{name:'Reader',...credentials,turnstileToken:'wrong'})).status,400);
+    for(const [token,status,code] of [
+      ['wrong',400,'verification_failed'],
+      ['invalid',400,'verification_failed'],
+      ['expired',400,'verification_expired'],
+      ['bad-secret',503,'verification_configuration_error'],
+      ['outage',503,'verification_unavailable']
+    ]){
+      const denied=await request('/api/auth/sign-up/email',{name:'Reader',...credentials,turnstileToken:token});
+      assert.equal(denied.status,status,token);
+      assert.equal((await denied.json()).error,code,token);
+    }
+    assert.equal(messages.length,0);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM user').first()).count,0);
     const registration=await request('/api/auth/sign-up/email',{name:'Reader',...credentials,turnstileToken:'valid'});
     assert.equal(registration.status,200,await registration.clone().text());
     assert.equal(messages.length,1);

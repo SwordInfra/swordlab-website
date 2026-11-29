@@ -195,7 +195,7 @@ try {
     let registered=false, resendCount=0;
     await page.route('**/api/account/config', route=>route.fulfill({json:{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'test-site'}}));
     await page.route('**/api/auth/get-session', route=>route.fulfill({json:null}));
-    await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit', route=>route.fulfill({contentType:'application/javascript',body:'window.turnstile={render:()=>1,getResponse:()=>"test-token",remove:()=>{},reset:()=>{}};'}));
+    await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit', route=>route.fulfill({contentType:'application/javascript',body:'window.turnstile={render:(_,opts)=>{window.challengeOptions=opts;opts.callback("test-token");return 1},remove:()=>{},reset:()=>{}};'}));
     await page.route('**/api/auth/sign-up/email', async route=>{
       assert.equal(route.request().postDataJSON().email,'reader@example.test');
       assert.equal(route.request().postDataJSON().turnstileToken,'test-token');
@@ -214,7 +214,11 @@ try {
     await page.getByLabel('Display name').fill('Reader');
     await page.getByLabel('Email',{exact:true}).fill('reader@example.test');
     await page.getByLabel('Password',{exact:true}).fill('test-password-123');
-    await page.waitForFunction(()=>!!window.turnstile);
+    await page.waitForFunction(()=>!!window.challengeOptions);
+    await page.evaluate(()=>window.challengeOptions['expired-callback']());
+    assert.ok(await page.getByRole('button',{name:'Create account'}).isDisabled());
+    await page.evaluate(()=>window.challengeOptions.callback('test-token'));
+    assert.ok(await page.getByRole('button',{name:'Create account'}).isEnabled());
     if(width===1440||width===375)await page.screenshot({path:'artifacts/signup-'+width+'.png'});
     await page.getByRole('button',{name:'Create account'}).click();
     await page.getByRole('heading',{name:'Check your inbox'}).waitFor();
