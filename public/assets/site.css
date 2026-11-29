@@ -225,13 +225,12 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 
 /* Product pillars: each card has a small CSS/SVG illustration, not a live screenshot. */
 .pillar { border-top: 1px solid var(--line); padding: 64px 0 58px; scroll-margin-top: 20px; }
-.pillar-heading { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,.75fr); align-items: end; gap: 36px; margin-bottom: 28px; }
+.pillar-heading { margin-bottom: 28px; }
 .pillar-heading .eyebrow { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .pillar-heading .eyebrow > span:first-child { padding-right: 10px; border-right: 1px solid var(--line-strong); color: var(--muted); }
 .pillar-heading > div { container-type: inline-size; min-width: 0; }
 .pillar-heading h2 { margin: 0; font-size: clamp(19px,7.1cqi,46px); white-space: nowrap; font-weight: 730; line-height: 1.13; letter-spacing: -.055em; }
 .pillar-heading h2 em { color: var(--accent); font-style: normal; }
-.pillar-heading > p { margin: 0; color: var(--muted-strong); font-size: 14px; line-height: 1.7; }
 .benefit-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
 .benefit-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); background: var(--surface); border-radius: 16px; transition: border-color .16s,transform .16s; }
 .benefit-card:hover { border-color: var(--line-strong); transform: translateY(-3px); }
@@ -292,5 +291,5 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .offline-node { width: 90px; height: 80px; display: grid; align-content: center; justify-items: center; gap: 7px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: 0 7px 18px var(--shadow); }
 .offline-node svg { color: var(--accent); width: 31px; height: 31px; }
 .offline-node small { font-size: 10px; }
-@media(max-width: 1000px) { .benefit-copy { padding: 20px 17px 23px; } .pillar-heading { gap: 20px; } }
-@media(max-width: 730px) { .pillar { padding: 40px 0 43px; } .pillar-heading { grid-template-columns: 1fr; gap: 12px; margin-bottom: 23px; } .benefit-grid { grid-template-columns: 1fr; } .benefit-copy { padding: 21px 23px 24px; } .benefit-visual { height: 180px; } }
+@media(max-width: 1000px) { .benefit-copy { padding: 20px 17px 23px; } }
+@media(max-width: 730px) { .pillar { padding: 40px 0 43px; } .pillar-heading { margin-bottom: 23px; } .benefit-grid { grid-template-columns: 1fr; } .benefit-copy { padding: 21px 23px 24px; } .benefit-visual { height: 180px; } }
