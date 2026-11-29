@@ -46,7 +46,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const registration=await request('/api/auth/sign-up/email',{name:'Reader',...credentials,turnstileToken:'valid'});
     assert.equal(registration.status,200,await registration.clone().text());
     assert.equal(messages.length,1);
-    assert.equal(messages[0].from.email,'verify@swordlab.dev');
+    assert.equal(messages[0].from.email,'accounts@swordlab.dev');
     const unverified=await request('/api/auth/sign-in/email',credentials);
     assert.equal(unverified.status,403);
     assert.equal((await unverified.json()).code,'EMAIL_NOT_VERIFIED');
