@@ -2,7 +2,7 @@
 
 ## Scope
 
-The studio owns one account namespace, independently of WebReader. The
+The studio owns one account namespace, independently of Orna. The
 website implements the account center at `/account/`: email/password
 registration, verification (one-hour link), welcome message after verification,
 resending verification, sign-in, sign-out and password recovery. Accounts do not
@@ -18,7 +18,7 @@ best-effort after verification, and does not block account activation.
 
 ## Browser extension authorization
 
-The WebReader client (Chrome/Edge MV3) opens the hosted account page with
+The Orna client (Chrome/Edge MV3) opens the hosted account page with
 `client_id`, the exact `https://<extension-id>.chromiumapp.org/swordlab`
 redirect, random state, and an S256 PKCE challenge. The user signs in and
 explicitly approves the connection. The server checks its client allowlist,
@@ -26,9 +26,9 @@ session, verified email and same-origin POST, then returns a two-minute code.
 Codes are hashed in D1 and consumed atomically, only with the matching client,
 redirect and verifier.
 
-`POST /api/weblibrary/v1/account/token` returns an opaque, scoped token
-after successful exchange. `GET /api/weblibrary/v1/account/me` returns identity
-only; `POST /api/weblibrary/v1/account/logout` revokes the extension token.
+`POST /api/orna/v1/account/token` returns an opaque, scoped token
+after successful exchange. `GET /api/orna/v1/account/me` returns identity
+only; `POST /api/orna/v1/account/logout` revokes the extension token.
 The token is hashed at rest on the server, expires at most seven days after
 exchange (and no later than the backing web session), and is invalidated by
 web-session deletion, including password reset. No refresh token is issued;
@@ -56,7 +56,8 @@ the unbound configuration over an active production account service.
 5. Generate the binding configuration (contains no secrets):
    `npm run configure:auth -- <database-uuid> <site-key> <edge-id>,<chrome-id>`.
    This creates ignored `wrangler.auth.jsonc`. Preserve a copy of this config
-   in the deployment environment; the values are not passwords.
+   in the deployment environment; the values are not passwords. The extension
+   allowlist uses `ORNA_EXTENSION_IDS`. Regenerate the configuration before deployment.
 6. Store independent random `BETTER_AUTH_SECRET` (at least 32 characters)
    and `TURNSTILE_SECRET_KEY` through
    `npx wrangler secret put <name> --config wrangler.auth.jsonc`.

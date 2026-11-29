@@ -48,7 +48,13 @@ try {
     }
     await assertSlogansFit();
     assert.equal(await page.locator('.provider-tile').count(),3);
-    assert.equal(await page.locator('.provider-tile').first().locator('b').innerText(),'WebReader Cloud');
+    assert.equal(await page.locator('#hero-title').innerText(),'A powerful browser-native reader.');
+    assert.equal(await page.locator('.hero-copy .product-brand span').innerText(),'Orna');
+    assert.match(await page.locator('.hero-copy .lede').innerText(),/^Save webpages and PDFs\. Keep your progress\. Read on your terms\./);
+    const evernote=page.locator('.provider-tile img[src="/assets/evernote.svg"]');
+    assert.equal(await evernote.count(),1);
+    assert.ok(await evernote.evaluate(img=>img.complete&&img.naturalWidth>0));
+    assert.equal(await page.locator('.provider-tile').first().locator('b').innerText(),'Orna Cloud');
     const providerFits=await page.locator('.visual-cloud').evaluate(el=>{const stack=el.querySelector('.provider-stack').getBoundingClientRect(), chip=el.querySelector('.visual-chip').getBoundingClientRect(), bounds=el.getBoundingClientRect();return stack.top>=bounds.top && stack.bottom<=chip.top && stack.left>=bounds.left && stack.right<=bounds.right;});
     assert.ok(providerFits,'Cloud options overlap at '+width);
     await page.getByRole('button',{name:'Switch to light mode'}).click();
@@ -77,8 +83,8 @@ try {
     assert.equal(await toggle.getAttribute('aria-expanded'),'false');
     await toggle.click();
     await link.click();
-    assert.ok(page.url().endsWith('/products/weblibrary/'));
-    assert.equal(await page.title(),'WebReader - SwordLab');
+    assert.ok(page.url().endsWith('/products/orna/'));
+    assert.equal(await page.title(),'Orna - SwordLab');
     await assertNavigationFits();
     await assertSlogansFit();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'overflow '+width);

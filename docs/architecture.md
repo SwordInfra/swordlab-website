@@ -10,9 +10,9 @@ The public domain is intended to be `swordlab.dev`. An existing Cloudflare Pages
 
 | Route | Responsibility | Status |
 | --- | --- | --- |
-| `/` | Studio home and product discovery | Implemented; features WebReader initially |
-| `/products/weblibrary/` | WebReader landing page | Implemented |
-| `/privacy/` | Existing WebReader privacy policy | Implemented; retain for compatibility |
+| `/` | Studio home and product discovery | Implemented; features Orna initially |
+| `/products/orna/` | Orna landing page | Implemented |
+| `/privacy/` | Existing Orna privacy policy | Implemented; retain for compatibility |
 | `/products/<product>/` | Future product pages and related public information | Planned |
 | `/account/` | Shared account center | Implemented (requires production bindings) |
 | `/api/auth/*` | Shared authentication endpoints | Implemented (requires production bindings) |
@@ -24,7 +24,7 @@ Current:
 ```text
 public/                 Studio pages and product pages
   assets/               Shared web assets
-  products/weblibrary/   First product landing page
+  products/orna/   First product landing page
   privacy/              Existing product privacy policy
 scripts/                Build and browser checks
 test/                   Automated tests
@@ -41,7 +41,7 @@ src/
     database/           Database access infrastructure
     middleware/         Shared request handling and security
   products/
-    weblibrary/         WebReader routes, services and data models
+    orna/               Orna routes, services and data models
     <future-product>/   Independent product modules
 migrations/             Version-controlled database schema changes
 ```
@@ -56,7 +56,7 @@ The shared auth module and migrations are implemented; remaining product modules
 - Product clients release independently and communicate via stable, versioned APIs.
 - Keep shared infrastructure small. If scale, security or release requirements change, a product service can later move into a separate Worker without changing its public API route.
 
-## First product: WebReader
+## First product: Orna
 
 The browser extension remains a separate client repository. Its current version stores reading records locally and supports manual backup and restore. Its product page and published privacy policy must reflect that behavior; do not advertise cloud synchronization as available until it is implemented.
 

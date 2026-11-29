@@ -88,14 +88,14 @@ svg, img { display: block; max-width: 100%; }
 .theme-toggle .moon, html[data-theme="light"] .theme-toggle .sun { display: none; }
 html[data-theme="light"] .theme-toggle .moon { display: block; }
 
-/* Product-led hero: SwordFS-inspired grid and glow, with a WebReader interface. */
+/* Product-led hero: SwordFS-inspired grid and glow, with a Orna interface. */
 .hero { position: relative; isolation: isolate; overflow: hidden; padding: 100px 0 92px; background: radial-gradient(ellipse at 85% 22%, var(--glow-secondary), transparent 49%), radial-gradient(ellipse at 9% 45%, var(--glow), transparent 50%), linear-gradient(180deg, var(--hero-top), var(--hero-end)); }
 .hero-grid { position: absolute; z-index: -1; inset: 0; background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 54px 54px; mask-image: linear-gradient(black, transparent 96%); pointer-events: none; }
 .hero-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .97fr); align-items: center; gap: 64px; }
 .product-brand { display: flex; align-items: center; gap: 12px; color: var(--ink); font-size: 19px; font-weight: 660; letter-spacing: -.4px; }
 .product-brand img { width: 42px; height: 42px; }
 .hero-copy { container-type: inline-size; min-width: 0; }
-.hero h1 { font-size: clamp(20px, 8.4cqi, 50px); white-space: nowrap; font-weight: 760; line-height: 1.03; letter-spacing: -.075em; margin: 26px 0 23px; }
+.hero h1 { font-size: clamp(16px, 5.7cqi, 40px); white-space: nowrap; font-weight: 760; line-height: 1.03; letter-spacing: -.075em; margin: 26px 0 23px; }
 .hero h1 em { font-style: normal; font-weight: inherit; color: var(--accent); }
 .lede { color: var(--muted-strong); font-size: 18px; line-height: 1.75; max-width: 480px; margin: 0 0 29px; }
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }

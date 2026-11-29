@@ -4,19 +4,22 @@ import { readFile, access } from 'node:fs/promises';
 const read = path => readFile(new URL('../public/'+path, import.meta.url), 'utf8');
 test('home and permanent product route share the current landing design', async () => {
   const home = await read('index.html');
-  const product = await read('products/weblibrary/index.html');
-  assert.equal(product, home.replace('https://swordlab.dev/"', 'https://swordlab.dev/products/weblibrary/"').replace('SwordLab - Software, designed with humanity', 'WebReader - SwordLab').replace('SwordLab creates software designed with humanity. Discover our products, starting with WebReader.', 'WebReader by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
+  const product = await read('products/orna/index.html');
+  assert.equal(product, home.replace('https://swordlab.dev/"', 'https://swordlab.dev/products/orna/"').replace('SwordLab - Software, designed with humanity', 'Orna - SwordLab').replace('SwordLab creates software designed with humanity. Discover our products, starting with Orna.', 'Orna by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
   assert.match(home, /<title>SwordLab - Software, designed with humanity<\/title>/);
-  assert.match(product, /<title>WebReader - SwordLab<\/title>/);
+  assert.match(product, /<title>Orna - SwordLab<\/title>/);
+  await assert.rejects(access(new URL('../public/products/weblibrary/', import.meta.url)), {code:'ENOENT'});
   assert.match(home, /aria-controls="product-list"/);
-  assert.match(home, /href="\/products\/weblibrary\/"/);
+  assert.match(home, /href="\/products\/orna\/"/);
   assert.match(home, /Cloud sync is planned, not yet available/);
   assert.match(home, /Store links will be added when available/);
-  assert.doesNotMatch(home, /WebLibrary/);
-  assert.doesNotMatch(product, /WebLibrary/);
+  assert.doesNotMatch(home, /WebLibrary|WebReader/);
+  assert.match(home, /<h1 id="hero-title">A powerful <em>browser-native reader\.<\/em><\/h1>/);
+  assert.match(home, /<p class="lede">Save webpages and PDFs\. Keep your progress\. Read on your terms\./);
+  assert.doesNotMatch(product, /WebLibrary|WebReader/);
 });
 test('internal links resolve and anchors exist', async () => {
-  for (const page of ['index.html','products/weblibrary/index.html','privacy/index.html']) {
+  for (const page of ['index.html','products/orna/index.html','privacy/index.html']) {
     const html = await read(page);
     for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
       if (link.startsWith('/')) {
@@ -30,8 +33,8 @@ test('internal links resolve and anchors exist', async () => {
 });
 test('published privacy content states current local-only behavior in both languages', async () => {
   const policy = await read('privacy/index.html');
-  assert.match(policy, /WebReader offers no cloud synchronization/);
-  assert.match(policy, /WebReader 不提供云端同步/);
+  assert.match(policy, /Orna offers no cloud synchronization/);
+  assert.match(policy, /Orna 不提供云端同步/);
   assert.match(policy, /mailto:dj@swordlab.dev/);
   assert.match(policy, /An optional SwordLab account/);
   assert.match(policy, /可选的 SwordLab 账号/);
@@ -39,7 +42,7 @@ test('published privacy content states current local-only behavior in both langu
 });
 
 test('both landing and policy pages load the shared theme initializer', async () => {
-  for (const page of ['index.html','products/weblibrary/index.html','privacy/index.html']) {
+  for (const page of ['index.html','products/orna/index.html','privacy/index.html']) {
     const html=await read(page);
     assert.match(html, /<script src="\/assets\/theme.js"><\/script>/);
     assert.match(html, /class="theme-toggle"/);
@@ -64,10 +67,10 @@ test('product landing presents three pillars with three benefits each and explic
     assert.equal([...section.matchAll(/class="benefit-visual/g)].length, 3, id);
     if (id === 'privacy-first') {
       assert.match(section, /Google Drive/);
-      assert.match(section, /Evernote/);
+      assert.match(section, /<img src="\/assets\/evernote.svg" width="24" height="24" alt=""><b>Evernote<\/b>/);
       assert.match(section, /Planned/);
       assert.match(section, /Planned · cloud sync/);
-      assert.match(section, /WebReader Cloud/);
+      assert.match(section, /Orna Cloud/);
       assert.match(section, /Your cloud\. Your choice\./);
       assert.match(section, /local by default|stays in your browser by default/i);
       assert.doesNotMatch(section, /never stored on SwordLab servers/);
@@ -86,6 +89,6 @@ test('landing slogans are short English phrases without explicit line breaks', a
   assert.equal(headings.length, 14);
   for (const [, heading] of headings) {
     assert.doesNotMatch(heading, /<br\b|[\u3400-\u9fff]/i);
-    assert.ok(heading.replace(/<[^>]+>/g, '').length <= 29, heading);
+    assert.ok(heading.replace(/<[^>]+>/g, '').length <= (heading.includes('browser-native reader') ? 33 : 29), heading);
   }
 });

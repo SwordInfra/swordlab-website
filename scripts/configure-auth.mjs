@@ -10,6 +10,6 @@ const config=JSON.parse(await readFile(new URL('../wrangler.jsonc',import.meta.u
 config.routes=[{pattern:'swordlab.dev',custom_domain:true}];
 config.d1_databases=[{binding:'AUTH_DB',database_name:'swordlab-db-auth',database_id:databaseId,migrations_dir:'migrations/auth'}];
 config.send_email=[{name:'EMAIL',allowed_sender_addresses:['verify@swordlab.dev']}];
-config.vars={AUTH_ORIGIN:'https://swordlab.dev',TURNSTILE_SITE_KEY:siteKey,WEBLIBRARY_EXTENSION_IDS:ids};
+config.vars={AUTH_ORIGIN:'https://swordlab.dev',TURNSTILE_SITE_KEY:siteKey,ORNA_EXTENSION_IDS:ids};
 await writeFile(new URL('../wrangler.auth.jsonc',import.meta.url),JSON.stringify(config,null,2)+'\n',{mode:0o600});
 console.log('Generated wrangler.auth.jsonc. Secrets are configured separately via Wrangler.');

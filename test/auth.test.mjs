@@ -5,7 +5,7 @@ import { accountEmail } from '../src/shared/auth/email.mjs';
 
 const id = 'a'.repeat(32);
 const redirect = 'https://' + id + '.chromiumapp.org/swordlab';
-const env = { WEBLIBRARY_EXTENSION_IDS: id };
+const env = { ORNA_EXTENSION_IDS: id };
 const challenge = await digest('v'.repeat(43));
 const input = { client_id: id, redirect_uri: redirect, state: 's'.repeat(43), code_challenge: challenge, code_challenge_method: 'S256' };
 test('only configured extension ids and exact callback are accepted', () => {
@@ -26,5 +26,5 @@ test('account email escapes links, identifies SwordLab and gives expiry', () => 
   assert.match(email.html, /one hour/);
   assert.match(email.html, /&quot;&amp;/);
   assert.match(accountEmail('welcome').subject, /Welcome/);
-  assert.match(accountEmail('welcome').html, /WebReader/);
+  assert.match(accountEmail('welcome').html, /Orna/);
 });

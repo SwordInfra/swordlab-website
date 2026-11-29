@@ -66,14 +66,14 @@ async function handle(request,env,ctx) {
     if(!session?.user.emailVerified)return error(401,'sign_in_required');
     return json({redirect:await issueCode(env.AUTH_DB,input,session.session.id)});
   }
-  if(path==='/api/weblibrary/v1/account/token'&&request.method==='POST'){
+  if(path==='/api/orna/v1/account/token'&&request.method==='POST'){
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
     const token=await exchangeCode(env.AUTH_DB,input,env);return token?json(token):error(400,'invalid_grant');
   }
-  if(path==='/api/weblibrary/v1/account/me'&&request.method==='GET'){
+  if(path==='/api/orna/v1/account/me'&&request.method==='GET'){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env);return user?json({user}):error(401,'sign_in_required');
   }
-  if(path==='/api/weblibrary/v1/account/logout'&&request.method==='POST'){
+  if(path==='/api/orna/v1/account/logout'&&request.method==='POST'){
     await revokeExtension(env.AUTH_DB,bearer(request));return json({ok:true});
   }
   return error(404,'not_found');
