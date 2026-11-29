@@ -43,12 +43,15 @@ try {
         const bounds=heading.getBoundingClientRect();
         return {text:heading.textContent, fits:rect.left>=bounds.left-1 && rect.right<=bounds.right+1 && bounds.height<=parseFloat(getComputedStyle(heading).lineHeight)+1};
       }));
-      assert.equal(slogans.length,14);
+      assert.equal(slogans.length,15);
       for (const slogan of slogans) assert.ok(slogan.fits, 'Slogan wraps or overflows at '+width+': '+slogan.text);
     }
     await assertSlogansFit();
+    const story=page.locator('#brand-story');
+    assert.ok(await story.getByRole('heading',{name:'Every page. Remembered.'}).isVisible());
+    assert.ok(await story.getByRole('link',{name:'The Second Battle of Mag Tuired'}).isVisible());
     assert.equal(await page.locator('.provider-tile').count(),3);
-    assert.equal(await page.locator('#hero-title').innerText(),'A powerful browser-native reader.');
+    assert.equal(await page.locator('#hero-title').innerText(),'A simple yet powerful browser-native reader.');
     assert.equal(await page.locator('.hero-copy .product-brand span').innerText(),'Orna');
     assert.match(await page.locator('.hero-copy .lede').innerText(),/^Save webpages and PDFs\. Keep your progress\. Read on your terms\./);
     const evernote=page.locator('.provider-tile img[src="/assets/evernote.svg"]');
@@ -94,7 +97,7 @@ try {
     assert.equal(await link.isVisible(),false);
     if (width===1440 || width===375) {
       await page.screenshot({path:'artifacts/landing-'+width+'.png',fullPage:true});
-      for (const id of ['features','privacy-first','cross-device']) {
+      for (const id of ['features','privacy-first','cross-device','brand-story']) {
         await page.locator('#'+id).screenshot({path:'artifacts/'+id+'-'+width+'.png'});
       }
       await page.evaluate(()=>window.scrollTo(0,0));
