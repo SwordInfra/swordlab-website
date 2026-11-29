@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { parseAuthorization, digest, randomToken, exchangeCode, issueCode } from '../src/shared/auth/extension.mjs';
 import { accountEmail, sendAccountEmail } from '../src/shared/auth/email.mjs';
 
@@ -56,11 +57,18 @@ test('account emails embed the existing SwordLab logo and keep readable plain te
     assert.match(email.text,/SwordLab/);
     assert.match(email.text,/https:\/\/swordlab.dev\/account\//);
     assert.doesNotMatch(email.html,/src="https?:/);
-    assert.equal(email.from.email,'verify@swordlab.dev');
+    assert.deepEqual(email.from,{email:'accounts@swordlab.dev',name:'SwordLab'});
+    assert.equal(email.replyTo,'contact@swordlab.dev');
   }
   assert.match(sent[0].html,/Your email is verified/);
   assert.match(sent[0].html,/href="https:\/\/swordlab.dev\/products\/orna\/"/);
   assert.match(sent[0].text,/Orna/);
   assert.match(sent[1].html,/one hour/);
   assert.match(sent[2].html,/one hour/);
+});
+
+test('production email binding allows the shared account sender', async () => {
+  const config=JSON.parse(await readFile(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
+  const binding=config.send_email.find(b=>b.name==='EMAIL');
+  assert.deepEqual(binding.allowed_sender_addresses,['accounts@swordlab.dev']);
 });

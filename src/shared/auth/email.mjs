@@ -77,5 +77,5 @@ export function accountEmail(kind, url='https://swordlab.dev/account/') {
 
 export async function sendAccountEmail(env, to, kind, url) {
   if (!env.EMAIL?.send) throw new Error('Email unavailable');
-  await env.EMAIL.send({from:{email:'verify@swordlab.dev',name:'SwordLab'},to,...accountEmail(kind,url)});
+  await env.EMAIL.send({from:{email:'accounts@swordlab.dev',name:'SwordLab'},replyTo:'contact@swordlab.dev',to,...accountEmail(kind,url)});
 }
