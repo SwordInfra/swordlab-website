@@ -11,7 +11,8 @@ The public domain is intended to be `swordlab.dev`. An existing Cloudflare Pages
 | Route | Responsibility | Status |
 | --- | --- | --- |
 | `/` | Studio home and product discovery | Implemented; features Orna initially |
-| `/products/weblibrary/` | Orna landing page | Implemented |
+| `/products/orna/` | Orna landing page | Implemented |
+| `/products/weblibrary/` | Legacy Orna landing alias | Implemented for compatibility |
 | `/privacy/` | Existing Orna privacy policy | Implemented; retain for compatibility |
 | `/products/<product>/` | Future product pages and related public information | Planned |
 | `/account/` | Shared account center | Implemented (requires production bindings) |
@@ -24,7 +25,7 @@ Current:
 ```text
 public/                 Studio pages and product pages
   assets/               Shared web assets
-  products/weblibrary/   First product landing page
+  products/orna/   First product landing page
   privacy/              Existing product privacy policy
 scripts/                Build and browser checks
 test/                   Automated tests

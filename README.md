@@ -15,7 +15,7 @@ Our studio motto is **Software, designed with humanity.** SwordLab builds indepe
 
 | Product | Client | Product page | Backend |
 | --- | --- | --- | --- |
-| Orna | [Browser extension](https://github.com/SwordInfra/WebLibrary) | `/products/weblibrary/` | Shared account API |
+| Orna | [Browser extension](https://github.com/SwordInfra/Orna) | `/products/orna/` | Shared account API |
 
 Orna is the first product on the platform, not the platform itself. Its landing page highlights native browser reading, privacy by design and planned cross-device continuity; optional Orna Cloud and third-party synchronization are explicitly identified as roadmap items. While it is the only product, the home page features it; additional products can be introduced without changing existing product URLs.
 

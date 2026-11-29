@@ -4,12 +4,13 @@ import { readFile, access } from 'node:fs/promises';
 const read = path => readFile(new URL('../public/'+path, import.meta.url), 'utf8');
 test('home and permanent product route share the current landing design', async () => {
   const home = await read('index.html');
-  const product = await read('products/weblibrary/index.html');
-  assert.equal(product, home.replace('https://swordlab.dev/"', 'https://swordlab.dev/products/weblibrary/"').replace('SwordLab - Software, designed with humanity', 'Orna - SwordLab').replace('SwordLab creates software designed with humanity. Discover our products, starting with Orna.', 'Orna by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
+  const product = await read('products/orna/index.html');
+  assert.equal(product, home.replace('https://swordlab.dev/"', 'https://swordlab.dev/products/orna/"').replace('SwordLab - Software, designed with humanity', 'Orna - SwordLab').replace('SwordLab creates software designed with humanity. Discover our products, starting with Orna.', 'Orna by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
   assert.match(home, /<title>SwordLab - Software, designed with humanity<\/title>/);
   assert.match(product, /<title>Orna - SwordLab<\/title>/);
+  assert.equal(await read('products/weblibrary/index.html'), product, 'legacy product URL remains compatible');
   assert.match(home, /aria-controls="product-list"/);
-  assert.match(home, /href="\/products\/weblibrary\/"/);
+  assert.match(home, /href="\/products\/orna\/"/);
   assert.match(home, /Cloud sync is planned, not yet available/);
   assert.match(home, /Store links will be added when available/);
   assert.doesNotMatch(home, /WebLibrary|WebReader/);
@@ -18,7 +19,7 @@ test('home and permanent product route share the current landing design', async 
   assert.doesNotMatch(product, /WebLibrary|WebReader/);
 });
 test('internal links resolve and anchors exist', async () => {
-  for (const page of ['index.html','products/weblibrary/index.html','privacy/index.html']) {
+  for (const page of ['index.html','products/orna/index.html','privacy/index.html']) {
     const html = await read(page);
     for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
       if (link.startsWith('/')) {
@@ -41,7 +42,7 @@ test('published privacy content states current local-only behavior in both langu
 });
 
 test('both landing and policy pages load the shared theme initializer', async () => {
-  for (const page of ['index.html','products/weblibrary/index.html','privacy/index.html']) {
+  for (const page of ['index.html','products/orna/index.html','privacy/index.html']) {
     const html=await read(page);
     assert.match(html, /<script src="\/assets\/theme.js"><\/script>/);
     assert.match(html, /class="theme-toggle"/);

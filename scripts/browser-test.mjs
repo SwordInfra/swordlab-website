@@ -83,7 +83,7 @@ try {
     assert.equal(await toggle.getAttribute('aria-expanded'),'false');
     await toggle.click();
     await link.click();
-    assert.ok(page.url().endsWith('/products/weblibrary/'));
+    assert.ok(page.url().endsWith('/products/orna/'));
     assert.equal(await page.title(),'Orna - SwordLab');
     await assertNavigationFits();
     await assertSlogansFit();
