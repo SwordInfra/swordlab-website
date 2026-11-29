@@ -1,14 +1,80 @@
+import { swordlabLogo } from './email-logo.mjs';
+
 const escape = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export function accountEmail(kind, url='https://swordlab.dev/account/') {
-  const copy = {
-    verify: ['Welcome to SwordLab — verify your email','Your account starts here','Verify your email to activate your SwordLab account.','Verify email','This link expires in one hour. If you did not sign up, ignore this email.'],
-    reset: ['Reset your SwordLab password','Reset your password','Choose a new password for your SwordLab account.','Reset password','This link expires in one hour. If you did not request it, ignore this email.'],
-    welcome: ['Welcome to SwordLab','Welcome to SwordLab','Your email is verified. One account for SwordLab products, starting with Orna.','Visit your account','Your reading records remain on your device.']
-  }[kind];
-  const [subject,title,description,action,note]=copy;
-  const html=`<!doctype html><html lang="en"><body style="margin:0;background:#f8f5fc;font:16px Arial,sans-serif;color:#30243f"><table role="presentation" width="100%"><tr><td align="center" style="padding:36px 16px"><table role="presentation" width="100%" style="max-width:520px;background:#fff;border:1px solid #ded5ed;border-top:4px solid #8648cf"><tr><td style="padding:28px"><div style="font-size:24px;font-weight:bold;color:#7541bb">SwordLab</div><h1 style="font-size:27px">${title}</h1><p style="line-height:1.6">${description}</p><p><a href="${escape(url)}" style="display:inline-block;background:#7840c0;color:#fff;padding:14px 22px;text-decoration:none;border-radius:6px">${action}</a></p><p style="font-size:13px;line-height:1.6;color:#6d5f7f">${note}</p><hr style="border:0;border-top:1px solid #ded5ed"><small>Software, designed with humanity.</small></td></tr></table></td></tr></table></body></html>`;
-  return {subject,html,text:`${title}\n\n${description}\n${url}\n\n${note}\n\nSwordLab`};
+const productURL='https://swordlab.dev/products/orna/';
+const copy = {
+  verify: {
+    subject:'Welcome to SwordLab — verify your email',
+    eyebrow:'ONE ACCOUNT · SWORDLAB',
+    title:'Your account starts here.',
+    description:'Verify your email to activate your SwordLab account.',
+    action:'Verify email',
+    note:'This link expires in one hour. If you did not sign up, ignore this email.'
+  },
+  reset: {
+    subject:'Reset your SwordLab password',
+    eyebrow:'ACCOUNT SECURITY',
+    title:'Reset your password.',
+    description:'Choose a new password for your SwordLab account.',
+    action:'Reset password',
+    note:'This link expires in one hour. If you did not request it, ignore this email.'
+  },
+  welcome: {
+    subject:'Welcome to SwordLab',
+    eyebrow:'YOUR ACCOUNT IS READY',
+    title:'Welcome to SwordLab.',
+    description:'Your email is verified. One account opens the door to all SwordLab products.',
+    action:'Visit your account',
+    note:'Thank you for being part of our journey.'
+  }
+};
+
+function welcomeProduct() {
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:30px;background:#f6f0fc;border:1px solid #e5d8f5;border-radius:12px;"><tr><td style="padding:22px;text-align:left;">
+    <p style="margin:0 0 9px;color:#7541bb;font-size:10px;font-weight:700;letter-spacing:1.6px;">MEET OUR FIRST PRODUCT</p>
+    <p style="margin:0 0 6px;color:#30243f;font-size:22px;font-weight:700;line-height:1.2;">Orna</p>
+    <p style="margin:0 0 15px;font-size:15px;line-height:1.6;color:#6d5f7f;">A simple yet powerful browser-native reader.</p>
+    <a href="${productURL}" style="font-size:14px;font-weight:700;color:#6934b5;text-decoration:underline;">Explore Orna &rarr;</a>
+  </td></tr></table>`;
 }
+
+export function accountEmail(kind, url='https://swordlab.dev/account/') {
+  const {subject,eyebrow,title,description,action,note}=copy[kind];
+  const welcome=kind==='welcome';
+  const html=`<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${subject}</title></head>
+<body style="margin:0;padding:0;background:#f8f5fc;color:#30243f;font-family:Arial,Helvetica,sans-serif;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#f8f5fc" style="width:100%;background:#f8f5fc;">
+  <tr><td align="center" style="padding:32px 12px;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:540px;">
+      <tr><td align="center" style="padding:0 0 22px;">
+        <img src="cid:swordlab-logo" alt="SwordLab" width="64" height="64" style="display:block;width:64px;height:64px;border:0;margin:0 auto 10px;">
+        <p style="margin:0;font-size:25px;line-height:1.25;font-weight:700;letter-spacing:-1px;color:#30243f;"><span style="color:#7541bb;">Sword</span>Lab</p>
+      </td></tr>
+      <tr><td bgcolor="#ffffff" style="background:#ffffff;border:1px solid #e5d8f5;border-top:4px solid #8d53d6;border-radius:16px;padding:32px 26px;text-align:center;">
+        <p style="margin:0 0 15px;color:#7541bb;font-size:11px;font-weight:700;letter-spacing:1.6px;">${eyebrow}</p>
+        <h1 style="margin:0 0 16px;font-size:30px;line-height:1.18;letter-spacing:-1px;color:#30243f;">${title}</h1>
+        <p style="margin:0 0 26px;font-size:16px;line-height:1.65;color:#6d5f7f;">${description}</p>
+        <table role="presentation" cellspacing="0" cellpadding="0" align="center"><tr><td bgcolor="#7541bb" style="background:#7541bb;border-radius:8px;mso-padding-alt:14px 24px;">
+          <a href="${escape(url)}" style="display:inline-block;padding:14px 24px;font-size:15px;line-height:20px;font-weight:700;color:#ffffff;text-decoration:none;">${action} &rarr;</a>
+        </td></tr></table>
+        ${welcome?welcomeProduct():''}
+        <p style="margin:26px 0 0;font-size:13px;line-height:1.65;color:#6d5f7f;">${note}</p>
+      </td></tr>
+      <tr><td align="center" style="padding:22px 10px 0;font-size:12px;line-height:1.6;color:#6d5f7f;">
+        <p style="margin:0 0 6px;font-weight:700;">Software, designed with humanity.</p>
+        <a href="https://swordlab.dev/" style="color:#7541bb;text-decoration:underline;">swordlab.dev</a>
+      </td></tr>
+    </table>
+  </td></tr>
+</table>
+</body>
+</html>`;
+  const text=[title,description,action+': '+url,...(welcome?['Meet Orna — A simple yet powerful browser-native reader.\n'+productURL]:[]),note,'SwordLab\nSoftware, designed with humanity.\nhttps://swordlab.dev/'].join('\n\n');
+  return {subject,html,text,attachments:[{content:swordlabLogo,filename:'swordlab.png',type:'image/png',disposition:'inline',contentId:'swordlab-logo'}]};
+}
+
 export async function sendAccountEmail(env, to, kind, url) {
   if (!env.EMAIL?.send) throw new Error('Email unavailable');
   await env.EMAIL.send({from:{email:'verify@swordlab.dev',name:'SwordLab'},to,...accountEmail(kind,url)});

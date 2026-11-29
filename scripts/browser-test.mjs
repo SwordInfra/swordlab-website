@@ -2,6 +2,7 @@ import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import { accountEmail } from '../src/shared/auth/email.mjs';
 const port = 18462;
 const url = 'http://127.0.0.1:'+port;
 const server = spawn('python3', ['-m','http.server',String(port),'--bind','127.0.0.1','--directory','public'], {stdio:'ignore'});
@@ -14,6 +15,18 @@ try {
   }
   await mkdir('artifacts',{recursive:true});
   browser = await chromium.launch({headless:true});
+  for(const width of [640,375]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    const email=accountEmail('welcome');
+    const logo=email.attachments.find(a=>a.contentId==='swordlab-logo');
+    await page.setContent(email.html.replace('cid:swordlab-logo','data:image/png;base64,'+logo.content));
+    assert.ok(await page.getByAltText('SwordLab').evaluate(img=>img.complete&&img.naturalWidth===144));
+    assert.ok(await page.getByRole('heading',{name:'Welcome to SwordLab.'}).isVisible());
+    assert.ok(await page.getByRole('link',{name:'Explore Orna',exact:false}).isVisible());
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.screenshot({path:'artifacts/welcome-email-'+width+'.png',fullPage:true});
+    await page.close();
+  }
   for (const width of [1440, 768, 601, 600, 501, 500, 430, 400, 390, 375, 361, 360, 340, 320]) {
     const page = await browser.newPage({viewport:{width,height:1000},colorScheme:'dark'});
     const errors=[];
@@ -236,7 +249,10 @@ try {
     await page.getByRole('button',{name:'Create account'}).click();
     await page.getByRole('heading',{name:'Check your inbox'}).waitFor();
     assert.ok(registered);
-    assert.match(await page.locator('#verification-address').innerText(),/reader@example.test/);
+    assert.equal(await page.locator('#verification-address').innerText(),'A verification link has been sent to reader@example.test. It expires in one hour.');
+    assert.equal(await page.locator('#verification-address strong').innerText(),'reader@example.test');
+    assert.ok(!await page.locator('#account-intro').isVisible());
+    assert.ok(await page.getByText("Can't find it? Check your spam folder.",{exact:true}).isVisible());
     assert.ok(!await page.getByLabel('Email',{exact:true}).isVisible());
     await page.getByRole('button',{name:'Resend verification email'}).click();
     await page.getByText('Verification link requested.',{exact:false}).waitFor();
@@ -244,6 +260,7 @@ try {
     if(width===1440||width===375)await page.screenshot({path:'artifacts/verification-'+width+'.png'});
     await page.getByRole('button',{name:'Sign in',exact:true}).click();
     assert.ok(await page.getByRole('heading',{name:'Sign in',exact:true}).isVisible());
+    assert.ok(await page.locator('#account-intro').isVisible());
     assert.ok(!await page.getByRole('button',{name:'Resend verification email'}).isVisible());
     assert.ok(!await page.locator('#password-hint').isVisible());
     assert.equal(await page.getByLabel('Email',{exact:true}).inputValue(),'reader@example.test');

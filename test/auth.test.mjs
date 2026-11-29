@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseAuthorization, digest, randomToken, exchangeCode, issueCode } from '../src/shared/auth/extension.mjs';
-import { accountEmail } from '../src/shared/auth/email.mjs';
+import { accountEmail, sendAccountEmail } from '../src/shared/auth/email.mjs';
 
 const id = 'a'.repeat(32);
 const redirect = 'https://' + id + '.chromiumapp.org/swordlab';
@@ -36,4 +36,31 @@ test('account configuration distinguishes sign-in availability from registration
   const base={AUTH_DB:{},BETTER_AUTH_SECRET:'s'.repeat(32)};
   assert.deepEqual(await request(base),{accountAvailable:true,registrationAvailable:false,turnstileSiteKey:null});
   assert.deepEqual(await request({...base,EMAIL:{send(){}},TURNSTILE_SECRET_KEY:'secret',TURNSTILE_SITE_KEY:'public'}),{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'public'});
+});
+
+test('account emails embed the existing SwordLab logo and keep readable plain text', async () => {
+  const sent=[];
+  const env={EMAIL:{send:async message=>sent.push(message)}};
+  for(const kind of ['welcome','verify','reset']){
+    await sendAccountEmail(env,'reader@example.test',kind,'https://swordlab.dev/account/');
+    const email=sent.at(-1);
+    assert.match(email.html,/src="cid:swordlab-logo"/);
+    assert.match(email.html,/alt="SwordLab"/);
+    const logo=email.attachments.find(a=>a.contentId==='swordlab-logo');
+    assert.equal(logo.disposition,'inline');
+    assert.equal(logo.type,'image/png');
+    const png=Buffer.from(logo.content,'base64');
+    assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+    assert.equal(png.readUInt32BE(16),144);
+    assert.equal(png.readUInt32BE(20),144);
+    assert.match(email.text,/SwordLab/);
+    assert.match(email.text,/https:\/\/swordlab.dev\/account\//);
+    assert.doesNotMatch(email.html,/src="https?:/);
+    assert.equal(email.from.email,'verify@swordlab.dev');
+  }
+  assert.match(sent[0].html,/Your email is verified/);
+  assert.match(sent[0].html,/href="https:\/\/swordlab.dev\/products\/orna\/"/);
+  assert.match(sent[0].text,/Orna/);
+  assert.match(sent[1].html,/one hour/);
+  assert.match(sent[2].html,/one hour/);
 });
