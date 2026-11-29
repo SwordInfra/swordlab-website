@@ -1,26 +1,37 @@
-/* SwordLab design system: shared studio chrome, product-led accent, two color themes. */
+/* SwordLab design system: one logo-inspired violet palette, two color themes. */
 :root {
   color-scheme: dark;
+  /* Reference colors from the studio mark and its violet midtone. */
+  --violet-100: #f1e5fc;
+  --violet-200: #d9bbf6;
+  --violet-300: #b58be8;
+  --violet-400: #a876dc;
+  --violet-500: #8d53d6;
+  --violet-600: #7541bb;
+  --violet-700: #6934b5;
+  --violet-900: #472192;
+  --wordmark-start: var(--violet-200);
+  --wordmark-end: var(--violet-400);
   --bg: #181222;
   --deep: #120e19;
-  --surface: #21182e;
-  --surface-raised: #2b203b;
-  --line: #c8a9ed26;
-  --line-strong: #c8a9ed47;
+  --surface: #231a30;
+  --surface-raised: #2c223c;
+  --line: color-mix(in srgb, var(--violet-200) 15%, transparent);
+  --line-strong: color-mix(in srgb, var(--violet-200) 28%, transparent);
   --ink: #f8f3fd;
   --muted: #b2a3c1;
   --muted-strong: #d6c8e2;
-  --accent: #c084fc;
-  --brand: #a855f7;
-  --accent-strong: #a855f7;
-  --accent-soft: #a855f715;
-  --hero-top: #21162e;
+  --accent: var(--violet-300);
+  --brand: var(--accent);
+  --accent-strong: var(--violet-400);
+  --accent-soft: color-mix(in srgb, var(--violet-400) 9%, transparent);
+  --hero-top: #231a30;
   --hero-end: #181222;
-  --grid: #c8a9ed12;
-  --glow: #9333ea25;
-  --glow-secondary: #b26ee91d;
-  --button: #7e35c9;
-  --button-hover: #9245dc;
+  --grid: color-mix(in srgb, var(--violet-200) 7%, transparent);
+  --glow: color-mix(in srgb, var(--violet-500) 15%, transparent);
+  --glow-secondary: color-mix(in srgb, var(--violet-400) 11%, transparent);
+  --button: var(--violet-600);
+  --button-hover: var(--violet-500);
   --shadow: #0005;
   --success: #86efac;
   --sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -28,27 +39,29 @@
 }
 html[data-theme="light"] {
   color-scheme: light;
+  --wordmark-start: var(--violet-600);
+  --wordmark-end: var(--violet-900);
   --bg: #f8f5fc;
   --deep: #fff;
   --surface: #fff;
-  --surface-raised: #f5f2fa;
-  --line: #4c426c21;
-  --line-strong: #4c426c40;
+  --surface-raised: #f4eefb;
+  --line: color-mix(in srgb, var(--violet-900) 13%, transparent);
+  --line-strong: color-mix(in srgb, var(--violet-900) 25%, transparent);
   --ink: #30243f;
   --muted: #6d5f7f;
   --muted-strong: #4d3d60;
-  --accent: #7541bb;
-  --brand: #8648cf;
-  --accent-strong: #8648cf;
-  --accent-soft: #8648cf0e;
-  --hero-top: #f7f4ff;
+  --accent: var(--violet-600);
+  --brand: var(--accent);
+  --accent-strong: var(--violet-700);
+  --accent-soft: color-mix(in srgb, var(--violet-500) 6%, transparent);
+  --hero-top: #f6f0fc;
   --hero-end: #f8f5fc;
-  --grid: #7969a015;
-  --glow: #a855f71b;
-  --glow-secondary: #b26ee916;
-  --button: #7840c0;
-  --button-hover: #6833af;
-  --shadow: #49386820;
+  --grid: color-mix(in srgb, var(--violet-700) 8%, transparent);
+  --glow: color-mix(in srgb, var(--violet-500) 11%, transparent);
+  --glow-secondary: color-mix(in srgb, var(--violet-400) 9%, transparent);
+  --button: var(--violet-600);
+  --button-hover: var(--violet-700);
+  --shadow: color-mix(in srgb, var(--violet-900) 12%, transparent);
   --success: #28734c;
 }
 * { box-sizing: border-box; }
@@ -69,7 +82,19 @@ svg, img { display: block; max-width: 100%; }
 .wordmark { display: inline-flex; align-items: center; font-size: 33px; font-weight: 820; letter-spacing: -.065em; line-height: 1; white-space: nowrap; }
 .wordmark img { display: block; flex: none; width: 30px; height: 30px; margin-right: 6px; object-fit: contain; }
 .footer .wordmark img { width: 26px; height: 26px; }
+/* The wordmark alone uses a gradient; interface accents remain solid. */
 .brand-sword { color: var(--brand); }
+@supports (background-clip: text) {
+  .brand-sword {
+    background: linear-gradient(135deg, var(--wordmark-start), var(--wordmark-end));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+@media (forced-colors: active) {
+  .brand-sword { background: none; color: LinkText; }
+}
 .nav nav { display: flex; align-items: center; gap: 28px; font-size: 14px; font-weight: 580; color: var(--muted-strong); }
 .nav nav > a:hover, .menu-toggle:hover { color: var(--accent); }
 .product-menu { position: relative; }
@@ -138,8 +163,8 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .cover small { font-size: 5px; letter-spacing: .7px; position: absolute; bottom: 5px; left: 6px; }
 .cover-blue { background: #344459; color: #f0f1e8; }
 .cover-blue i { position: absolute; width: 70px; height: 40px; border: 1px solid #8799b0; transform: rotate(-35deg); bottom: 1px; left: -15px; border-radius: 50%; }
-.cover-lilac { background: #dbcaed; color: #4e367b; }
-.cover-circle { height: 45px; width: 45px; position: absolute; top: -15px; right: -14px; border: 8px solid #c4a9e4; border-radius: 50%; }
+.cover-lilac { background: var(--violet-100); color: var(--violet-900); }
+.cover-circle { height: 45px; width: 45px; position: absolute; top: -15px; right: -14px; border: 8px solid var(--violet-200); border-radius: 50%; }
 .cover-green { background: #d8e0cc; color: #44543c; }
 .cover-green i { position: absolute; width: 35px; height: 35px; border: 1px solid #98a68a; border-radius: 50%; right: -16px; bottom: -3px; }
 .record-copy { flex: 1; min-width: 0; }
@@ -275,9 +300,9 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .ui-top span { margin: auto; }
 .ui-toolbar { display: flex; justify-content: space-between; padding: 4px 13px; font-size: 10px; background: var(--surface-raised); }
 .ui-toolbar b { color: var(--accent); font-weight: 600; }
-.ui-paper { width: 68%; height: 68px; margin: 8px auto 10px; background: #f6f1fc; border-radius: 2px; padding: 10px; }
-.ui-paper b,.ui-paper i { display: block; height: 3px; border-radius: 2px; background: #d3c6e4; margin-bottom: 5px; }
-.ui-paper b { width: 48%; height: 5px; background: #886ab5; }
+.ui-paper { width: 68%; height: 68px; margin: 8px auto 10px; background: var(--violet-100); border-radius: 2px; padding: 10px; }
+.ui-paper b,.ui-paper i { display: block; height: 3px; border-radius: 2px; background: var(--violet-200); margin-bottom: 5px; }
+.ui-paper b { width: 48%; height: 5px; background: var(--violet-600); }
 .ui-paper i:last-child { width: 70%; }
 .platform-grid { width: min(100%,258px); display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
 .platform-grid > div { display: grid; justify-items: center; align-content: center; gap: 8px; height: 78px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); box-shadow: 0 6px 14px var(--shadow); }
