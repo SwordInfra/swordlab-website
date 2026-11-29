@@ -47,6 +47,10 @@ try {
       for (const slogan of slogans) assert.ok(slogan.fits, 'Slogan wraps or overflows at '+width+': '+slogan.text);
     }
     await assertSlogansFit();
+    assert.equal(await page.locator('.provider-tile').count(),3);
+    assert.equal(await page.locator('.provider-tile').first().locator('b').innerText(),'WebReader Cloud');
+    const providerFits=await page.locator('.visual-cloud').evaluate(el=>{const stack=el.querySelector('.provider-stack').getBoundingClientRect(), chip=el.querySelector('.visual-chip').getBoundingClientRect(), bounds=el.getBoundingClientRect();return stack.top>=bounds.top && stack.bottom<=chip.top && stack.left>=bounds.left && stack.right<=bounds.right;});
+    assert.ok(providerFits,'Cloud options overlap at '+width);
     await page.getByRole('button',{name:'Switch to light mode'}).click();
     await assertSlogansFit();
     await page.getByRole('button',{name:'Switch to dark mode'}).click();
@@ -74,7 +78,7 @@ try {
     await toggle.click();
     await link.click();
     assert.ok(page.url().endsWith('/products/weblibrary/'));
-    assert.equal(await page.title(),'WebLibrary - SwordLab');
+    assert.equal(await page.title(),'WebReader - SwordLab');
     await assertNavigationFits();
     await assertSlogansFit();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'overflow '+width);

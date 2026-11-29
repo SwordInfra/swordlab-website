@@ -2,7 +2,7 @@
 
 ## Scope
 
-The studio owns one account namespace, independently of WebLibrary. The
+The studio owns one account namespace, independently of WebReader. The
 website implements the account center at `/account/`: email/password
 registration, verification (one-hour link), welcome message after verification,
 resending verification, sign-in, sign-out and password recovery. Accounts do not
@@ -18,7 +18,7 @@ best-effort after verification, and does not block account activation.
 
 ## Browser extension authorization
 
-The WebLibrary client (Chrome/Edge MV3) opens the hosted account page with
+The WebReader client (Chrome/Edge MV3) opens the hosted account page with
 `client_id`, the exact `https://<extension-id>.chromiumapp.org/swordlab`
 redirect, random state, and an S256 PKCE challenge. The user signs in and
 explicitly approves the connection. The server checks its client allowlist,

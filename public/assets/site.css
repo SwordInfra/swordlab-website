@@ -88,7 +88,7 @@ svg, img { display: block; max-width: 100%; }
 .theme-toggle .moon, html[data-theme="light"] .theme-toggle .sun { display: none; }
 html[data-theme="light"] .theme-toggle .moon { display: block; }
 
-/* Product-led hero: SwordFS-inspired grid and glow, with a WebLibrary interface. */
+/* Product-led hero: SwordFS-inspired grid and glow, with a WebReader interface. */
 .hero { position: relative; isolation: isolate; overflow: hidden; padding: 100px 0 92px; background: radial-gradient(ellipse at 85% 22%, var(--glow-secondary), transparent 49%), radial-gradient(ellipse at 9% 45%, var(--glow), transparent 50%), linear-gradient(180deg, var(--hero-top), var(--hero-end)); }
 .hero-grid { position: absolute; z-index: -1; inset: 0; background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 54px 54px; mask-image: linear-gradient(black, transparent 96%); pointer-events: none; }
 .hero-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .97fr); align-items: center; gap: 64px; }
@@ -301,3 +301,8 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .offline-node small { font-size: 10px; }
 @media(max-width: 1000px) { .benefit-copy { padding: 20px 17px 23px; } }
 @media(max-width: 730px) { .pillar { padding: 40px 0 43px; } .pillar-heading { margin-bottom: 23px; } .benefit-grid { grid-template-columns: 1fr; } .benefit-copy { padding: 21px 23px 24px; } .benefit-visual { height: 180px; } }
+
+/* Three compact, equally weighted cloud choices within the existing card. */
+.visual-cloud .provider-stack { gap: 6px; }
+.visual-cloud .provider-tile { padding: 4px 10px; }
+.visual-cloud .provider-tile img { flex: none; width: 24px; height: 24px; object-fit: contain; }

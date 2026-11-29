@@ -26,4 +26,5 @@ test('account email escapes links, identifies SwordLab and gives expiry', () => 
   assert.match(email.html, /one hour/);
   assert.match(email.html, /&quot;&amp;/);
   assert.match(accountEmail('welcome').subject, /Welcome/);
+  assert.match(accountEmail('welcome').html, /WebReader/);
 });

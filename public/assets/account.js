@@ -54,7 +54,7 @@ $('authorize').onclick=async()=>{
     const target=new URL(redirect);
     if(target.origin!=='https://'+authorize.client_id+'.chromiumapp.org'||target.pathname!=='/swordlab'||target.searchParams.get('state')!==authorize.state)throw new Error('Invalid callback');
     location.assign(target.href);
-  }catch{message('Unable to connect WebLibrary. Restart sign-in from the extension.');$('authorize').disabled=false;}
+  }catch{message('Unable to connect WebReader. Restart sign-in from the extension.');$('authorize').disabled=false;}
 };
 form.onsubmit=async event=>{
   event.preventDefault();if(busy)return;busy=true;
