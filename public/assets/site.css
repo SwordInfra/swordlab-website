@@ -67,7 +67,8 @@ svg, img { display: block; max-width: 100%; }
 .site-header { position: relative; z-index: 10; border-bottom: 1px solid var(--line); background: var(--hero-top); }
 .nav { display: flex; align-items: center; justify-content: space-between; min-height: 76px; gap: 16px; }
 .wordmark { display: inline-flex; align-items: center; font-size: 33px; font-weight: 820; letter-spacing: -.065em; line-height: 1; white-space: nowrap; }
-.wordmark img { display: none; }
+.wordmark img { display: block; flex: none; width: 30px; height: 30px; margin-right: 6px; object-fit: contain; }
+.footer .wordmark img { width: 26px; height: 26px; }
 .brand-sword { color: var(--brand); }
 .nav nav { display: flex; align-items: center; gap: 28px; font-size: 14px; font-weight: 580; color: var(--muted-strong); }
 .nav nav > a:hover, .menu-toggle:hover { color: var(--accent); }
@@ -208,7 +209,8 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
   .nav nav { gap: 14px; }
   .nav-contact { display: none; }
   .theme-toggle { width: 36px; height: 36px; }
-  .wordmark { font-size: 27px; }
+  .wordmark { font-size: 24px; }
+  .wordmark img { width: 24px; height: 24px; margin-right: 4px; }
   .hero-art { min-height: 402px; padding: 51px 13px 65px; }
   .library-body { padding: 15px 12px 10px; }
   .art-label, .art-footer { left: 15px; right: 15px; letter-spacing: .2px; }
@@ -221,8 +223,9 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 /* Keep the account entry and product menu usable on very narrow screens. */
 @media (max-width: 360px) {
   .nav { gap: 8px; }
-  .wordmark { font-size: 23px; }
-  .nav nav { gap: 8px; font-size: 13px; }
+  .wordmark { font-size: 20px; }
+  .wordmark img { width: 21px; height: 21px; margin-right: 3px; }
+  .nav nav { gap: 6px; font-size: 12px; }
   .menu-toggle { gap: 4px; }
   .theme-toggle { width: 32px; height: 32px; }
 }

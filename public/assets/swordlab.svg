@@ -1,1 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="10" fill="#23202b"/><path fill="none" stroke="#faf9f7" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" d="M27 10H15l-5 5 5 5h10l5 5-5 5H13"/><path stroke="#bfaaf0" stroke-width="2.5" stroke-linecap="round" d="m29 7 4 4"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="410 164 712 712">
+  <title>SwordLab</title>
+  <defs>
+    <linearGradient id="upper" x1=".05" y1=".9" x2=".75" y2=".1"><stop stop-color="#a876dc"/><stop offset="1" stop-color="#472192"/></linearGradient>
+    <linearGradient id="upperFold" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#aa78df"/><stop offset="1" stop-color="#6934b5"/></linearGradient>
+    <linearGradient id="right" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#9961dc"/><stop offset="1" stop-color="#f1e5fc"/></linearGradient>
+    <linearGradient id="rightFold" x1="0" y1=".7" x2="1" y2="0"><stop stop-color="#9960dc"/><stop offset="1" stop-color="#d9bbf6"/></linearGradient>
+    <linearGradient id="middle" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#4a2497"/><stop offset="1" stop-color="#a36fdf"/></linearGradient>
+    <linearGradient id="middleRight" x1="0" y1="1" x2="1" y2=".1"><stop stop-color="#7740c1"/><stop offset="1" stop-color="#43218e"/></linearGradient>
+    <linearGradient id="lowerLeft" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#f0e4fc"/><stop offset="1" stop-color="#a668e8"/></linearGradient>
+    <linearGradient id="lowerRight" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#4b2798"/><stop offset=".55" stop-color="#8a51cf"/><stop offset="1" stop-color="#e3cdf9"/></linearGradient>
+    <linearGradient id="lowerFacet" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#6e37bc"/><stop offset="1" stop-color="#d9b6f7"/></linearGradient>
+    <linearGradient id="swordLeft" x1="0" y1="0" x2=".65" y2="1"><stop stop-color="#6225be"/><stop offset=".72" stop-color="#9e6add"/><stop offset="1" stop-color="#fff"/></linearGradient>
+    <linearGradient id="swordRight" x1="0" y1="0" x2=".45" y2="1"><stop stop-color="#ac6def"/><stop offset=".37" stop-color="#fff"/><stop offset=".53" stop-color="#fff"/><stop offset="1" stop-color="#a36ae8"/></linearGradient>
+  </defs>
+  <!-- Folded S ribbon, traced from the selected purple concept. -->
+  <path fill="url(#upper)" d="M538 537V405Q538 395 550 388L740 285 768 269 710 465Z"/>
+  <path fill="url(#upperFold)" d="M538 405 710 465 538 537Z"/>
+  <path fill="url(#right)" d="M791 263 974 170V316Q974 328 961 334L812 411Z"/>
+  <path fill="url(#rightFold)" d="M791 263 961 334 812 411Z"/>
+  <path fill="url(#middle)" d="M538 537 710 465 769 488 755 635Z"/>
+  <path fill="url(#middleRight)" d="M781 419Q788 449 817 459L990 527 780 640 769 488Z"/>
+  <path fill="url(#lowerLeft)" d="M755 643 765 797 697 830Q691 835 684 830L550 758Q544 755 550 751Z"/>
+  <path fill="url(#lowerFacet)" opacity=".25" d="M690 676 755 643 765 797 690 832Z"/>
+  <path fill="url(#lowerRight)" d="M780 635 990 527V663Q990 673 978 680L807 778 769 865Z"/>
+  <path fill="url(#lowerFacet)" d="M780 635 990 527 807 778 769 865Z"/>
+  <!-- The luminous blade is solid rather than knocked out, for both themes. -->
+  <path fill="url(#swordLeft)" d="M768 170 756 418Q753 463 718 475L635 490 718 465Q694 470 706 425L740 285Z"/>
+  <path fill="url(#swordRight)" d="M768 170 812 411 781 419Q786 455 819 470L894 490 821 505Q787 515 784 553L768 865 751 554Q749 516 716 505L635 490 716 475Q751 467 756 418Z"/>
+</svg>

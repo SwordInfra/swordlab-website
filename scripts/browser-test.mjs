@@ -63,6 +63,16 @@ try {
     await page.getByRole('button',{name:'Switch to light mode'}).click();
     await assertSlogansFit();
     await page.getByRole('button',{name:'Switch to dark mode'}).click();
+    async function assertStudioMark() {
+      const mark=page.locator('.site-header .wordmark img');
+      assert.ok(await mark.isVisible());
+      assert.ok(await mark.evaluate(img=>img.complete && img.naturalWidth>0));
+      assert.equal(await mark.getAttribute('src'),'/assets/swordlab.svg');
+    }
+    await assertStudioMark();
+    const footerMark=page.locator('.footer .wordmark img');
+    assert.ok(await footerMark.isVisible());
+    assert.ok(await footerMark.evaluate(img=>img.complete && img.naturalWidth>0));
     async function assertNavigationFits() {
       const account = page.getByRole('link', {name:'Account', exact:true});
       assert.ok(await account.isVisible());
@@ -89,6 +99,7 @@ try {
     assert.ok(page.url().endsWith('/products/orna/'));
     assert.equal(await page.title(),'Orna - SwordLab');
     await assertNavigationFits();
+    await assertStudioMark();
     await assertSlogansFit();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'overflow '+width);
     await page.goto(url+'/');
@@ -109,8 +120,11 @@ try {
       await page.screenshot({path:'artifacts/light-'+width+'.png',fullPage:true});
     }
     await page.goto(url+'/privacy/');
+    await assertStudioMark();
     assert.ok(await page.getByRole('heading',{name:'Privacy Policy',exact:true}).isVisible());
     assert.equal(await root.getAttribute('data-theme'),width===1440||width===375?'light':'dark');
+    await page.goto(url+'/account/');
+    await assertStudioMark();
     assert.equal(errors.length,0);
     await page.close();
     console.log('Browser passed:',width);

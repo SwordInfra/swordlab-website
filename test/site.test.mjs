@@ -108,3 +108,18 @@ test('Orna brand story explains the name and reading philosophy after the produc
     assert.match(story, /reading journey/);
   }
 });
+
+test('SwordLab uses the approved purple folded sword mark on every page', async () => {
+  const svg = await read('assets/swordlab.svg');
+  assert.match(svg, /<title>SwordLab<\/title>/);
+  assert.match(svg, /id="swordRight"/);
+  assert.match(svg, /id="upperFold"/);
+  assert.doesNotMatch(svg, /<rect|<image/);
+  for (const page of ['index.html','products/orna/index.html','privacy/index.html','account/index.html']) {
+    const html = await read(page);
+    assert.match(html, /rel="icon" href="\/assets\/swordlab.svg"/);
+    assert.match(html, /class="wordmark"[^>]*><img src="\/assets\/swordlab.svg"/);
+  }
+  const css = await read('assets/site.css');
+  assert.doesNotMatch(css, /\.wordmark img\s*\{[^}]*display:\s*none/);
+});
