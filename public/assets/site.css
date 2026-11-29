@@ -95,7 +95,7 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .product-brand { display: flex; align-items: center; gap: 12px; color: var(--ink); font-size: 19px; font-weight: 660; letter-spacing: -.4px; }
 .product-brand img { width: 42px; height: 42px; }
 .hero-copy { container-type: inline-size; min-width: 0; }
-.hero h1 { font-size: clamp(20px, 7.1cqi, 46px); white-space: nowrap; font-weight: 760; line-height: 1.03; letter-spacing: -.075em; margin: 26px 0 23px; }
+.hero h1 { font-size: clamp(16px, 5.7cqi, 40px); white-space: nowrap; font-weight: 760; line-height: 1.03; letter-spacing: -.075em; margin: 26px 0 23px; }
 .hero h1 em { font-style: normal; font-weight: inherit; color: var(--accent); }
 .lede { color: var(--muted-strong); font-size: 18px; line-height: 1.75; max-width: 480px; margin: 0 0 29px; }
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }

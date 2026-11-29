@@ -48,9 +48,9 @@ try {
     }
     await assertSlogansFit();
     assert.equal(await page.locator('.provider-tile').count(),3);
-    assert.equal(await page.locator('#hero-title').innerText(),'Your personal reading tool.');
+    assert.equal(await page.locator('#hero-title').innerText(),'A powerful browser-native reader.');
     assert.equal(await page.locator('.hero-copy .product-brand span').innerText(),'Orna');
-    assert.match(await page.locator('.hero-copy .lede').innerText(),/^Orna is a reading tool for your browser\./);
+    assert.match(await page.locator('.hero-copy .lede').innerText(),/^Save webpages and PDFs\. Keep your progress\. Read on your terms\./);
     const evernote=page.locator('.provider-tile img[src="/assets/evernote.svg"]');
     assert.equal(await evernote.count(),1);
     assert.ok(await evernote.evaluate(img=>img.complete&&img.naturalWidth>0));

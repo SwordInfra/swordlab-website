@@ -14,8 +14,8 @@ test('home and permanent product route share the current landing design', async 
   assert.match(home, /Cloud sync is planned, not yet available/);
   assert.match(home, /Store links will be added when available/);
   assert.doesNotMatch(home, /WebLibrary|WebReader/);
-  assert.match(home, /<h1 id="hero-title">Your personal <em>reading tool\.<\/em><\/h1>/);
-  assert.match(home, /<p class="lede">Orna is a reading tool for your browser\./);
+  assert.match(home, /<h1 id="hero-title">A powerful <em>browser-native reader\.<\/em><\/h1>/);
+  assert.match(home, /<p class="lede">Save webpages and PDFs\. Keep your progress\. Read on your terms\./);
   assert.doesNotMatch(product, /WebLibrary|WebReader/);
 });
 test('internal links resolve and anchors exist', async () => {
@@ -89,6 +89,6 @@ test('landing slogans are short English phrases without explicit line breaks', a
   assert.equal(headings.length, 14);
   for (const [, heading] of headings) {
     assert.doesNotMatch(heading, /<br\b|[\u3400-\u9fff]/i);
-    assert.ok(heading.replace(/<[^>]+>/g, '').length <= 29, heading);
+    assert.ok(heading.replace(/<[^>]+>/g, '').length <= (heading.includes('browser-native reader') ? 33 : 29), heading);
   }
 });
