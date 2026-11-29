@@ -14,7 +14,7 @@ test('home and permanent product route share the current landing design', async 
   assert.match(home, /Cloud sync is planned, not yet available/);
   assert.match(home, /Store links will be added when available/);
   assert.doesNotMatch(home, /WebLibrary|WebReader/);
-  assert.match(home, /<h1 id="hero-title">A powerful <em>browser-native reader\.<\/em><\/h1>/);
+  assert.match(home, /<h1 id="hero-title">A simple yet powerful <em>browser-native reader\.<\/em><\/h1>/);
   assert.match(home, /<p class="lede">Save webpages and PDFs\. Keep your progress\. Read on your terms\./);
   assert.doesNotMatch(product, /WebLibrary|WebReader/);
 });
@@ -86,9 +86,25 @@ test('product landing presents three pillars with three benefits each and explic
 test('landing slogans are short English phrases without explicit line breaks', async () => {
   const html = await read('index.html');
   const headings = [...html.matchAll(/<h[123]\b[^>]*>(.*?)<\/h[123]>/gs)];
-  assert.equal(headings.length, 14);
+  assert.equal(headings.length, 15);
   for (const [, heading] of headings) {
     assert.doesNotMatch(heading, /<br\b|[\u3400-\u9fff]/i);
-    assert.ok(heading.replace(/<[^>]+>/g, '').length <= (heading.includes('browser-native reader') ? 33 : 29), heading);
+    assert.ok(heading.replace(/<[^>]+>/g, '').length <= (heading.includes('browser-native reader') ? 44 : 29), heading);
+  }
+});
+
+test('Orna brand story explains the name and reading philosophy after the product pillars', async () => {
+  for (const page of ['index.html','products/orna/index.html']) {
+    const html = await read(page);
+    const start = html.indexOf('id="brand-story"');
+    assert.ok(start > html.indexOf('id="cross-device"') && start < html.indexOf('id="availability"'));
+    const story = html.slice(start, html.indexOf('</section>', start));
+    assert.match(story, /THE STORY BEHIND ORNA/);
+    assert.match(story, /Every page\. <em>Remembered\.<\/em>/);
+    assert.match(story, /Irish mythology/);
+    assert.match(story, /legendary sword/);
+    assert.match(story, /The Second Battle of Mag Tuired/);
+    assert.match(story, /https:\/\/celt\.ucc\.ie\/published\/T300010\.html/);
+    assert.match(story, /reading journey/);
   }
 });
