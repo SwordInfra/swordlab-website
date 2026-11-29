@@ -83,7 +83,7 @@ test('product landing presents three pillars with three benefits each and explic
   }
 });
 
-test('landing slogans are short English phrases without explicit line breaks', async () => {
+test('landing slogans remain concise without explicit line breaks', async () => {
   const html = await read('index.html');
   const headings = [...html.matchAll(/<h[123]\b[^>]*>(.*?)<\/h[123]>/gs)];
   assert.equal(headings.length, 15);
@@ -93,11 +93,12 @@ test('landing slogans are short English phrases without explicit line breaks', a
   }
 });
 
-test('Orna brand story explains the name and reading philosophy after the product pillars', async () => {
+test('Orna brand story explains the name and reading philosophy in the hero before product pillars', async () => {
   for (const page of ['index.html','products/orna/index.html']) {
     const html = await read(page);
     const start = html.indexOf('id="brand-story"');
-    assert.ok(start > html.indexOf('id="cross-device"') && start < html.indexOf('id="availability"'));
+    assert.ok(start > html.indexOf('id="hero-title"') && start < html.indexOf('id="features"'));
+    assert.match(html.slice(start, html.indexOf('id="features"')), /<\/section>\s*<\/div>\s*<\/section>\s*<section\s*$/);
     const story = html.slice(start, html.indexOf('</section>', start));
     assert.match(story, /THE STORY BEHIND ORNA/);
     assert.match(story, /Every page\. <em>Remembered\.<\/em>/);

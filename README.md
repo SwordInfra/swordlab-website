@@ -19,7 +19,7 @@ The SwordLab studio mark is a purple folded S with a luminous sword-like core, a
 | --- | --- | --- | --- |
 | Orna | [Browser extension](https://github.com/SwordInfra/Orna) | `/products/orna/` | Shared account API |
 
-Orna is the first product on the platform, not the platform itself. Its slogan is **A simple yet powerful browser-native reader.** Its name is inspired by the legendary sword Orna in [The Second Battle of Mag Tuired](https://celt.ucc.ie/published/T300010.html), a symbol of remembering past experiences. Its landing page highlights native browser reading, privacy by design and planned cross-device continuity; optional Orna Cloud and third-party synchronization are explicitly identified as roadmap items. While it is the only product, the home page features it; additional products can be introduced without changing existing product URLs.
+Orna is the first product on the platform, not the platform itself. Its slogan is **A simple yet powerful browser-native reader.** Its name is inspired by the legendary sword Orna in [The Second Battle of Mag Tuired](https://celt.ucc.ie/published/T300010.html), a symbol of remembering past experiences. The landing hero presents the name and its reading-memory philosophy before the feature sections. Its landing page highlights native browser reading, privacy by design and planned cross-device continuity; optional Orna Cloud and third-party synchronization are explicitly identified as roadmap items. While it is the only product, the home page features it; additional products can be introduced without changing existing product URLs.
 
 ## Architecture
 
