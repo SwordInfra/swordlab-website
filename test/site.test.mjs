@@ -5,13 +5,15 @@ const read = path => readFile(new URL('../public/'+path, import.meta.url), 'utf8
 test('home and permanent product route share the current landing design', async () => {
   const home = await read('index.html');
   const product = await read('products/weblibrary/index.html');
-  assert.equal(product, home.replace('https://swordlab.dev/"', 'https://swordlab.dev/products/weblibrary/"').replace('SwordLab - Software, designed with humanity', 'WebLibrary - SwordLab').replace('SwordLab creates software designed with humanity. Discover our products, starting with WebLibrary.', 'WebLibrary by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
+  assert.equal(product, home.replace('https://swordlab.dev/"', 'https://swordlab.dev/products/weblibrary/"').replace('SwordLab - Software, designed with humanity', 'WebReader - SwordLab').replace('SwordLab creates software designed with humanity. Discover our products, starting with WebReader.', 'WebReader by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
   assert.match(home, /<title>SwordLab - Software, designed with humanity<\/title>/);
-  assert.match(product, /<title>WebLibrary - SwordLab<\/title>/);
+  assert.match(product, /<title>WebReader - SwordLab<\/title>/);
   assert.match(home, /aria-controls="product-list"/);
   assert.match(home, /href="\/products\/weblibrary\/"/);
   assert.match(home, /Cloud sync is planned, not yet available/);
   assert.match(home, /Store links will be added when available/);
+  assert.doesNotMatch(home, /WebLibrary/);
+  assert.doesNotMatch(product, /WebLibrary/);
 });
 test('internal links resolve and anchors exist', async () => {
   for (const page of ['index.html','products/weblibrary/index.html','privacy/index.html']) {
@@ -28,8 +30,8 @@ test('internal links resolve and anchors exist', async () => {
 });
 test('published privacy content states current local-only behavior in both languages', async () => {
   const policy = await read('privacy/index.html');
-  assert.match(policy, /WebLibrary offers no cloud synchronization/);
-  assert.match(policy, /WebLibrary 不提供云端同步/);
+  assert.match(policy, /WebReader offers no cloud synchronization/);
+  assert.match(policy, /WebReader 不提供云端同步/);
   assert.match(policy, /mailto:dj@swordlab.dev/);
 });
 
@@ -61,9 +63,17 @@ test('product landing presents three pillars with three benefits each and explic
       assert.match(section, /Google Drive/);
       assert.match(section, /Evernote/);
       assert.match(section, /Planned/);
-      assert.match(section, /never stored on SwordLab servers/);
+      assert.match(section, /Planned · cloud sync/);
+      assert.match(section, /WebReader Cloud/);
+      assert.match(section, /Your cloud\. Your choice\./);
+      assert.match(section, /local by default|stays in your browser by default/i);
+      assert.doesNotMatch(section, /never stored on SwordLab servers/);
     }
-    if (id === 'cross-device') assert.match(section, /Planned/);
+    if (id === 'cross-device') {
+      assert.match(section, /Planned/);
+      assert.match(section, /All devices\. <em>Same page\.<\/em>/);
+      assert.doesNotMatch(section, /New device/);
+    }
   }
 });
 
