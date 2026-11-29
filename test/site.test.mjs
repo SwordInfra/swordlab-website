@@ -46,3 +46,31 @@ test('Cloudflare config supports branch Preview builds', async () => {
   assert.ok(config.previews && typeof config.previews === 'object' && !Array.isArray(config.previews), 'wrangler preview requires a previews configuration block');
   assert.equal(config.assets.directory, './public');
 });
+
+test('product landing presents three pillars with three benefits each and explicit sync status', async () => {
+  const html = await read('index.html');
+  for (const id of ['features', 'privacy-first', 'cross-device']) {
+    const start = html.indexOf('id="'+id+'"');
+    assert.ok(start >= 0, id);
+    const section = html.slice(start, html.indexOf('</section>', start));
+    assert.equal([...section.matchAll(/class="benefit-card"/g)].length, 3, id);
+    assert.equal([...section.matchAll(/class="benefit-visual/g)].length, 3, id);
+    if (id === 'privacy-first') {
+      assert.match(section, /Google Drive/);
+      assert.match(section, /Evernote/);
+      assert.match(section, /Planned/);
+      assert.match(section, /never stored on SwordLab servers/);
+    }
+    if (id === 'cross-device') assert.match(section, /Planned/);
+  }
+});
+
+test('landing slogans are short English phrases without explicit line breaks', async () => {
+  const html = await read('index.html');
+  const headings = [...html.matchAll(/<h[123]\b[^>]*>(.*?)<\/h[123]>/gs)];
+  assert.equal(headings.length, 14);
+  for (const [, heading] of headings) {
+    assert.doesNotMatch(heading, /<br\b|[\u3400-\u9fff]/i);
+    assert.ok(heading.replace(/<[^>]+>/g, '').length <= 29, heading);
+  }
+});

@@ -29,6 +29,27 @@ try {
     assert.equal(await root.getAttribute('data-theme'),'light');
     await page.getByRole('button',{name:'Switch to dark mode'}).click();
     assert.equal(await root.getAttribute('data-theme'),'dark');
+    for (const id of ['features','privacy-first','cross-device']) {
+      const section=page.locator('#'+id);
+      assert.equal(await section.locator('.benefit-card').count(),3);
+      assert.equal(await section.locator('.benefit-visual').count(),3);
+      assert.ok(await section.getByRole('heading',{level:2}).isVisible());
+    }
+    async function assertSlogansFit() {
+      const slogans=await page.locator('main h1, main h2, main h3').evaluateAll(headings => headings.map(heading => {
+        const range=document.createRange();
+        range.selectNodeContents(heading);
+        const rect=range.getBoundingClientRect();
+        const bounds=heading.getBoundingClientRect();
+        return {text:heading.textContent, fits:rect.left>=bounds.left-1 && rect.right<=bounds.right+1 && bounds.height<=parseFloat(getComputedStyle(heading).lineHeight)+1};
+      }));
+      assert.equal(slogans.length,14);
+      for (const slogan of slogans) assert.ok(slogan.fits, 'Slogan wraps or overflows at '+width+': '+slogan.text);
+    }
+    await assertSlogansFit();
+    await page.getByRole('button',{name:'Switch to light mode'}).click();
+    await assertSlogansFit();
+    await page.getByRole('button',{name:'Switch to dark mode'}).click();
     const toggle=page.getByRole('button',{name:'Products'});
     await toggle.click();
     const link=page.locator('#product-list a');
@@ -43,6 +64,7 @@ try {
     await link.click();
     assert.ok(page.url().endsWith('/products/weblibrary/'));
     assert.equal(await page.title(),'WebLibrary - SwordLab');
+    await assertSlogansFit();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'overflow '+width);
     await page.goto(url+'/');
     await toggle.click();
@@ -50,10 +72,15 @@ try {
     assert.equal(await link.isVisible(),false);
     if (width===1440 || width===375) {
       await page.screenshot({path:'artifacts/landing-'+width+'.png',fullPage:true});
+      for (const id of ['features','privacy-first','cross-device']) {
+        await page.locator('#'+id).screenshot({path:'artifacts/'+id+'-'+width+'.png'});
+      }
+      await page.evaluate(()=>window.scrollTo(0,0));
       await toggle.click();
       await page.screenshot({path:'artifacts/products-'+width+'.png'});
       await page.keyboard.press('Escape');
       await page.getByRole('button',{name:'Switch to light mode'}).click();
+      await assertSlogansFit();
       await page.screenshot({path:'artifacts/light-'+width+'.png',fullPage:true});
     }
     await page.goto(url+'/privacy/');

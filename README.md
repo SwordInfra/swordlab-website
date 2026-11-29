@@ -17,7 +17,7 @@ Our studio motto is **Software, designed with humanity.** SwordLab builds indepe
 | --- | --- | --- | --- |
 | WebLibrary | [Browser extension](https://github.com/SwordInfra/WebLibrary) | `/products/weblibrary/` | Planned |
 
-WebLibrary is the first product on the platform, not the platform itself. While it is the only product, the home page features it; additional products can be introduced without changing existing product URLs.
+WebLibrary is the first product on the platform, not the platform itself. Its landing page highlights native browser reading, privacy by design and planned cross-device continuity; third-party synchronization is explicitly identified as a roadmap item. While it is the only product, the home page features it; additional products can be introduced without changing existing product URLs.
 
 ## Architecture
 
