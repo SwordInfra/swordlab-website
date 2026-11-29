@@ -230,6 +230,15 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
   .menu-toggle { gap: 4px; }
   .theme-toggle { width: 32px; height: 32px; }
 }
+/* On very narrow screens, place the product controls on their own row.
+   Keep the brand and touch targets legible instead of squeezing them. */
+@media (max-width: 360px) {
+  .nav:has(.product-menu) { flex-wrap: wrap; row-gap: 8px; padding-block: 12px; }
+  .nav:has(.product-menu) > .wordmark { font-size: 24px; }
+  .nav:has(.product-menu) > .wordmark img { width: 26px; height: 26px; margin-right: 5px; }
+  .nav:has(.product-menu) > nav { flex: 0 0 100%; justify-content: space-between; gap: 12px; font-size: 14px; }
+  .nav:has(.product-menu) .theme-toggle { width: 36px; height: 36px; }
+}
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition: none !important; }
