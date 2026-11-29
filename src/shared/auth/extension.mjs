@@ -5,7 +5,7 @@ const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const verifierPattern = /^[A-Za-z0-9._~-]{43,128}$/;
 function registered(id, env) {
   return typeof id === 'string' && /^[a-p]{32}$/.test(id) &&
-    (env.WEBLIBRARY_EXTENSION_IDS || '').split(',').map(s=>s.trim()).includes(id);
+    (env.ORNA_EXTENSION_IDS || '').split(',').map(s=>s.trim()).includes(id);
 }
 export function parseAuthorization(input, env) {
   if (!input || !registered(input.client_id,env) ||

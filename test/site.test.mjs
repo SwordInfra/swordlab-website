@@ -8,7 +8,7 @@ test('home and permanent product route share the current landing design', async 
   assert.equal(product, home.replace('https://swordlab.dev/"', 'https://swordlab.dev/products/orna/"').replace('SwordLab - Software, designed with humanity', 'Orna - SwordLab').replace('SwordLab creates software designed with humanity. Discover our products, starting with Orna.', 'Orna by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
   assert.match(home, /<title>SwordLab - Software, designed with humanity<\/title>/);
   assert.match(product, /<title>Orna - SwordLab<\/title>/);
-  assert.equal(await read('products/weblibrary/index.html'), product, 'legacy product URL remains compatible');
+  await assert.rejects(access(new URL('../public/products/weblibrary/', import.meta.url)), {code:'ENOENT'});
   assert.match(home, /aria-controls="product-list"/);
   assert.match(home, /href="\/products\/orna\/"/);
   assert.match(home, /Cloud sync is planned, not yet available/);

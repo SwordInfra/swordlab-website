@@ -1,4 +1,4 @@
--- Product client credentials are scoped to the WebLibrary client and to an existing web session.
+-- Product client credentials are scoped to the Orna client and to an existing web session.
 CREATE TABLE extension_code (
   code_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL,
   challenge TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
