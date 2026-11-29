@@ -14,7 +14,7 @@ try {
   }
   await mkdir('artifacts',{recursive:true});
   browser = await chromium.launch({headless:true});
-  for (const width of [1440, 768, 430, 400, 390, 375, 361, 360, 340, 320]) {
+  for (const width of [1440, 768, 501, 500, 430, 400, 390, 375, 361, 360, 340, 320]) {
     const page = await browser.newPage({viewport:{width,height:1000},colorScheme:'dark'});
     const errors=[];
     page.on('pageerror', e => errors.push(e.message));
@@ -143,7 +143,7 @@ try {
         return {overlap:brand.left<menu.right && brand.right>menu.left && brand.top<menu.bottom && brand.bottom>menu.top, stacked:menu.top>=brand.bottom-1};
       });
       assert.ok(!layout.overlap, 'Brand overlaps navigation at '+width);
-      if(width<=400) assert.ok(layout.stacked, 'Expected two-row navigation at '+width);
+      if(width<=500) assert.ok(layout.stacked, 'Expected two-row navigation at '+width);
     }
     await assertNavigationFits();
     await page.getByRole('button',{name:'Switch to light mode'}).click();
