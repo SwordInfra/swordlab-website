@@ -3,7 +3,7 @@
 ## Scope and consent
 
 Reuse the SwordLab Worker and verified extension bearer credentials.
-Local-first, explicit opt-in per browser installation and account. Only
+Local-first, explicit opt-in through the account-level Cloud Sync setting. Only
 explicitly saved online PDFs with identical normalized URLs can be matched.
 Do not upload URLs (including file paths), titles, covers, content, categories,
 browser history, credentials or reading duration. Local PDFs and webpages are
@@ -65,3 +65,27 @@ deploy the Worker using the existing generated auth config. Do not overwrite
 production bindings with preview config. Confirm real extension sign-in and
 two-device sync before enabling for users. Roll back code without dropping
 progress rows. Existing auth migration/configuration remains unchanged.
+
+## Account-level sync mode
+
+Manage Orna at `/account/orna/` after SwordLab sign-in. A verified web session
+can read/update `GET/POST /api/account/orna/settings` (POST requires same
+Origin). POST accepts exactly `{"sync_mode":"orna_cloud"}` or
+`{"sync_mode":"off"}`. An extension bearer token can only read
+`GET /api/orna/v1/settings`. Both return authenticated user ID, sync mode,
+update time and provider availability. Responses are not cached.
+
+Migration `0004_orna_settings.sql` adds one row per user with user_id (PK/FK,
+cascade delete), sync_mode (CHECK constraint), and updated_at (Unix ms).
+Missing rows mean off. Existing local opt-ins do not silently enable the new
+account-wide setting. Google Drive and Evernote are unavailable until their
+authorization and adapters ship.
+
+The native progress endpoints reject inactive Orna Cloud with HTTP 409.
+Mode check and progress operations share the same D1 transaction. The plugin
+reads the mode each cycle; unavailable/unknown settings never fall back to
+the native provider. Mode changes reset the local revision baseline; changing
+accounts on an associated installation requires explicit device attachment.
+Disabling preserves existing progress. Apply migration 0004 before Worker
+deployment, then release the updated extension. Existing users must select
+Orna Cloud in the management page to resume synchronization.

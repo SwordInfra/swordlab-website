@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+  <title>Orna Settings — SwordLab</title><link rel="icon" href="/assets/orna.png">
+  <script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/account.css"><script type="module" src="/assets/orna-settings.js"></script>
+</head>
+<body class="account-page">
+  <header class="site-header"><div class="shell nav"><a class="wordmark" href="/"><img src="/assets/swordlab.svg" width="30" height="30" alt=""><span class="brand-sword">Sword</span>Lab</a><a href="/account/">Account</a></div></header>
+  <main class="orna-settings-main">
+    <div class="orna-settings-heading"><img src="/assets/orna.png" width="52" height="52" alt=""><div><div class="account-kicker">SWORDLAB · PRODUCTS</div><h1>Orna Settings</h1></div></div>
+    <p id="sync-message" role="status" aria-live="polite">Loading settings…</p>
+    <button id="sync-retry" class="secondary" type="button" hidden>Retry</button>
+    <section id="sync-panel" class="account-card sync-panel" hidden aria-labelledby="sync-title">
+      <h2 id="sync-title">Cloud Sync</h2>
+      <p>Choose where your reading progress is synchronized. Applies to your signed-in devices.</p>
+      <form id="sync-form">
+        <fieldset id="sync-options" disabled>
+          <legend>Sync mode</legend>
+          <label class="sync-option"><input type="radio" name="sync_mode" value="off"><span><strong>Off</strong><small>Keep reading progress on this device.</small></span></label>
+          <label class="sync-option"><input type="radio" name="sync_mode" value="orna_cloud"><img src="/assets/orna.png" alt="" width="30" height="30"><span><strong>Orna Cloud</strong><small>Sync matching online PDFs with SwordLab.</small></span></label>
+          <label class="sync-option planned"><input type="radio" name="sync_mode" value="google_drive" disabled><svg width="30" height="30" viewBox="0 0 28 28" aria-hidden="true"><path d="m10 3 8 0 9 16-8 0z" fill="#fbbc04"/><path d="M10 3 1 19l4 7 9-16z" fill="#34a853"/><path d="M1 19h26l-4 7H5z" fill="#4285f4"/></svg><span><strong>Google Drive</strong><small>Use your own Google Drive.</small></span><span class="sync-planned">Coming soon</span></label>
+          <label class="sync-option planned"><input type="radio" name="sync_mode" value="evernote" disabled><img src="/assets/evernote.svg" alt="" width="30" height="30"><span><strong>Evernote</strong><small>Use your own Evernote account.</small></span><span class="sync-planned">Coming soon</span></label>
+        </fieldset>
+        <button id="sync-save" class="primary" type="submit" disabled>Save changes</button>
+      </form>
+      <p class="account-footnote">Only page numbers and account-scoped identifiers are synced. Turning sync off does not delete existing cloud progress.</p>
+    </section>
+  </main>
+</body>
+</html>

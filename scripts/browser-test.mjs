@@ -240,6 +240,43 @@ try {
     assert.ok(await page.getByRole('button',{name:'Create account'}).isDisabled());
     assert.ok(await page.getByRole('button',{name:'Sign in',exact:true}).isVisible());
     assert.ok(!await page.getByRole('button',{name:'Resend verification email'}).isVisible());
+    if(width===1440||width===375||width===320){
+      let signedIn=false, syncMode='off', updates=0;
+      await page.unroute('**/api/account/config');
+      await page.route('**/api/account/config',route=>route.fulfill({json:{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'test-site'}}));
+      await page.unroute('**/api/auth/get-session');
+      await page.route('**/api/auth/get-session',route=>route.fulfill({json:signedIn?{user:{id:'reader',name:'Reader',email:'reader@example.test',emailVerified:true}}:null}));
+      const providers=[{mode:'off',available:true},{mode:'orna_cloud',available:true},{mode:'google_drive',available:false},{mode:'evernote',available:false}];
+      await page.route('**/api/account/orna/settings',async route=>{
+        if(!signedIn){await route.fulfill({status:401,json:{error:'sign_in_required'}});return;}
+        if(route.request().method()==='POST'){syncMode=route.request().postDataJSON().sync_mode;updates++;}
+        await route.fulfill({json:{user_id:'reader',sync_mode:syncMode,updated_at:100,providers}});
+      });
+      await page.goto(url+'/account/orna/');
+      await page.waitForURL('**/account/?product=orna');
+      await page.getByRole('button',{name:'Sign in',exact:true}).waitFor();
+      signedIn=true;
+      await page.goto(url+'/account/');
+      await page.getByRole('link',{name:'Manage Orna'}).click();
+      await page.getByRole('heading',{name:'Cloud Sync'}).waitFor();
+      assert.ok(await page.locator('input[value=off]').isChecked());
+      assert.ok(await page.locator('input[value=google_drive]').isDisabled());
+      assert.ok(await page.locator('input[value=evernote]').isDisabled());
+      assert.ok(await page.getByRole('button',{name:'Save changes'}).isDisabled());
+      await page.locator('input[value=orna_cloud]').check();
+      await page.getByRole('button',{name:'Save changes'}).click();
+      await page.getByText('Changes saved.',{exact:true}).waitFor();
+      assert.equal(updates,1);
+      await page.reload();
+      await page.getByRole('heading',{name:'Cloud Sync'}).waitFor();
+      assert.ok(await page.locator('input[value=orna_cloud]').isChecked());
+      await page.screenshot({path:'artifacts/orna-settings-'+width+'.png',fullPage:true});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await page.locator('input[value=off]').check();
+      await page.getByRole('button',{name:'Save changes'}).click();
+      await page.getByText('Changes saved.',{exact:true}).waitFor();
+      assert.equal(syncMode,'off');
+    }
     assert.equal(errors.length,0);
     await page.close();
     console.log('Browser passed:',width);

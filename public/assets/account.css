@@ -24,3 +24,27 @@
 .verification-back button{border:0;background:none;color:var(--accent);padding:0}
 .account-links{align-items:baseline;font-size:13px;color:var(--muted)}
 .account-card button:disabled{opacity:.55;cursor:not-allowed}
+
+/* Orna product settings reuse the account palette and typography. */
+.orna-settings-main{width:min(100% - 36px,700px);margin:0 auto;padding:54px 0 64px}
+.orna-settings-heading{display:flex;align-items:center;gap:16px;margin-bottom:26px}
+.orna-settings-heading h1{font-size:30px;line-height:1.15;margin:5px 0 0;letter-spacing:-.025em}
+.orna-settings-heading img{border-radius:12px}
+.sync-panel{width:100%;margin-top:16px}
+.sync-panel h2{font-size:21px;margin:0 0 8px}
+.sync-panel fieldset{border:0;padding:0;margin:0;display:grid;gap:10px;min-width:0}
+.sync-panel legend{font-size:13px;color:var(--muted);margin-bottom:10px}
+.sync-panel .sync-option{display:flex;align-items:center;gap:12px;padding:14px;border:1px solid var(--line-strong);border-radius:10px;cursor:pointer}
+.sync-option:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.sync-panel .sync-option input{width:16px;height:16px;accent-color:var(--accent);flex:none}
+.sync-option img,.sync-option svg{flex:none}
+.sync-option strong,.sync-option small{display:block}
+.sync-option strong{font-size:14px;color:var(--ink)}
+.sync-option small{font-weight:400;font-size:12px;color:var(--muted);margin-top:3px}
+.sync-panel .planned{opacity:.62;cursor:default}
+.sync-planned{margin-left:auto;white-space:nowrap;font-size:11px;color:var(--muted)}
+#sync-save{justify-self:end}
+#sync-message{font-size:13px;color:var(--muted)}
+#sync-retry{margin-top:12px}
+#orna-management{display:block;margin:12px 0}
+@media(max-width:480px){.orna-settings-main{padding-top:30px}.sync-panel .sync-option{gap:9px;padding:10px;flex-wrap:wrap}.sync-planned{margin-left:26px}}

@@ -24,7 +24,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     return oldFetch(input,init);
   };
   try{
-    for(const file of ['0001_auth.sql','0002_extension.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(';').map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -90,6 +90,21 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const me=await request('/api/orna/v1/account/me',undefined,header);
     assert.equal(me.status,200,await me.clone().text());
     assert.equal((await me.json()).user.email,credentials.email);
+    const webSettings='/api/account/orna/settings', pluginSettings='/api/orna/v1/settings';
+    assert.equal((await request(webSettings)).status,401);
+    assert.equal((await request(pluginSettings,undefined,{cookie})).status,401);
+    assert.equal((await request(webSettings,undefined,header)).status,401);
+    assert.equal((await (await request(webSettings,undefined,{cookie})).json()).sync_mode,'off');
+    assert.equal((await (await request(pluginSettings,undefined,header)).json()).sync_mode,'off');
+    assert.equal((await request(webSettings,{sync_mode:'google_drive'},{cookie})).status,400);
+    assert.equal((await request(webSettings,{sync_mode:'evernote'},{cookie})).status,400);
+    assert.equal((await request(webSettings,{sync_mode:'orna_cloud'},{cookie,origin:'https://evil.test'})).status,403);
+    assert.equal((await request(webSettings,{sync_mode:'orna_cloud',user_id:'other'},{cookie})).status,400);
+    assert.equal((await request(pluginSettings,{sync_mode:'orna_cloud'},header)).status,405);
+    assert.equal((await request(webSettings,{sync_mode:'orna_cloud'},{cookie})).status,200);
+    assert.equal((await (await request(pluginSettings,undefined,header)).json()).sync_mode,'orna_cloud');
+    assert.equal((await request(webSettings,{sync_mode:'off'},{cookie})).status,200);
+    assert.equal((await (await request(pluginSettings,undefined,header)).json()).sync_mode,'off');
     const stored=await db.prepare('SELECT token_hash FROM extension_session').first();
     assert.equal(stored.token_hash,await digest(token));
     assert.equal((await request('/api/orna/v1/account/logout',{},header)).status,200);
