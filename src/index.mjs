@@ -26,9 +26,8 @@ async function human(token,env,request) {
   const ip=request.headers.get('cf-connecting-ip');if(ip)form.set('remoteip',ip);
   try{
     const response=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:form});
-    if(!response.ok)return {status:503,code:'verification_unavailable'};
     const result=await response.json();
-    if(result.success===true){
+    if(response.ok&&result.success===true){
       if(result.hostname===new URL(request.url).hostname)return null;
       console.warn('Turnstile: hostname mismatch');
       return {status:400,code:'verification_failed'};
@@ -43,6 +42,7 @@ async function human(token,env,request) {
       console.warn('Turnstile: upstream error');
       return {status:503,code:'verification_unavailable'};
     }
+    if(!response.ok&&!codes.includes('invalid-input-response')&&!codes.includes('missing-input-response'))return {status:503,code:'verification_unavailable'};
     console.warn('Turnstile: rejected response token');
     return {status:400,code:'verification_failed'};
   }catch{
