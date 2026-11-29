@@ -54,6 +54,45 @@ try {
         if(slogan.hero && width>=1200) assert.ok(slogan.fontSize>=48,'Desktop hero heading too small');
       }
     }
+    async function assertUnifiedPalette() {
+      const palette = await page.evaluate(() => {
+        const root = getComputedStyle(document.documentElement);
+        const wordmark = getComputedStyle(document.querySelector('.brand-sword'));
+        const title = getComputedStyle(document.querySelector('#hero-title em'));
+        const accent = getComputedStyle(document.querySelector('.pillar-heading h2 em'));
+        const primary = getComputedStyle(document.querySelector('.primary'));
+        const miniSave = getComputedStyle(document.querySelector('.mini-save'));
+        const sample = document.createElement('span');
+        document.body.append(sample);
+        const resolve = value => {
+          sample.style.color = value;
+          return getComputedStyle(sample).color;
+        };
+        const rgb = color => color.match(/[\d.]+/g).slice(0,3).map(Number);
+        const lum = color => rgb(color).map(c=>c/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i],0);
+        const contrast = (a,b) => {const x=lum(a), y=lum(b); return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+        const brandStart = resolve('var(--wordmark-start)');
+        const brandEnd = resolve('var(--wordmark-end)');
+        const header = getComputedStyle(document.querySelector('.site-header')).backgroundColor;
+        const surfaces = ['--bg','--hero-top','--surface','--surface-raised'].map(t=>resolve('var('+t+')'));
+        const result = {
+          sameAccent: title.color===accent.color && title.color===resolve('var(--accent)'),
+          sameButton:primary.backgroundColor===miniSave.backgroundColor && primary.backgroundColor===resolve('var(--button)'),
+          gradient:wordmark.backgroundImage.includes(brandStart) && wordmark.backgroundImage.includes(brandEnd) && wordmark.backgroundClip==='text',
+          wordmarkContrast: Math.min(contrast(brandStart,header),contrast(brandEnd,header)),
+          accentContrast: Math.min(...surfaces.map(bg=>contrast(title.color,bg))),
+          buttonContrast:contrast(primary.color,primary.backgroundColor),
+          hoverContrast:contrast(primary.color,resolve('var(--button-hover)'))
+        };
+        sample.remove();
+        return result;
+      });
+      assert.ok(palette.sameAccent && palette.sameButton && palette.gradient, 'Inconsistent violet palette at '+width);
+      assert.ok(palette.wordmarkContrast>=4.5, 'Wordmark contrast too low at '+width+': '+palette.wordmarkContrast);
+      assert.ok(palette.accentContrast>=4.5, 'Accent contrast too low at '+width+': '+palette.accentContrast);
+      assert.ok(palette.buttonContrast>=4.5 && palette.hoverContrast>=4.5,'Button contrast too low at '+width);
+    }
+    await assertUnifiedPalette();
     await assertSlogansFit();
     const story=page.locator('.hero #brand-story');
     assert.equal(await story.count(),1);
@@ -71,6 +110,7 @@ try {
     const providerFits=await page.locator('.visual-cloud').evaluate(el=>{const stack=el.querySelector('.provider-stack').getBoundingClientRect(), chip=el.querySelector('.visual-chip').getBoundingClientRect(), bounds=el.getBoundingClientRect();return stack.top>=bounds.top && stack.bottom<=chip.top && stack.left>=bounds.left && stack.right<=bounds.right;});
     assert.ok(providerFits,'Cloud options overlap at '+width);
     await page.getByRole('button',{name:'Switch to light mode'}).click();
+    await assertUnifiedPalette();
     await assertSlogansFit();
     await page.getByRole('button',{name:'Switch to dark mode'}).click();
     async function assertStudioMark() {

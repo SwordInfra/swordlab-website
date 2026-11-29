@@ -124,3 +124,14 @@ test('SwordLab uses the approved purple folded sword mark on every page', async 
   const css = await read('assets/site.css');
   assert.doesNotMatch(css, /\.wordmark img\s*\{[^}]*display:\s*none/);
 });
+
+test('studio wordmark and website share one violet palette in both themes', async () => {
+  const css = await read('assets/site.css');
+  assert.match(css, /--violet-500:\s*#8d53d6\b/i);
+  assert.match(css, /--violet-400:\s*#a876dc\b/i);
+  assert.match(css, /--violet-700:\s*#6934b5\b/i);
+  assert.match(css, /--brand:\s*var\(--accent\)/);
+  assert.match(css, /\.brand-sword\s*\{[^}]*linear-gradient\(135deg,\s*var\(--wordmark-start\),\s*var\(--wordmark-end\)\)[^}]*background-clip:\s*text/);
+  assert.doesNotMatch(css, /#(?:a855f7|c084fc|9333ea|b26ee9|9245dc)\b/i);
+  assert.match(css, /@media\s*\(forced-colors:\s*active\)/);
+});

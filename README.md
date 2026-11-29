@@ -13,6 +13,8 @@ Our studio motto is **Software, designed with humanity.** SwordLab builds indepe
 
 The SwordLab studio mark is a purple folded S with a luminous sword-like core, a transparent SVG shared by the website navigation, footer and favicon. Product marks remain independent.
 
+The shared website violet palette lives in `public/assets/site.css`: the wordmark uses a theme-aware gradient, while interface accents, controls and decorative lighting use solid shades derived from the same palette. Both themes retain accessible text contrast. Product artwork and third-party marks keep their own colors.
+
 ## Products
 
 | Product | Client | Product page | Backend |
