@@ -5,12 +5,13 @@ const hasAuthorization=!!authorize.client_id;
 const resetToken=params.get('token');
 const form=$('account-form');
 const fields=form.elements;
-let mode='login', config={}, widget=null, busy=false, challengeLoading=null;
+const submit=form.querySelector('button[type=submit]');
+let mode='login', config={}, widget=null, busy=false, challengeLoading=null, verificationEmail='';
 const message=text=>{$('account-message').textContent=text;$('account-message').hidden=!text;};
 async function api(path,body){
   const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
   const data=await response.json();
-  if(!response.ok){const err=new Error('Request failed');err.status=response.status;throw err;}
+  if(!response.ok){const err=new Error('Request failed');err.status=response.status;err.code=data.code||data.error;throw err;}
   return data;
 }
 async function renderChallenge(){
@@ -22,30 +23,51 @@ async function renderChallenge(){
   await challengeLoading;
   if(mode==='signup'&&widget===null)widget=window.turnstile.render('#turnstile',{sitekey:config.turnstileSiteKey});
 }
+function available(){return config.accountAvailable===true&&(mode!=='signup'||config.registrationAvailable);}
+function syncSubmit(){submit.disabled=busy||!available();}
 function show(next){
   if(widget!==null){window.turnstile.remove(widget);widget=null;}
   mode=next;message('');
-  const signup=mode==='signup',reset=mode==='reset',forgot=mode==='forgot',resend=mode==='resend';
-  $('account-title').textContent={login:'Sign in',signup:'Create an account',reset:'Choose a new password',forgot:'Reset your password',resend:'Verify your email'}[mode];
-  $('name-label').hidden=!signup;fields.name.required=signup;
-  $('email-label').hidden=reset;fields.email.required=!reset;
-  $('password-label').hidden=forgot||resend;fields.password.required=!forgot&&!resend;
+  const signup=mode==='signup',reset=mode==='reset',forgot=mode==='forgot',verify=mode==='verify';
+  $('account-title').textContent={login:'Sign in',signup:'Sign up',reset:'Choose a new password',forgot:'Reset your password',verify:'Check your inbox'}[mode];
+  $('account-intro').textContent={login:'Your account for SwordLab products.',signup:'One account for all SwordLab products.',reset:'Choose a secure new password.',forgot:'Enter your account email to reset your password.',verify:'Verify your email to activate your account.'}[mode];
+  $('name-label').hidden=!signup;fields.name.required=signup;fields.name.disabled=!signup;
+  $('email-label').hidden=reset;fields.email.required=!reset;fields.email.disabled=reset;
+  $('password-label').hidden=forgot;fields.password.required=!forgot;fields.password.disabled=forgot;
   fields.password.minLength=signup||reset?12:0;fields.password.autocomplete=signup||reset?'new-password':'current-password';
-  fields.password.value='';
-  $('turnstile').hidden=!signup;form.hidden=false;$('account-links').hidden=false;$('signed-in').hidden=true;
-  $('mode-toggle').textContent=mode==='login'?'Create an account':'Back to sign in';
-  $('mode-toggle').hidden=mode==='login'&&!config.registrationAvailable;
-  $('forgot').hidden=mode!=='login';$('resend').hidden=mode!=='login';
-  form.querySelector('button[type=submit]').textContent={login:'Sign in',signup:'Create account',reset:'Set password',forgot:'Send reset email',resend:'Send verification email'}[mode];
-  if(signup)renderChallenge().catch(()=>message('Security check unavailable. Please try again.'));
+  fields.password.value='';$('password-hint').hidden=!signup&&!reset;
+  $('turnstile').hidden=!signup;form.hidden=verify;$('account-links').hidden=verify;$('signed-in').hidden=true;
+  $('verification-panel').hidden=!verify;
+  $('mode-prompt').textContent=mode==='login'?'New to SwordLab?':signup?'Already have an account?':'';
+  $('mode-prompt').hidden=!['login','signup'].includes(mode);
+  $('mode-toggle').textContent=mode==='login'?'Sign up':'Sign in';
+  $('forgot').hidden=mode!=='login';
+  submit.textContent={login:'Sign in',signup:'Create account',reset:'Set password',forgot:'Send reset email',verify:''}[mode];
+  syncSubmit();
+  if(!config.accountAvailable)message('The account service is currently unavailable. Please try again later.');
+  else if(signup&&!config.registrationAvailable)message('Registration is temporarily unavailable. Please try again later.');
+  else if(signup)renderChallenge().catch(()=>{if(mode==='signup')message('Security check unavailable. Please try again.');});
+}
+function verify(email){
+  verificationEmail=email;
+  show('verify');
+  $('verification-address').textContent='If this email can be registered, a verification link will be sent to '+email+'.';
 }
 function profile(user){
-  $('account-title').textContent='Your account';$('account-intro').textContent='One account for SwordLab products.';
+  message('');$('account-title').textContent='Your account';$('account-intro').textContent='One account for SwordLab products.';
   $('account-profile').textContent=user.name+' · '+user.email;
-  form.hidden=true;$('account-links').hidden=true;$('signed-in').hidden=false;$('authorize-panel').hidden=!hasAuthorization;
+  form.hidden=true;$('account-links').hidden=true;$('verification-panel').hidden=true;$('signed-in').hidden=false;$('authorize-panel').hidden=!hasAuthorization;
 }
-$('mode-toggle').onclick=()=>show(mode==='login'?'signup':'login');
-$('forgot').onclick=()=>show('forgot');$('resend').onclick=()=>show('resend');
+$('mode-toggle').onclick=()=>{if(!busy)show(mode==='login'?'signup':'login');};
+$('forgot').onclick=()=>{if(!busy)show('forgot');};
+$('verification-signin').onclick=()=>{if(!busy)show('login');};
+$('resend').onclick=async()=>{
+  if(busy||mode!=='verify'||!verificationEmail)return;
+  busy=true;$('resend').disabled=true;message('');
+  try{await api('/api/auth/send-verification-email',{email:verificationEmail});message('Verification link requested. Check your inbox and spam folder.');}
+  catch(error){message(error.status===429?'Too many attempts. Please try again later.':'Unable to resend the email. Please try again.');}
+  finally{busy=false;$('resend').disabled=false;}
+};
 $('signout').onclick=async()=>{try{await api('/api/auth/sign-out',{});show('login');}catch{message('Unable to sign out. Try again.');}};
 $('authorize').onclick=async()=>{
   $('authorize').disabled=true;
@@ -57,17 +79,16 @@ $('authorize').onclick=async()=>{
   }catch{message('Unable to connect Orna. Restart sign-in from the extension.');$('authorize').disabled=false;}
 };
 form.onsubmit=async event=>{
-  event.preventDefault();if(busy)return;busy=true;
-  const submit=form.querySelector('button[type=submit]');submit.disabled=true;message('');
+  event.preventDefault();if(busy||!available())return;busy=true;syncSubmit();message('');
   const email=fields.email.value.trim(),password=fields.password.value;
   try{
     if(mode==='signup'){
       const token=widget!==null?window.turnstile.getResponse(widget):'';
       if(!token){message('Complete the security check first.');return;}
       await api('/api/auth/sign-up/email',{name:fields.name.value.trim(),email,password,turnstileToken:token});
-      show('login');message('Check your inbox for a verification link. Then return here to sign in.');
-    }else if(mode==='forgot'||mode==='resend'){
-      await api('/api/auth/'+(mode==='forgot'?'request-password-reset':'send-verification-email'),{email});
+      verify(email);
+    }else if(mode==='forgot'){
+      await api('/api/auth/request-password-reset',{email});
       show('login');message('If your account is eligible, an email is on its way.');
     }else if(mode==='reset'){
       await api('/api/auth/reset-password',{newPassword:password,token:resetToken});
@@ -79,16 +100,19 @@ form.onsubmit=async event=>{
       profile(session.user);
     }
   }catch(error){
-    message(error.status===429?'Too many attempts. Please try again later.':mode==='login'?'Unable to sign in. Check your credentials and verify your email.':'Unable to complete the request. Please try again.');
+    if(mode==='login'&&error.code==='EMAIL_NOT_VERIFIED'){verify(email);return;}
+    message(error.status===429?'Too many attempts. Please try again later.':error.status===503?'The account service is currently unavailable. Please try again later.':mode==='login'?'Unable to sign in. Check your credentials and verify your email.':'Unable to complete the request. Please try again.');
     if(widget!==null)window.turnstile.reset(widget);
-  }finally{busy=false;submit.disabled=false;}
+  }finally{busy=false;syncSubmit();}
 };
 (async()=>{
+  const initial=params.get('mode')==='signup'?'signup':'login';
   try{
     config=await api('/api/account/config');
+    if(!config.accountAvailable){show(initial);return;}
     if(resetToken){history.replaceState(null,'','/account/');show('reset');return;}
     const session=await api('/api/auth/get-session');
     if(session?.user?.emailVerified)profile(session.user);
-    else{show('login');if(params.has('error'))message('This account link is invalid or expired. Please request a new one.');else if(params.get('verified')==='1')message('Email verified. You can now sign in.');}
-  }catch{show('login');message('The account service is currently unavailable. Please try again later.');}
+    else{show(initial);if(params.has('error'))message('This account link is invalid or expired. Sign in to request a new verification email.');else if(params.get('verified')==='1')message('Email verified. You can now sign in.');}
+  }catch{config={};show(initial);}
 })();

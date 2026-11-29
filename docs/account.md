@@ -37,39 +37,41 @@ separately from reading records and never includes it in backup files.
 
 ## Production activation
 
-The base Wrangler configuration deliberately has no production bindings, so
-static pages and branch previews remain usable without access to production
-account data; auth API operations return 503 until configured. Do not deploy
-the unbound configuration over an active production account service.
+Production bindings (D1, public Turnstile site key and sender restriction) are
+declared in `wrangler.jsonc`, so future production builds retain them. Branch
+Previews use the separate empty `previews` block and must not bind production
+account resources. Do not copy production secrets into Preview configuration.
 
-1. Ensure the `swordlab-website` Worker serves `swordlab.dev`; review existing
-   Pages/domain bindings before changing them.
-2. Create a dedicated D1 database: `npx wrangler d1 create swordlab-db-auth`.
-   Do not reuse xReader's database. Record its UUID.
-3. Enable Cloudflare Email Sending for `swordlab.dev` and verify DNS/sender
-   configuration for `verify@swordlab.dev`. Create a Turnstile managed widget
-   restricted to `swordlab.dev` and save its public site key and private secret.
-4. Obtain the actual Chrome/Edge extension IDs from their store listings or
-   browser extension-management pages. Do not add arbitrary redirect domains.
-   Test/unpacked IDs can be explicitly allowlisted; preserve the existing
-   extension ID and installation when upgrading.
-5. Generate the binding configuration (contains no secrets):
-   `npm run configure:auth -- <database-uuid> <site-key> <edge-id>,<chrome-id>`.
-   This creates ignored `wrangler.auth.jsonc`. Preserve a copy of this config
-   in the deployment environment; the values are not passwords. The extension
-   allowlist uses `ORNA_EXTENSION_IDS`. Regenerate the configuration before deployment.
-6. Store independent random `BETTER_AUTH_SECRET` (at least 32 characters)
-   and `TURNSTILE_SECRET_KEY` through
-   `npx wrangler secret put <name> --config wrangler.auth.jsonc`.
+The account page exposes separate Sign in and Sign up links. Registration
+requires the managed Turnstile widget. After registration, the Check your inbox
+screen retains the submitted address for resending without asking for it again;
+the verification link expires after one hour. A valid sign-in attempt for an
+unverified account also opens this screen.
+
+Production activation checklist:
+
+1. Ensure the `swordlab-website` Worker serves `swordlab.dev` and apply D1
+   migrations using `npx wrangler d1 migrations apply swordlab-db-auth --remote`.
+2. Enable Cloudflare Email Sending for `swordlab.dev` and confirm sender DNS
+   configuration for `verify@swordlab.dev`. Use the managed Turnstile widget
+   restricted to `swordlab.dev`.
+3. Configure independent `BETTER_AUTH_SECRET` (at least 32 characters) and
+   `TURNSTILE_SECRET_KEY` with `npx wrangler secret put <name>`.
    Never log or commit their values.
-7. Review and apply `npx wrangler d1 migrations apply swordlab-db-auth --remote --config wrangler.auth.jsonc`.
-   Deploy with `npm run build && npx wrangler deploy --config wrangler.auth.jsonc`
-   after both PRs are reviewed. Production deployment automation must use the
-   generated configuration, not the unbound preview file.
-8. Confirm account configuration, register with an owner-designated mailbox,
-   verify actual delivery and welcome email, exercise password recovery, and
-   test sign-in/out from both real browser extensions. Preview tests simulate
-   email delivery and Turnstile; they do not establish live delivery.
+4. Set `ORNA_EXTENSION_IDS` to verified Chrome/Edge extension IDs when
+   available; until then extension authorization fails closed. Do not add
+   arbitrary redirect domains. Preserve the extension ID when upgrading.
+5. Deploy the reviewed main branch with `npm run build && npx wrangler deploy`.
+   Confirm `/api/account/config` reports account and registration availability
+   and `/api/auth/get-session` returns an unauthenticated session response.
+6. Register using an owner-designated mailbox and verify actual delivery,
+   resend, welcome email and password recovery. Test browser-extension
+   authorization with real store IDs. Preview tests simulate email delivery
+   and Turnstile; they do not establish live delivery.
+
+For alternate deployments, `npm run configure:auth -- <database-uuid> <site-key>
+<edge-id>,<chrome-id>` generates an ignored configuration file containing
+non-secret values. Keep the default production configuration authoritative.
 
 The user can still read and manage the local library with no account, while
 offline, or if account infrastructure is unavailable.

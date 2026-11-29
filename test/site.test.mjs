@@ -135,3 +135,20 @@ test('studio wordmark and website share one violet palette in both themes', asyn
   assert.doesNotMatch(css, /#(?:a855f7|c084fc|9333ea|b26ee9|9245dc)\b/i);
   assert.match(css, /@media\s*\(forced-colors:\s*active\)/);
 });
+
+test('navigation exposes separate sign-in and sign-up entries, with Contact only in the footer', async () => {
+  for (const page of ['index.html','products/orna/index.html']) {
+    const html=await read(page);
+    const header=html.slice(0,html.indexOf('</header>'));
+    assert.match(header,/href="\/account\/">Sign in<\/a>/);
+    assert.match(header,/href="\/account\/\?mode=signup">Sign up<\/a>/);
+    assert.doesNotMatch(header,/Contact|>Account</);
+    assert.match(html.slice(html.indexOf('<footer')),/>Contact<\/a>/);
+  }
+});
+
+test('verification resend is part of the dedicated post-registration panel', async () => {
+  const html=await read('account/index.html');
+  assert.match(html,/<div id="verification-panel" hidden>[\s\S]*?id="resend"/);
+  assert.doesNotMatch(html.match(/<div id="account-links"[\s\S]*?<\/div>/)[0],/id="resend"/);
+});
