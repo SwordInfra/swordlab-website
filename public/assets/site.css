@@ -293,3 +293,8 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .offline-node small { font-size: 10px; }
 @media(max-width: 1000px) { .benefit-copy { padding: 20px 17px 23px; } }
 @media(max-width: 730px) { .pillar { padding: 40px 0 43px; } .pillar-heading { margin-bottom: 23px; } .benefit-grid { grid-template-columns: 1fr; } .benefit-copy { padding: 21px 23px 24px; } .benefit-visual { height: 180px; } }
+
+/* Three compact, equally weighted cloud choices within the existing card. */
+.visual-cloud .provider-stack { gap: 6px; }
+.visual-cloud .provider-tile { padding: 4px 10px; }
+.visual-cloud .provider-tile img { flex: none; width: 24px; height: 24px; object-fit: contain; }

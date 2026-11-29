@@ -15,9 +15,9 @@ Our studio motto is **Software, designed with humanity.** SwordLab builds indepe
 
 | Product | Client | Product page | Backend |
 | --- | --- | --- | --- |
-| WebLibrary | [Browser extension](https://github.com/SwordInfra/WebLibrary) | `/products/weblibrary/` | Planned |
+| WebReader | [Browser extension](https://github.com/SwordInfra/WebLibrary) | `/products/weblibrary/` | Planned |
 
-WebLibrary is the first product on the platform, not the platform itself. Its landing page highlights native browser reading, privacy by design and planned cross-device continuity; third-party synchronization is explicitly identified as a roadmap item. While it is the only product, the home page features it; additional products can be introduced without changing existing product URLs.
+WebReader is the first product on the platform, not the platform itself. Its landing page highlights native browser reading, privacy by design and planned cross-device continuity; optional WebReader Cloud and third-party synchronization are explicitly identified as roadmap items. While it is the only product, the home page features it; additional products can be introduced without changing existing product URLs.
 
 ## Architecture
 
@@ -25,7 +25,7 @@ One Cloudflare Workers deployment serves static assets and, as product services 
 
 See [platform architecture](docs/architecture.md) for the intended module boundaries, routes and deployment model.
 
-The current implementation contains the public website, product navigation, WebLibrary landing page and its bilingual privacy policy. Authentication, product APIs, D1 and R2 bindings are planned, not implemented.
+The current implementation contains the public website, product navigation, WebReader landing page and its bilingual privacy policy. Authentication, product APIs, D1 and R2 bindings are planned, not implemented.
 
 ## Development
 
@@ -37,7 +37,7 @@ npm test
 npm run preview
 ```
 
-Open http://localhost:8080. The build currently refreshes the permanent WebLibrary product page from the home page. Once the home becomes a studio overview, maintain product pages independently using shared components.
+Open http://localhost:8080. The build currently refreshes the permanent WebReader product page from the home page. Once the home becomes a studio overview, maintain product pages independently using shared components.
 
 GitHub Actions runs static tests and Chromium checks at desktop and mobile widths. Dark and light theme screenshots are available as the `swordlab-page-preview` CI artifact.
 

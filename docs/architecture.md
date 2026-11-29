@@ -10,9 +10,9 @@ The public domain is intended to be `swordlab.dev`. An existing Cloudflare Pages
 
 | Route | Responsibility | Status |
 | --- | --- | --- |
-| `/` | Studio home and product discovery | Implemented; features WebLibrary initially |
-| `/products/weblibrary/` | WebLibrary landing page | Implemented |
-| `/privacy/` | Existing WebLibrary privacy policy | Implemented; retain for compatibility |
+| `/` | Studio home and product discovery | Implemented; features WebReader initially |
+| `/products/weblibrary/` | WebReader landing page | Implemented |
+| `/privacy/` | Existing WebReader privacy policy | Implemented; retain for compatibility |
 | `/products/<product>/` | Future product pages and related public information | Planned |
 | `/account/` | Shared account center | Planned |
 | `/api/auth/*` | Shared authentication endpoints | Planned |
@@ -41,7 +41,7 @@ src/
     database/           Database access infrastructure
     middleware/         Shared request handling and security
   products/
-    weblibrary/         WebLibrary routes, services and data models
+    weblibrary/         WebReader routes, services and data models
     <future-product>/   Independent product modules
 migrations/             Version-controlled database schema changes
 ```
@@ -56,7 +56,7 @@ These backend directories are a proposed layout, not existing implementation.
 - Product clients release independently and communicate via stable, versioned APIs.
 - Keep shared infrastructure small. If scale, security or release requirements change, a product service can later move into a separate Worker without changing its public API route.
 
-## First product: WebLibrary
+## First product: WebReader
 
 The browser extension remains a separate client repository. Its current version stores reading records locally and supports manual backup and restore. Its product page and published privacy policy must reflect that behavior; do not advertise cloud synchronization as available until it is implemented.
 
