@@ -78,7 +78,7 @@ svg, img { display: block; max-width: 100%; }
 
 /* Studio navigation */
 .site-header { position: relative; z-index: 10; border-bottom: 1px solid var(--line); background: var(--hero-top); }
-.nav { display: flex; align-items: center; justify-content: space-between; min-height: 76px; gap: 16px; }
+.nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; min-height: 76px; gap: 16px; }
 .wordmark { display: inline-flex; align-items: center; font-size: 33px; font-weight: 820; letter-spacing: -.065em; line-height: 1; white-space: nowrap; }
 .wordmark img { display: block; flex: none; width: 30px; height: 30px; margin-right: 6px; object-fit: contain; }
 .footer .wordmark img { width: 26px; height: 26px; }
@@ -256,7 +256,7 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 }
 /* On very narrow screens, place the product controls on their own row.
    Keep the brand and touch targets legible instead of squeezing them. */
-@media (max-width: 500px) {
+@media (max-width: 600px) {
   .nav:has(.product-menu) { flex-wrap: wrap; row-gap: 8px; padding-block: 12px; }
   .nav:has(.product-menu) > .wordmark { font-size: 24px; }
   .nav:has(.product-menu) > .wordmark img { width: 26px; height: 26px; margin-right: 5px; }
