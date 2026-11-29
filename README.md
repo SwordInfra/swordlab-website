@@ -63,3 +63,5 @@ Production deploys use the default Wrangler file, including the dedicated SwordL
 ## Contribution workflow
 
 All changes must use a dedicated branch and a pull request targeting `main`. Never push directly to `main`; merge only after all required CI checks pass. See [AGENTS.md](AGENTS.md).
+
+- [Orna Cloud progress sync protocol and D1 schema](docs/orna-cloud.md)

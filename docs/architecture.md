@@ -46,7 +46,7 @@ src/
 migrations/             Version-controlled database schema changes
 ```
 
-The shared auth module and migrations are implemented; remaining product modules are planned. See [shared accounts](account.md) for the implemented routes, security model and deployment prerequisites.
+The shared auth module and migrations are implemented. Orna Cloud progress is a product module in the same Worker; see [the schema and API contract](orna-cloud.md). Remaining product modules are planned. See [shared accounts](account.md) for the implemented routes, security model and deployment prerequisites.
 
 ## Boundaries
 
