@@ -33,6 +33,9 @@ test('published privacy content states current local-only behavior in both langu
   assert.match(policy, /WebReader offers no cloud synchronization/);
   assert.match(policy, /WebReader 不提供云端同步/);
   assert.match(policy, /mailto:dj@swordlab.dev/);
+  assert.match(policy, /An optional SwordLab account/);
+  assert.match(policy, /可选的 SwordLab 账号/);
+  assert.match(policy, /For account deletion/);
 });
 
 test('both landing and policy pages load the shared theme initializer', async () => {

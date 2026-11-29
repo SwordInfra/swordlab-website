@@ -6,10 +6,18 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "preview": "python3 -m http.server 8080 --directory public",
-    "build": "node scripts/build.mjs"
+    "build": "node scripts/build.mjs",
+    "configure:auth": "node scripts/configure-auth.mjs",
+    "check": "node --check src/index.mjs && node --check src/shared/auth/auth.mjs && node --check src/shared/auth/extension.mjs && node --check src/shared/auth/email.mjs && node --check public/assets/account.js && node --check scripts/configure-auth.mjs"
   },
   "engines": {
     "node": ">=22"
   },
-  "description": "SwordLab studio website and shared product backend platform"
+  "description": "SwordLab studio website and shared product backend platform",
+  "dependencies": {
+    "better-auth": "1.7.12"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261019.1-beta"
+  }
 }
