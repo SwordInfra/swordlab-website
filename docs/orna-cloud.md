@@ -1,0 +1,67 @@
+# Orna Cloud — PDF progress sync v1
+
+## Scope and consent
+
+Reuse the SwordLab Worker and verified extension bearer credentials.
+Local-first, explicit opt-in per browser installation and account. Only
+explicitly saved online PDFs with identical normalized URLs can be matched.
+Do not upload URLs (including file paths), titles, covers, content, categories,
+browser history, credentials or reading duration. Local PDFs and webpages are
+not supported in v1. The server stores the last page, not the furthest page.
+An account-scoped SHA-256 key is a pseudonym, not encryption or anonymity:
+the service could guess known URLs. Do not describe this as end-to-end encrypted.
+
+## D1 schema
+
+Migration `migrations/auth/0003_orna_progress.sql` adds a product-scoped
+`orna_progress` table in the existing AUTH_DB. This allows an atomic foreign
+key cascade on account deletion without duplicating users or coordinating two
+databases. No new D1 binding, R2, KV or Durable Object is necessary. If product
+load later warrants a dedicated D1 database, migrate with explicit deletion
+and account lifecycle coordination.
+
+| Field | Meaning |
+| --- | --- |
+| user_id | Verified SwordLab user ID, FK to user.id, cascade on delete |
+| record_key | Base64url SHA-256 of UTF-8 JSON.stringify(["orna-progress-v1", userId, normalizedPdfUrl]); 43 characters |
+| page | One-based PDF page (1..10,000,000) |
+| revision | Server-assigned monotonically increasing per-record revision |
+| device_id | Random installation UUID v4 (not a hardware fingerprint) |
+| mutation_id | UUID v4 for the last accepted change, retry detection |
+| updated_at | Server Unix milliseconds, diagnostic only |
+
+Composite primary key (user_id, record_key), WITHOUT ROWID. One current row
+per PDF per user, no append-only history. Maximum 5,000 records per user;
+max 20 distinct records per request. No cross-user lookups. Account deletion
+removes rows; local record removal/disable does not erase cloud copies.
+A user-facing cloud purge/retention mechanism is a follow-up before broad
+production rollout.
+
+## Wire protocol
+
+POST /api/orna/v1/progress/pull with {keys:[key,...]} returns
+{records:[{key,page,revision,device_id,mutation_id,updated_at},...]}.
+Missing keys are omitted; no enumeration of another device's library.
+POST /api/orna/v1/progress/push with
+{changes:[{key,page,base_revision,device_id,mutation_id},...]} returns
+{results:[{key,status,record},...]}. status: applied, conflict, quota.
+base_revision=0 creates only if absent. Updates compare the last known
+revision in SQL; a successful write advances it by one. Identical retry of the
+last mutation returns applied without advancing; a later intervening write
+returns conflict. Each bounded batch is atomic. A smaller page is valid.
+Never resolve by max(page) or a client wall clock. Initial pull and conflicts
+prefer the server's confirmed progress; subsequent actual local navigation
+can update the revision. Client must apply downloaded pages with the native
+restore guard, so a stale Edge snapshot does not overwrite them.
+A stable local ID or filename is not sufficient to match local files across
+devices; content hashing with explicit file access is a separate feature.
+
+All calls require Authorization: Bearer <extension token>. Identity is
+derived from the token, not request data. JSON only, bounded bodies, strict
+field validation, no caching. 401 means sign in, 400 invalid payload, 503
+temporary failure. Worker uses D1 primary by default; no stale read replica.
+Production: apply the additive migration to the configured AUTH_DB, then
+deploy the Worker using the existing generated auth config. Do not overwrite
+production bindings with preview config. Confirm real extension sign-in and
+two-device sync before enabling for users. Roll back code without dropping
+progress rows. Existing auth migration/configuration remains unchanged.

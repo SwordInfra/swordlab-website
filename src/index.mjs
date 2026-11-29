@@ -1,3 +1,4 @@
+import { progressRequest } from './products/orna/progress.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { parseAuthorization, issueCode, exchangeCode, extensionPrincipal, revokeExtension } from './shared/auth/extension.mjs';
 const authPaths = new Set(['sign-up/email','sign-in/email','sign-out','get-session','verify-email','send-verification-email','request-password-reset','reset-password']);
@@ -72,6 +73,15 @@ async function handle(request,env,ctx) {
   }
   if(path==='/api/orna/v1/account/me'&&request.method==='GET'){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env);return user?json({user}):error(401,'sign_in_required');
+  }
+  if(path.startsWith('/api/orna/v1/progress/')){
+    const op=path.slice('/api/orna/v1/progress/'.length);
+    if(!['pull','push'].includes(op))return error(404,'not_found');
+    if(request.method!=='POST')return error(405,'method_not_allowed');
+    const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env);
+    if(!user)return error(401,'sign_in_required');
+    let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
+    try{return await progressRequest(env.AUTH_DB,user.id,op,input);}catch{return error(503,'progress_unavailable');}
   }
   if(path==='/api/orna/v1/account/logout'&&request.method==='POST'){
     await revokeExtension(env.AUTH_DB,bearer(request));return json({ok:true});

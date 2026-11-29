@@ -7,7 +7,7 @@ website implements the account center at `/account/`: email/password
 registration, verification (one-hour link), welcome message after verification,
 resending verification, sign-in, sign-out and password recovery. Accounts do not
 require or upload reading records. No xReader identities, secrets or database
-are shared. Google Drive authorization and synchronization are separate work.
+are shared. Google Drive authorization is separate work. Optional Orna Cloud progress uses the same verified extension principal, with its own [schema and protocol](orna-cloud.md).
 
 Better Auth 1.7.12 uses the dedicated `AUTH_DB` Cloudflare D1 binding, persistent
 rate limiting and Secure/HttpOnly/SameSite=Lax cookies. Registration requires

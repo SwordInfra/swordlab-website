@@ -31,10 +31,10 @@ test('internal links resolve and anchors exist', async () => {
     }
   }
 });
-test('published privacy content states current local-only behavior in both languages', async () => {
+test('published privacy content states opt-in progress sync and privacy boundaries in both languages', async () => {
   const policy = await read('privacy/index.html');
-  assert.match(policy, /Orna offers no cloud synchronization/);
-  assert.match(policy, /Orna 不提供云端同步/);
+  assert.match(policy, /Orna does not upload progress by default/);
+  assert.match(policy, /Orna 默认不上传阅读进度/);
   assert.match(policy, /mailto:dj@swordlab.dev/);
   assert.match(policy, /An optional SwordLab account/);
   assert.match(policy, /可选的 SwordLab 账号/);
