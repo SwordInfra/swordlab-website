@@ -64,3 +64,13 @@ test('product landing presents three pillars with three benefits each and explic
     if (id === 'cross-device') assert.match(section, /Planned/);
   }
 });
+
+test('landing slogans are short English phrases without explicit line breaks', async () => {
+  const html = await read('index.html');
+  const headings = [...html.matchAll(/<h[123]\b[^>]*>(.*?)<\/h[123]>/gs)];
+  assert.equal(headings.length, 14);
+  for (const [, heading] of headings) {
+    assert.doesNotMatch(heading, /<br\b|[\u3400-\u9fff]/i);
+    assert.ok(heading.replace(/<[^>]+>/g, '').length <= 29, heading);
+  }
+});
