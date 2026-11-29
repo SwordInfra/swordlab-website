@@ -18,11 +18,17 @@ try {
   for(const width of [640,375]){
     const page=await browser.newPage({viewport:{width,height:900}});
     const email=accountEmail('welcome');
-    const logo=email.attachments.find(a=>a.contentId==='swordlab-logo');
-    await page.setContent(email.html.replace('cid:swordlab-logo','data:image/png;base64,'+logo.content));
-    assert.ok(await page.getByAltText('SwordLab').evaluate(img=>img.complete&&img.naturalWidth===144));
+    await page.setContent(email.html.replace('https://swordlab.dev/assets/swordlab-email.png',url+'/assets/swordlab-email.png'));
+    await page.waitForFunction(()=>document.querySelector('#email-brand img')?.naturalWidth===144);
+    const brand=await page.locator('#email-brand').evaluate(el=>{
+      const [image,text]=el.querySelectorAll('td');
+      const a=image.getBoundingClientRect(), b=text.getBoundingClientRect();
+      return {sameRow: Math.abs(a.top+a.height/2-b.top-b.height/2)<2, sideBySide:a.right<=b.left+1};
+    });
+    assert.ok(brand.sameRow&&brand.sideBySide);
     assert.ok(await page.getByRole('heading',{name:'Welcome to SwordLab.'}).isVisible());
-    assert.ok(await page.getByRole('link',{name:'Explore Orna',exact:false}).isVisible());
+    assert.ok(await page.getByRole('link',{name:'Orna',exact:true}).isVisible());
+    assert.ok(await page.getByText('is our first product',{exact:false}).isVisible());
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.screenshot({path:'artifacts/welcome-email-'+width+'.png',fullPage:true});
     await page.close();
@@ -254,7 +260,12 @@ try {
     assert.ok(!await page.locator('#account-intro').isVisible());
     assert.ok(await page.getByText("Can't find it? Check your spam folder.",{exact:true}).isVisible());
     assert.ok(!await page.getByLabel('Email',{exact:true}).isVisible());
-    await page.getByRole('button',{name:'Resend verification email'}).click();
+    const resend=page.getByRole('button',{name:'Resend verification email'});
+    const style=await resend.evaluate(el=>({primary:el.classList.contains('primary'),bg:getComputedStyle(el).backgroundColor,width:el.getBoundingClientRect().width,parent:el.parentElement.getBoundingClientRect().width}));
+    assert.ok(style.primary);
+    assert.ok(Math.abs(style.width-style.parent)<2);
+    assert.equal(style.bg, await page.locator('#account-form .primary').evaluate(el=>getComputedStyle(el).backgroundColor));
+    await resend.click();
     await page.getByText('Verification link requested.',{exact:false}).waitFor();
     assert.equal(resendCount,1);
     if(width===1440||width===375)await page.screenshot({path:'artifacts/verification-'+width+'.png'});

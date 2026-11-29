@@ -149,6 +149,6 @@ test('navigation exposes separate sign-in and sign-up entries, with Contact only
 
 test('verification resend is part of the dedicated post-registration panel', async () => {
   const html=await read('account/index.html');
-  assert.match(html,/<div id="verification-panel" hidden>[\s\S]*?id="resend"/);
+  assert.match(html,/<div id="verification-panel" hidden>[\s\S]*?id="resend" class="primary"/);
   assert.doesNotMatch(html.match(/<div id="account-links"[\s\S]*?<\/div>/)[0],/id="resend"/);
 });

@@ -39,28 +39,26 @@ test('account configuration distinguishes sign-in availability from registration
   assert.deepEqual(await request({...base,EMAIL:{send(){}},TURNSTILE_SECRET_KEY:'secret',TURNSTILE_SITE_KEY:'public'}),{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'public'});
 });
 
-test('account emails embed the existing SwordLab logo and keep readable plain text', async () => {
+test('account emails use a public PNG logo beside the wordmark and keep readable plain text', async () => {
   const sent=[];
   const env={EMAIL:{send:async message=>sent.push(message)}};
   for(const kind of ['welcome','verify','reset']){
     await sendAccountEmail(env,'reader@example.test',kind,'https://swordlab.dev/account/');
     const email=sent.at(-1);
-    assert.match(email.html,/src="cid:swordlab-logo"/);
+    assert.match(email.html,/src="https:\/\/swordlab.dev\/assets\/swordlab-email.png"/);
     assert.match(email.html,/alt="SwordLab"/);
-    const logo=email.attachments.find(a=>a.contentId==='swordlab-logo');
-    assert.equal(logo.disposition,'inline');
-    assert.equal(logo.type,'image/png');
-    const png=Buffer.from(logo.content,'base64');
-    assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
-    assert.equal(png.readUInt32BE(16),144);
-    assert.equal(png.readUInt32BE(20),144);
+    assert.match(email.html,/id="email-brand"[\s\S]*?<tr>\s*<td[^>]*>[\s\S]*?<img[\s\S]*?<\/td>\s*<td[^>]*>[\s\S]*?Sword<\/span>Lab[\s\S]*?<\/td>\s*<\/tr>/);
+    assert.doesNotMatch(email.html,/cid:/);
+    assert.equal(email.attachments,undefined);
     assert.match(email.text,/SwordLab/);
     assert.match(email.text,/https:\/\/swordlab.dev\/account\//);
-    assert.doesNotMatch(email.html,/src="https?:/);
     assert.deepEqual(email.from,{email:'accounts@swordlab.dev',name:'SwordLab'});
     assert.equal(email.replyTo,'contact@swordlab.dev');
   }
   assert.match(sent[0].html,/Your email is verified/);
+  assert.match(sent[0].html,/Orna<\/a> is our first product/);
+  assert.ok(sent[0].html.indexOf('Orna</a>') < sent[0].html.indexOf('Visit your account'));
+  assert.doesNotMatch(sent[1].html,/Orna<\/a> is our first product/);
   assert.match(sent[0].html,/href="https:\/\/swordlab.dev\/products\/orna\/"/);
   assert.match(sent[0].text,/Orna/);
   assert.match(sent[1].html,/one hour/);
@@ -71,4 +69,12 @@ test('production email binding allows the shared account sender', async () => {
   const config=JSON.parse(await readFile(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
   const binding=config.send_email.find(b=>b.name==='EMAIL');
   assert.deepEqual(binding.allowed_sender_addresses,['accounts@swordlab.dev']);
+});
+
+test('email logo is a real transparent PNG asset',async()=>{
+  const png=await readFile(new URL('../public/assets/swordlab-email.png',import.meta.url));
+  assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+  assert.equal(png.readUInt32BE(16),144);
+  assert.equal(png.readUInt32BE(20),144);
+  assert.equal(png[25],6);
 });
