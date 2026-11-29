@@ -54,6 +54,8 @@ test('product landing presents three pillars with three benefits each and explic
     assert.ok(start >= 0, id);
     const section = html.slice(start, html.indexOf('</section>', start));
     assert.equal([...section.matchAll(/class="benefit-card"/g)].length, 3, id);
+    const header = section.slice(section.indexOf('class="pillar-heading"'), section.indexOf('class="benefit-grid"'));
+    assert.equal([...header.matchAll(/<p(?:\s|>)/g)].length, 1, "Only the eyebrow belongs in the pillar header: "+id);
     assert.equal([...section.matchAll(/class="benefit-visual/g)].length, 3, id);
     if (id === 'privacy-first') {
       assert.match(section, /Google Drive/);
