@@ -15,9 +15,9 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
   globalThis.fetch=async(input,init)=>{
     if(String(input).includes('challenges.cloudflare.com/turnstile/v0/siteverify')){
       const token=init.body.get('response');
-      if(token==='bad-secret')return Response.json({success:false,'error-codes':['invalid-input-secret']});
+      if(token==='bad-secret')return Response.json({success:false,'error-codes':['invalid-input-secret']},{status:400});
       if(token==='expired')return Response.json({success:false,'error-codes':['timeout-or-duplicate']});
-      if(token==='invalid')return Response.json({success:false,'error-codes':['invalid-input-response']});
+      if(token==='invalid')return Response.json({success:false,'error-codes':['invalid-input-response']},{status:400});
       if(token==='outage')return new Response('unavailable',{status:503});
       return Response.json({success:true,hostname:token==='valid'?'swordlab.dev':'evil.test'});
     }

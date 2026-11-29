@@ -18,7 +18,7 @@
         <label id="name-label" hidden>Display name<input name="name" autocomplete="name" minlength="2" maxlength="64"></label>
         <label id="email-label">Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
         <label id="password-label">Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
-        <p id="password-hint" hidden>Use at least 12 characters.</p>
+        <p id="password-hint" aria-live="polite" hidden>Use at least 12 characters.</p>
         <div id="turnstile" hidden></div>
         <button class="primary account-submit" type="submit">Sign in</button>
       </form>

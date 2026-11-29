@@ -6,7 +6,7 @@ const resetToken=params.get('token');
 const form=$('account-form');
 const fields=form.elements;
 const submit=form.querySelector('button[type=submit]');
-let mode='login', config={}, widget=null, busy=false, challengeLoading=null, verificationEmail='', challengeToken='';
+let mode='login', config={}, widget=null, busy=false, challengeLoading=null, verificationEmail='', challengeToken='', passwordValidated=false;
 const message=text=>{$('account-message').textContent=text;$('account-message').hidden=!text;};
 async function api(path,body){
   const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
@@ -31,6 +31,20 @@ async function renderChallenge(){
 }
 function available(){return config.accountAvailable===true&&(mode!=='signup'||config.registrationAvailable);}
 function syncSubmit(){submit.disabled=busy||!available()||(mode==='signup'&&!challengeToken);}
+function validatePassword(){
+  const newPassword=mode==='signup'||mode==='reset';
+  const invalid=newPassword&&fields.password.value.length<12;
+  const showHint=passwordValidated&&invalid;
+  $('password-hint').hidden=!showHint;
+  if(showHint){fields.password.setAttribute('aria-invalid','true');fields.password.setAttribute('aria-describedby','password-hint');}
+  else{fields.password.removeAttribute('aria-invalid');fields.password.removeAttribute('aria-describedby');}
+  return !invalid;
+}
+fields.password.addEventListener('blur',()=>{
+  if(fields.password.value){passwordValidated=true;validatePassword();}
+});
+fields.password.addEventListener('invalid',()=>{passwordValidated=true;validatePassword();});
+fields.password.addEventListener('input',validatePassword);
 function show(next){
   if(widget!==null){window.turnstile.remove(widget);widget=null;}
   challengeToken='';mode=next;message('');
@@ -41,7 +55,7 @@ function show(next){
   $('email-label').hidden=reset;fields.email.required=!reset;fields.email.disabled=reset;
   $('password-label').hidden=forgot;fields.password.required=!forgot;fields.password.disabled=forgot;
   fields.password.minLength=signup||reset?12:0;fields.password.autocomplete=signup||reset?'new-password':'current-password';
-  fields.password.value='';$('password-hint').hidden=!signup&&!reset;
+  fields.password.value='';passwordValidated=false;validatePassword();
   $('turnstile').hidden=!signup;form.hidden=verify;$('account-links').hidden=verify;$('signed-in').hidden=true;
   $('verification-panel').hidden=!verify;
   $('mode-prompt').textContent=mode==='login'?'New to SwordLab?':signup?'Already have an account?':'';
@@ -85,7 +99,9 @@ $('authorize').onclick=async()=>{
   }catch{message('Unable to connect Orna. Restart sign-in from the extension.');$('authorize').disabled=false;}
 };
 form.onsubmit=async event=>{
-  event.preventDefault();if(busy||!available())return;busy=true;syncSubmit();message('');
+  event.preventDefault();if(busy||!available())return;
+  passwordValidated=true;if(!validatePassword()){fields.password.focus();return;}
+  busy=true;syncSubmit();message('');
   const email=fields.email.value.trim(),password=fields.password.value;
   try{
     if(mode==='signup'){
