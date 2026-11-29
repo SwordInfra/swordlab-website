@@ -14,7 +14,7 @@ try {
   }
   await mkdir('artifacts',{recursive:true});
   browser = await chromium.launch({headless:true});
-  for (const width of [1440, 768, 430, 390, 375, 320]) {
+  for (const width of [1440, 768, 430, 400, 390, 375, 361, 360, 340, 320]) {
     const page = await browser.newPage({viewport:{width,height:1000},colorScheme:'dark'});
     const errors=[];
     page.on('pageerror', e => errors.push(e.message));
@@ -63,17 +63,38 @@ try {
     await page.getByRole('button',{name:'Switch to light mode'}).click();
     await assertSlogansFit();
     await page.getByRole('button',{name:'Switch to dark mode'}).click();
+    async function assertStudioMark() {
+      const mark=page.locator('.site-header .wordmark img');
+      assert.ok(await mark.isVisible());
+      assert.ok(await mark.evaluate(img=>img.complete && img.naturalWidth>0));
+      assert.equal(await mark.getAttribute('src'),'/assets/swordlab.svg');
+    }
+    await assertStudioMark();
+    const footerMark=page.locator('.footer .wordmark img');
+    assert.ok(await footerMark.isVisible());
+    assert.ok(await footerMark.evaluate(img=>img.complete && img.naturalWidth>0));
     async function assertNavigationFits() {
       const account = page.getByRole('link', {name:'Account', exact:true});
       assert.ok(await account.isVisible());
       assert.equal(await account.getAttribute('href'), '/account/');
       const controls = await page.locator('.nav .wordmark, .nav .menu-toggle, .nav .nav-account, .nav .theme-toggle').evaluateAll(elements => elements.map(element => {
         const rect = element.getBoundingClientRect();
-        return {label:element.textContent.trim() || element.getAttribute('aria-label'), fits:rect.left>=0 && rect.right<=innerWidth};
+        const shell = element.closest('.nav').getBoundingClientRect();
+        return {label:element.textContent.trim() || element.getAttribute('aria-label'), fits:rect.left>=shell.left-1 && rect.right<=shell.right+1};
       }));
       for (const control of controls) assert.ok(control.fits, 'Navigation clipped at '+width+': '+control.label);
+      const layout=await page.locator('.site-header .nav').evaluate(shell=>{
+        const brand=shell.querySelector('.wordmark').getBoundingClientRect();
+        const menu=shell.querySelector('nav').getBoundingClientRect();
+        return {overlap:brand.left<menu.right && brand.right>menu.left && brand.top<menu.bottom && brand.bottom>menu.top, stacked:menu.top>=brand.bottom-1};
+      });
+      assert.ok(!layout.overlap, 'Brand overlaps navigation at '+width);
+      if(width<=360) assert.ok(layout.stacked, 'Expected two-row navigation at '+width);
     }
     await assertNavigationFits();
+    await page.getByRole('button',{name:'Switch to light mode'}).click();
+    await assertNavigationFits();
+    await page.getByRole('button',{name:'Switch to dark mode'}).click();
     const toggle=page.getByRole('button',{name:'Products'});
     await toggle.click();
     const link=page.locator('#product-list a');
@@ -89,13 +110,17 @@ try {
     assert.ok(page.url().endsWith('/products/orna/'));
     assert.equal(await page.title(),'Orna - SwordLab');
     await assertNavigationFits();
+    await assertStudioMark();
+    await page.getByRole('button',{name:'Switch to light mode'}).click();
+    await assertNavigationFits();
+    await page.getByRole('button',{name:'Switch to dark mode'}).click();
     await assertSlogansFit();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'overflow '+width);
     await page.goto(url+'/');
     await toggle.click();
     await page.locator('#hero-title').click();
     assert.equal(await link.isVisible(),false);
-    if (width===1440 || width===375) {
+    if (width===1440 || width===375 || width===320) {
       await page.screenshot({path:'artifacts/landing-'+width+'.png',fullPage:true});
       for (const id of ['features','privacy-first','cross-device','brand-story']) {
         await page.locator('#'+id).screenshot({path:'artifacts/'+id+'-'+width+'.png'});
@@ -109,8 +134,11 @@ try {
       await page.screenshot({path:'artifacts/light-'+width+'.png',fullPage:true});
     }
     await page.goto(url+'/privacy/');
+    await assertStudioMark();
     assert.ok(await page.getByRole('heading',{name:'Privacy Policy',exact:true}).isVisible());
-    assert.equal(await root.getAttribute('data-theme'),width===1440||width===375?'light':'dark');
+    assert.equal(await root.getAttribute('data-theme'),width===1440||width===375||width===320?'light':'dark');
+    await page.goto(url+'/account/');
+    await assertStudioMark();
     assert.equal(errors.length,0);
     await page.close();
     console.log('Browser passed:',width);

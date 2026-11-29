@@ -11,6 +11,8 @@ Our studio motto is **Software, designed with humanity.** SwordLab builds indepe
 - Shared backend capabilities such as authentication, account management and infrastructure, as needed.
 - Independent product service modules, with clear API and data ownership boundaries.
 
+The SwordLab studio mark is a purple folded S with a luminous sword-like core, a transparent SVG shared by the website navigation, footer and favicon. Product marks remain independent.
+
 ## Products
 
 | Product | Client | Product page | Backend |
