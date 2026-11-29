@@ -13,5 +13,31 @@
   "main": "./src/index.mjs",
   "compatibility_flags": [
     "nodejs_compat"
-  ]
+  ],
+  "routes": [
+    {
+      "pattern": "swordlab.dev",
+      "custom_domain": true
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "swordlab-db-auth",
+      "database_id": "1d98afd3-55b7-46be-a63e-33b2098202b6",
+      "migrations_dir": "migrations/auth"
+    }
+  ],
+  "send_email": [
+    {
+      "name": "EMAIL",
+      "allowed_sender_addresses": [
+        "verify@swordlab.dev"
+      ]
+    }
+  ],
+  "vars": {
+    "AUTH_ORIGIN": "https://swordlab.dev",
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGYYXbKGLvK1wvcE"
+  }
 }

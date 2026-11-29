@@ -17,3 +17,10 @@
 #signed-in button{margin:8px 8px 8px 0}
 .account-footnote{border-top:1px solid var(--line);padding-top:18px;margin:24px 0 0;font-size:12px}
 @media(max-width:480px){.account-card{padding:24px 18px}}
+
+#password-hint{margin:-9px 0 0;font-size:12px}
+#verification-address{overflow-wrap:anywhere}
+#verification-panel .secondary{justify-content:center;width:100%;margin-top:12px}
+.verification-back button{border:0;background:none;color:var(--accent);padding:0}
+.account-links{align-items:baseline;font-size:13px;color:var(--muted)}
+.account-card button:disabled{opacity:.55;cursor:not-allowed}

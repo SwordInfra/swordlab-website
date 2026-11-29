@@ -78,7 +78,7 @@ svg, img { display: block; max-width: 100%; }
 
 /* Studio navigation */
 .site-header { position: relative; z-index: 10; border-bottom: 1px solid var(--line); background: var(--hero-top); }
-.nav { display: flex; align-items: center; justify-content: space-between; min-height: 76px; gap: 16px; }
+.nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; min-height: 76px; gap: 16px; }
 .wordmark { display: inline-flex; align-items: center; font-size: 33px; font-weight: 820; letter-spacing: -.065em; line-height: 1; white-space: nowrap; }
 .wordmark img { display: block; flex: none; width: 30px; height: 30px; margin-right: 6px; object-fit: contain; }
 .footer .wordmark img { width: 26px; height: 26px; }
@@ -233,7 +233,6 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
   .shell { width: calc(100% - 32px); }
   .nav { gap: 8px; }
   .nav nav { gap: 10px; }
-  .nav-contact { display: none; }
   .theme-toggle { width: 36px; height: 36px; }
   .wordmark { font-size: 24px; }
   .wordmark img { width: 24px; height: 24px; margin-right: 4px; }
@@ -246,7 +245,7 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
   .record { gap: 9px; padding: 10px 0; }
   .availability-inner { padding: 23px; }
 }
-/* Reserve room for the studio mark and all three controls on narrow phones. */
+/* Reserve room for the studio mark and account controls on narrow phones. */
 @media (max-width: 400px) {
   .nav { gap: 8px; }
   .wordmark { font-size: 20px; }
@@ -257,7 +256,7 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 }
 /* On very narrow screens, place the product controls on their own row.
    Keep the brand and touch targets legible instead of squeezing them. */
-@media (max-width: 360px) {
+@media (max-width: 600px) {
   .nav:has(.product-menu) { flex-wrap: wrap; row-gap: 8px; padding-block: 12px; }
   .nav:has(.product-menu) > .wordmark { font-size: 24px; }
   .nav:has(.product-menu) > .wordmark img { width: 26px; height: 26px; margin-right: 5px; }
@@ -358,3 +357,8 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
   .brand-story-layout { grid-template-columns: minmax(0,1fr); gap: 16px; }
   .hero-art { grid-row: 3; }
 }
+
+.nav nav > .nav-signup { border: 1px solid var(--line-strong); border-radius: 8px; padding: 7px 11px; white-space: nowrap; }
+.nav nav > .nav-signup:hover { border-color: var(--accent); }
+.nav-account { white-space: nowrap; }
+@media (max-width: 440px) { .nav nav > .nav-signup { padding: 6px 8px; } }

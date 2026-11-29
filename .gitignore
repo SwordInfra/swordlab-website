@@ -6,3 +6,5 @@ artifacts/
 
 wrangler.auth.jsonc
 .dev.vars*
+
+.wrangler-widget.json

@@ -29,7 +29,7 @@ One Cloudflare Workers deployment serves static assets and, as product services 
 
 See [platform architecture](docs/architecture.md) for the intended module boundaries, routes and deployment model.
 
-The current implementation contains the public website, product navigation, Orna landing page and its bilingual privacy policy. Shared account authentication is implemented with Better Auth and a dedicated D1 schema. Production account bindings must be configured; product sync and R2 remain planned. See [shared account setup](docs/account.md).
+The current implementation contains the public website, product navigation, Orna landing page and its bilingual privacy policy. Shared account authentication is implemented with Better Auth and a dedicated D1 schema. Production account bindings are declared in Wrangler; independent Worker secrets must be configured before account services are available. Product sync and R2 remain planned. See [shared account setup](docs/account.md).
 
 The Evernote mark used to illustrate the planned integration is the unmodified icon from the [official Evernote website](https://evernote.com/images/evernote-logo-icon.svg).
 
@@ -58,7 +58,7 @@ npx wrangler dev
 npx wrangler deploy
 ```
 
-Cloudflare account configuration and custom-domain binding must be completed before production deployment. A legacy Cloudflare Pages integration currently reports preview deployments under the project name `weblibrary-server`. It is not the target Worker deployment. Verify the existing Pages project and domain bindings before migrating to Workers; this change does not alter Cloudflare resources or DNS.
+Production deploys use the default Wrangler file, including the dedicated SwordLab account database and Email Sending binding. Configure the Worker secrets and apply database migrations before deployment; see [shared account setup](docs/account.md).
 
 ## Contribution workflow
 

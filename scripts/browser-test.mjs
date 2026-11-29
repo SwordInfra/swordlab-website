@@ -14,7 +14,7 @@ try {
   }
   await mkdir('artifacts',{recursive:true});
   browser = await chromium.launch({headless:true});
-  for (const width of [1440, 768, 430, 400, 390, 375, 361, 360, 340, 320]) {
+  for (const width of [1440, 768, 601, 600, 501, 500, 430, 400, 390, 375, 361, 360, 340, 320]) {
     const page = await browser.newPage({viewport:{width,height:1000},colorScheme:'dark'});
     const errors=[];
     page.on('pageerror', e => errors.push(e.message));
@@ -124,9 +124,13 @@ try {
     assert.ok(await footerMark.isVisible());
     assert.ok(await footerMark.evaluate(img=>img.complete && img.naturalWidth>0));
     async function assertNavigationFits() {
-      const account = page.getByRole('link', {name:'Account', exact:true});
+      const account = page.getByRole('link', {name:'Sign in', exact:true});
       assert.ok(await account.isVisible());
       assert.equal(await account.getAttribute('href'), '/account/');
+      const signup=page.getByRole('link',{name:'Sign up',exact:true});
+      assert.ok(await signup.isVisible());
+      assert.equal(await signup.getAttribute('href'),'/account/?mode=signup');
+      assert.equal(await page.locator('.site-header').getByRole('link',{name:'Contact'}).count(),0);
       const controls = await page.locator('.nav .wordmark, .nav .menu-toggle, .nav .nav-account, .nav .theme-toggle').evaluateAll(elements => elements.map(element => {
         const rect = element.getBoundingClientRect();
         const shell = element.closest('.nav').getBoundingClientRect();
@@ -139,7 +143,7 @@ try {
         return {overlap:brand.left<menu.right && brand.right>menu.left && brand.top<menu.bottom && brand.bottom>menu.top, stacked:menu.top>=brand.bottom-1};
       });
       assert.ok(!layout.overlap, 'Brand overlaps navigation at '+width);
-      if(width<=360) assert.ok(layout.stacked, 'Expected two-row navigation at '+width);
+      if(width<=600) assert.ok(layout.stacked, 'Expected two-row navigation at '+width);
     }
     await assertNavigationFits();
     await page.getByRole('button',{name:'Switch to light mode'}).click();
@@ -187,8 +191,51 @@ try {
     await assertStudioMark();
     assert.ok(await page.getByRole('heading',{name:'Privacy Policy',exact:true}).isVisible());
     assert.equal(await root.getAttribute('data-theme'),width===1440||width===375||width===320?'light':'dark');
+    // Exercise the account state machine against deterministic API fixtures.
+    let registered=false, resendCount=0;
+    await page.route('**/api/account/config', route=>route.fulfill({json:{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'test-site'}}));
+    await page.route('**/api/auth/get-session', route=>route.fulfill({json:null}));
+    await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit', route=>route.fulfill({contentType:'application/javascript',body:'window.turnstile={render:()=>1,getResponse:()=>"test-token",remove:()=>{},reset:()=>{}};'}));
+    await page.route('**/api/auth/sign-up/email', async route=>{
+      assert.equal(route.request().postDataJSON().email,'reader@example.test');
+      assert.equal(route.request().postDataJSON().turnstileToken,'test-token');
+      registered=true;await route.fulfill({json:{status:'check_email'}});
+    });
+    await page.route('**/api/auth/send-verification-email', async route=>{
+      assert.equal(route.request().postDataJSON().email,'reader@example.test');
+      resendCount++;await route.fulfill({json:{status:'check_email'}});
+    });
     await page.goto(url+'/account/');
     await assertStudioMark();
+    await page.getByRole('button',{name:'Sign in',exact:true}).waitFor();
+    assert.ok(!await page.getByRole('button',{name:'Resend verification email'}).isVisible());
+    await page.goto(url+'/account/?mode=signup');
+    await page.getByRole('heading',{name:'Sign up',exact:true}).waitFor();
+    await page.getByLabel('Display name').fill('Reader');
+    await page.getByLabel('Email',{exact:true}).fill('reader@example.test');
+    await page.getByLabel('Password',{exact:true}).fill('test-password-123');
+    await page.waitForFunction(()=>!!window.turnstile);
+    if(width===1440||width===375)await page.screenshot({path:'artifacts/signup-'+width+'.png'});
+    await page.getByRole('button',{name:'Create account'}).click();
+    await page.getByRole('heading',{name:'Check your inbox'}).waitFor();
+    assert.ok(registered);
+    assert.match(await page.locator('#verification-address').innerText(),/reader@example.test/);
+    assert.ok(!await page.getByLabel('Email',{exact:true}).isVisible());
+    await page.getByRole('button',{name:'Resend verification email'}).click();
+    await page.getByText('Verification link requested.',{exact:false}).waitFor();
+    assert.equal(resendCount,1);
+    if(width===1440||width===375)await page.screenshot({path:'artifacts/verification-'+width+'.png'});
+    await page.getByRole('button',{name:'Sign in',exact:true}).click();
+    assert.ok(await page.getByRole('heading',{name:'Sign in',exact:true}).isVisible());
+    assert.ok(!await page.getByRole('button',{name:'Resend verification email'}).isVisible());
+    assert.equal(await page.getByLabel('Email',{exact:true}).inputValue(),'reader@example.test');
+    await page.unroute('**/api/account/config');
+    await page.route('**/api/account/config',route=>route.fulfill({json:{accountAvailable:false,registrationAvailable:false,turnstileSiteKey:null}}));
+    await page.goto(url+'/account/?mode=signup');
+    await page.getByText('The account service is currently unavailable.',{exact:false}).waitFor();
+    assert.ok(await page.getByRole('button',{name:'Create account'}).isDisabled());
+    assert.ok(await page.getByRole('button',{name:'Sign in',exact:true}).isVisible());
+    assert.ok(!await page.getByRole('button',{name:'Resend verification email'}).isVisible());
     assert.equal(errors.length,0);
     await page.close();
     console.log('Browser passed:',width);

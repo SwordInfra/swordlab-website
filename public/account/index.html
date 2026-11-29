@@ -15,16 +15,22 @@
       <h1 id="account-title">Sign in</h1><p id="account-intro">Your account for SwordLab products.</p>
       <p id="account-message" role="status" aria-live="polite" hidden></p>
       <form id="account-form" hidden>
-        <label id="name-label" hidden>Display name<input name="name" autocomplete="name" maxlength="64"></label>
+        <label id="name-label" hidden>Display name<input name="name" autocomplete="name" minlength="2" maxlength="64"></label>
         <label id="email-label">Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
         <label id="password-label">Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+        <p id="password-hint" hidden>Use at least 12 characters.</p>
         <div id="turnstile" hidden></div>
         <button class="primary account-submit" type="submit">Sign in</button>
       </form>
       <div id="account-links" class="account-links" hidden>
-        <button id="mode-toggle" type="button">Create an account</button>
+        <span id="mode-prompt">New to SwordLab?</span><button id="mode-toggle" type="button">Sign up</button>
         <button id="forgot" type="button">Forgot password?</button>
-        <button id="resend" type="button">Resend verification email</button>
+      </div>
+      <div id="verification-panel" hidden>
+        <p id="verification-address"></p>
+        <p>Check your spam folder too. Verification links expire after one hour.</p>
+        <button id="resend" class="secondary" type="button">Resend verification email</button>
+        <p class="verification-back">Already verified? <button id="verification-signin" type="button">Sign in</button></p>
       </div>
       <div id="signed-in" hidden>
         <p id="account-profile"></p>

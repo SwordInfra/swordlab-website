@@ -28,7 +28,12 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal(registration.status,200,await registration.clone().text());
     assert.equal(messages.length,1);
     assert.equal(messages[0].from.email,'verify@swordlab.dev');
-    assert.equal((await request('/api/auth/sign-in/email',credentials)).status,403);
+    const unverified=await request('/api/auth/sign-in/email',credentials);
+    assert.equal(unverified.status,403);
+    assert.equal((await unverified.json()).code,'EMAIL_NOT_VERIFIED');
+    const resend=await request('/api/auth/send-verification-email',{email:credentials.email});
+    assert.equal(resend.status,200);
+    assert.ok(messages.length>=2);
     const verification=messages[0].text.match(/https:\/\/[^\s]+/)[0];
     const verified=await worker.fetch(new Request(verification),env,ctx);
     assert.equal(verified.status,302,await verified.clone().text());

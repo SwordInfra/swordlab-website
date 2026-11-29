@@ -26,8 +26,9 @@ async function human(token,env,request) {
 async function handle(request,env,ctx) {
   const url=new URL(request.url),path=url.pathname,origin=url.origin;
   if(!path.startsWith('/api/'))return env.ASSETS.fetch(request);
-  if(path==='/api/account/config')return json({registrationAvailable:!!(env.AUTH_DB&&env.EMAIL?.send&&env.TURNSTILE_SECRET_KEY&&env.TURNSTILE_SITE_KEY&&env.BETTER_AUTH_SECRET?.length>=32),turnstileSiteKey:env.TURNSTILE_SITE_KEY||null});
-  if(!env.AUTH_DB||!env.BETTER_AUTH_SECRET||env.BETTER_AUTH_SECRET.length<32)return error(503,'account_unavailable');
+  const accountAvailable=!!(env.AUTH_DB&&env.BETTER_AUTH_SECRET?.length>=32);
+  if(path==='/api/account/config')return json({accountAvailable,registrationAvailable:!!(accountAvailable&&env.EMAIL?.send&&env.TURNSTILE_SECRET_KEY&&env.TURNSTILE_SITE_KEY),turnstileSiteKey:env.TURNSTILE_SITE_KEY||null});
+  if(!accountAvailable)return error(503,'account_unavailable');
   // Do not trust arbitrary Host headers for auth links. Preview requires an explicitly configured origin.
   if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
   const auth=createAuth(env,origin,ctx);
