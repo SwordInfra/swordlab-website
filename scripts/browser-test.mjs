@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { accountEmail } from '../src/shared/auth/email.mjs';
+import { accountEmail, brandLogoURL } from '../src/shared/auth/email.mjs';
 const port = 18462;
 const url = 'http://127.0.0.1:'+port;
 const server = spawn('python3', ['-m','http.server',String(port),'--bind','127.0.0.1','--directory','public'], {stdio:'ignore'});
@@ -18,7 +18,7 @@ try {
   for(const width of [640,375]){
     const page=await browser.newPage({viewport:{width,height:900}});
     const email=accountEmail('welcome');
-    await page.setContent(email.html.replace('https://swordlab.dev/assets/swordlab-email.png',url+'/assets/swordlab-email.png'));
+    await page.setContent(email.html.replace(brandLogoURL,url+'/assets/swordlab-email.png'));
     await page.waitForFunction(()=>document.querySelector('#email-brand img')?.naturalWidth===144);
     const brand=await page.locator('#email-brand').evaluate(el=>{
       const [image,text]=el.querySelectorAll('td');

@@ -1,5 +1,6 @@
 const escape = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const productURL='https://swordlab.dev/products/orna/';
+export const brandLogoURL='https://assets.swordlab.dev/swordlab-email.png';
 const copy = {
   verify: {
     subject:'Welcome to SwordLab — verify your email',
@@ -39,7 +40,7 @@ export function accountEmail(kind, url='https://swordlab.dev/account/') {
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:540px;">
       <tr><td align="center" style="padding:0 0 22px;">
         <table id="email-brand" role="presentation" cellspacing="0" cellpadding="0" align="center"><tr>
-          <td valign="middle" style="padding-right:9px;"><img src="https://swordlab.dev/assets/swordlab-email.png" alt="SwordLab" width="42" height="42" style="display:block;width:42px;height:42px;border:0;"></td>
+          <td valign="middle" style="padding-right:9px;"><img src="${brandLogoURL}" alt="SwordLab" width="42" height="42" style="display:block;width:42px;height:42px;border:0;"></td>
           <td valign="middle" style="font-size:27px;line-height:1.2;font-weight:700;letter-spacing:-1px;color:#30243f;white-space:nowrap;"><span style="color:#7541bb;">Sword</span>Lab</td>
         </tr></table>
       </td></tr>
