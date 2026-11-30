@@ -347,11 +347,25 @@ try {
       await page.route('**/api/account/authorize',route=>route.fulfill({status:authorizationCode==='account_unavailable'?503:400,json:{error:authorizationCode}}));
       await page.goto(url+'/account/?'+authQuery);
       await page.getByRole('heading',{name:'Your account'}).waitFor();
+      assert.equal(await page.locator('#account-intro').innerText(),'Continue with SwordLab in Orna.');
+      assert.ok(await page.getByRole('heading',{name:'Connect to Orna'}).isVisible());
+      assert.equal(await page.locator('#account-profile').innerText(),'Reader · reader@example.test');
+      assert.ok(await page.getByText('Use your SwordLab account with Orna. Your reading stays private and under your control.',{exact:true}).isVisible());
+      assert.equal(await page.getByText('During development',{exact:false}).count(),0);
+      const buttons=await page.locator('#signed-in').evaluate(el=>{
+        const a=el.querySelector('#authorize').getBoundingClientRect(),b=el.querySelector('#signout').getBoundingClientRect(),p=el.querySelector('.account-identity').getBoundingClientRect();
+        return {aligned:Math.abs(a.left-b.left)<1&&Math.abs(a.width-b.width)<1&&Math.abs(a.width-p.width)<1,stacked:a.bottom<b.top};
+      });
+      assert.ok(buttons.aligned&&buttons.stacked);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await page.evaluate(()=>document.documentElement.dataset.theme='light');
+      await page.locator('.account-card').screenshot({path:'artifacts/orna-consent-light-'+width+'.png'});
+      await page.evaluate(()=>document.documentElement.dataset.theme='dark');
+      await page.locator('.account-card').screenshot({path:'artifacts/orna-consent-dark-'+width+'.png'});
       await page.getByRole('button',{name:'Continue to Orna'}).click();
       const errorMessage=page.locator('#account-message');
       await errorMessage.waitFor();
       assert.match(await errorMessage.innerText(),/The account service is temporarily unavailable/);
-      assert.ok(await page.getByText('During development, the extension identity is not verified.',{exact:false}).isVisible());
       assert.equal(await errorMessage.getAttribute('data-tone'),'error');
       const errorColor=()=>errorMessage.evaluate(el=>getComputedStyle(el).color);
       for(const [theme,color] of [['dark','rgb(255, 169, 169)'],['light','rgb(166, 28, 47)']]){

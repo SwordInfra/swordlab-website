@@ -16,6 +16,32 @@
 #account-profile{overflow-wrap:anywhere}
 #signed-in button{margin:8px 8px 8px 0}
 .account-footnote{border-top:1px solid var(--line);padding-top:18px;margin:24px 0 0;font-size:12px}
+.account-identity-icon,.account-privacy-icon{display:none}
+
+/* Orna authorization: the approved, standalone consent layout. */
+.account-consent .account-main{background:radial-gradient(ellipse at 90% 10%,var(--glow),transparent 60%),radial-gradient(ellipse at 5% 90%,var(--glow-secondary),transparent 65%),var(--bg)}
+.account-consent .account-card{width:min(100%,480px);padding:36px 32px 32px;border-radius:20px;box-shadow:0 16px 50px var(--shadow)}
+.account-consent .account-kicker{font:650 12px/1.5 var(--sans);letter-spacing:.10em}
+.account-consent .account-card h1{font-size:36px;line-height:1.12;letter-spacing:-.04em;margin:16px 0 8px;font-weight:800}
+.account-consent #account-intro{font-size:16px;margin:0;line-height:1.5}
+.account-consent #signed-in{margin-top:24px}
+.account-consent .account-identity{display:flex;align-items:center;gap:14px;min-height:58px;padding:12px 16px;background:linear-gradient(110deg,var(--accent-soft),var(--surface-raised));border-radius:11px}
+.account-consent .account-identity-icon{display:grid;place-items:center;flex:none;width:36px;height:36px;background:color-mix(in srgb,var(--accent) 13%,transparent);border-radius:50%;color:var(--accent)}
+.account-identity-icon svg{width:23px;height:23px}
+.account-consent #account-profile{margin:0;padding-left:14px;border-left:1px solid var(--line-strong);color:var(--muted-strong);font-size:15px;font-weight:600;min-width:0}
+.account-consent #authorize-panel{margin-top:26px}
+.account-connect-heading{display:inline-flex;align-items:center;gap:10px;background:var(--surface-raised);padding:0 16px 0 0;border-radius:999px;font-size:15px;line-height:1.4;margin:0;color:var(--ink);font-weight:720}
+.account-connect-icon{display:grid;place-items:center;width:42px;height:42px;background:color-mix(in srgb,var(--accent) 10%,var(--surface-raised));color:var(--accent);border-radius:13px;flex:none}
+.account-connect-icon svg{width:26px;height:26px}
+.account-consent .account-connect-copy{font-size:15px;line-height:1.55;margin:15px 0 26px}
+.account-consent #signed-in button{display:flex;align-items:center;justify-content:center;width:100%;margin:0;border-radius:10px;min-height:46px;font-size:16px;font-weight:650;padding:10px 14px;line-height:1.4}
+.account-consent #signed-in #authorize{min-height:50px;background:linear-gradient(110deg,var(--violet-700),var(--violet-600));border:1px solid transparent;color:white}
+.account-consent #signed-in #authorize:hover:not(:disabled){background:var(--button-hover)}
+.account-consent #signed-in #signout{margin-top:12px;background:transparent;border:1px solid var(--line-strong);color:var(--ink);font-weight:550}
+.account-consent #signed-in #signout:hover{border-color:var(--accent);background:var(--accent-soft)}
+.account-consent .account-footnote{display:flex;align-items:center;gap:12px;margin-top:26px;padding-top:20px;font-size:13px;line-height:1.5}
+.account-consent .account-privacy-icon{display:block;flex:none;width:24px;height:24px;color:var(--accent)}
+@media(max-width:480px){.account-consent .account-card{padding:28px 22px}.account-consent .account-card h1{font-size:32px}.account-consent #account-profile{font-size:14px}.account-consent .account-footnote{font-size:12px}}
 @media(max-width:480px){.account-card{padding:24px 18px}}
 
 #password-hint{margin:-9px 0 0;font-size:12px}

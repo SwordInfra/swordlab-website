@@ -33,12 +33,16 @@
         <p class="verification-back">Already verified? <button id="verification-signin" type="button">Sign in</button></p>
       </div>
       <div id="signed-in" hidden>
-        <p id="account-profile"></p>
-        <div id="authorize-panel" hidden><p>Allow this Orna installation to use your SwordLab account. During development, the extension identity is not verified. Continue only if you trust this installation. Your records stay local unless you enable Orna Cloud in the product settings.</p><button id="authorize" class="primary" type="button">Continue to Orna</button></div>
+        <div class="account-identity"><span class="account-identity-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></svg></span><p id="account-profile"></p></div>
+        <div id="authorize-panel" hidden>
+          <h2 class="account-connect-heading"><span class="account-connect-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 5.5-10 5.5L2 7.5 12 2Z"/><path d="m2 12 10 5.5L22 12M2 16.5 12 22l10-5.5"/></svg></span>Connect to Orna</h2>
+          <p class="account-connect-copy">Use your SwordLab account with Orna. Your reading stays private and under your control.</p>
+          <button id="authorize" class="primary" type="button">Continue to Orna</button>
+        </div>
         <a id="account-products" class="secondary" href="/console/">Products</a>
         <button id="signout" class="secondary" type="button">Sign out</button>
       </div>
-      <p class="account-footnote">Private by design. Your reading records stay yours.</p>
+      <p class="account-footnote"><svg class="account-privacy-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 5.5v6c0 5 3.9 9 9 10.5 5.1-1.5 9-5.5 9-10.5v-6L12 2Z"/><path d="m8.5 12 2.5 2.5 5-5"/></svg><span>Private by design. Your reading records stay yours.</span></p>
     </section>
   </main>
 </body>
