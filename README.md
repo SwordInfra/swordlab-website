@@ -65,3 +65,7 @@ Production deploys use the default Wrangler file, including the dedicated SwordL
 All changes must use a dedicated branch and a pull request targeting `main`. Never push directly to `main`; merge only after all required CI checks pass. See [AGENTS.md](AGENTS.md).
 
 - [Orna Cloud progress sync protocol and D1 schema](docs/orna-cloud.md)
+
+## Orna macOS downloads
+
+The private R2 bucket `swordlab-downloads` contains only signed installer releases. The public GET/HEAD route `/api/products/orna/download/macos` streams the fixed `orna/macos/latest.dmg` object without requiring an account. The landing page reveals the download only when the route confirms availability. Release publishing is managed by the Orna repository; do not put unsigned test builds in this bucket.

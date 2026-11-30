@@ -22,6 +22,7 @@ test('internal links resolve and anchors exist', async () => {
   for (const page of ['index.html','products/orna/index.html','privacy/index.html']) {
     const html = await read(page);
     for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+      if (link === '/api/products/orna/download/macos') continue; // Covered by orna-download.test.mjs.
       if (link.startsWith('/')) {
         const file = link.endsWith('/') ? link+'index.html' : link;
         await access(new URL('../public'+file, import.meta.url));
@@ -151,4 +152,17 @@ test('verification resend is part of the dedicated post-registration panel', asy
   const html=await read('account/index.html');
   assert.match(html,/<div id="verification-panel" hidden>[\s\S]*?id="resend" class="primary"/);
   assert.doesNotMatch(html.match(/<div id="account-links"[\s\S]*?<\/div>/)[0],/id="resend"/);
+});
+
+
+test('macOS download is hidden until the public signed artifact is available', async () => {
+  for(const page of ['index.html','products/orna/index.html']){
+    const html=await read(page);
+    assert.match(html,/id="orna-direct-download" hidden/);
+    assert.match(html,/href="\/api\/products\/orna\/download\/macos">Download for macOS/);
+    assert.match(html,/Developer mode/);
+  }
+  const js=await read('assets/site.js');
+  assert.match(js,/method: 'HEAD'/);
+  assert.match(js,/response\.ok && response\.headers\.get\('content-type'\) === 'application\/x-apple-diskimage'/);
 });
