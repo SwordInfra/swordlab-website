@@ -150,12 +150,17 @@ try {
       assert.ok(await signup.isVisible());
       assert.equal(await signup.getAttribute('href'),'/account/?mode=signup');
       assert.equal(await page.locator('.site-header').getByRole('link',{name:'Contact'}).count(),0);
-      const controls = await page.locator('.nav .wordmark, .nav .menu-toggle, .nav .nav-account, .nav .theme-toggle').evaluateAll(elements => elements.map(element => {
+      const controls = await page.locator('.nav .wordmark, .nav .menu-toggle, .nav .nav-account, .nav .nav-download, .nav .theme-toggle').evaluateAll(elements => elements.map(element => {
         const rect = element.getBoundingClientRect();
         const shell = element.closest('.nav').getBoundingClientRect();
-        return {label:element.textContent.trim() || element.getAttribute('aria-label'), fits:rect.left>=shell.left-1 && rect.right<=shell.right+1};
+        return {label:element.textContent.trim() || element.getAttribute('aria-label'), fits:rect.left>=shell.left-1 && rect.right<=shell.right+1 && rect.top>=shell.top-1 && rect.bottom<=shell.bottom+1, rect:{left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom}};
       }));
       for (const control of controls) assert.ok(control.fits, 'Navigation clipped at '+width+': '+control.label);
+      for (const [i,a] of controls.entries()) {
+        for (const b of controls.slice(i+1)) {
+          assert.ok(!(a.rect.left<b.rect.right-1 && a.rect.right>b.rect.left+1 && a.rect.top<b.rect.bottom-1 && a.rect.bottom>b.rect.top+1), 'Navigation overlap at '+width+': '+a.label+' / '+b.label);
+        }
+      }
       const layout=await page.locator('.site-header .nav').evaluate(shell=>{
         const brand=shell.querySelector('.wordmark').getBoundingClientRect();
         const menu=shell.querySelector('nav').getBoundingClientRect();
@@ -165,6 +170,8 @@ try {
       if(width<=600) assert.ok(layout.stacked, 'Expected two-row navigation at '+width);
     }
     await assertNavigationFits();
+    assert.equal(await page.locator('.site-header').getByRole('link',{name:'Download',exact:true}).count(),0);
+    assert.equal(await page.getByRole('link',{name:'Download Orna',exact:false}).getAttribute('href'),'/products/orna/download/');
     await page.getByRole('button',{name:'Switch to light mode'}).click();
     await assertNavigationFits();
     await page.getByRole('button',{name:'Switch to dark mode'}).click();
@@ -189,6 +196,31 @@ try {
     await page.getByRole('button',{name:'Switch to dark mode'}).click();
     await assertSlogansFit();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'overflow '+width);
+    const downloadNav=page.locator('.site-header').getByRole('link',{name:'Download',exact:true});
+    assert.ok(await downloadNav.isVisible());
+    await page.route('**/api/products/orna/download/macos', route=>route.fulfill({status:200,headers:{'content-type':'application/x-apple-diskimage','content-disposition':'attachment; filename=Orna-Installer-0.0.1.dmg'}}));
+    await downloadNav.click();
+    assert.ok(page.url().endsWith('/products/orna/download/'));
+    assert.equal(await downloadNav.getAttribute('aria-current'),'page');
+    await page.getByRole('link',{name:'Download for macOS',exact:false}).waitFor();
+    assert.equal(await page.locator('#orna-download-version').innerText(),'Version 0.0.1 · DMG');
+    assert.ok(!await page.locator('#orna-download-status').isVisible());
+    await assertNavigationFits();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'download page overflow '+width);
+    if (width===1440 || width===375 || width===320) {
+      await page.screenshot({path:'artifacts/orna-download-'+width+'.png',fullPage:true});
+      await page.getByRole('button',{name:'Switch to light mode'}).click();
+      await assertNavigationFits();
+      await page.screenshot({path:'artifacts/orna-download-light-'+width+'.png',fullPage:true});
+      await page.getByRole('button',{name:'Switch to dark mode'}).click();
+    }
+    await page.unroute('**/api/products/orna/download/macos');
+    await page.route('**/api/products/orna/download/macos', route=>route.fulfill({status:404}));
+    await page.goto(url+'/');
+    await page.getByRole('link',{name:'Download Orna',exact:false}).click();
+    await page.getByText('Download temporarily unavailable. Please try again later.').waitFor();
+    assert.ok(!await page.getByRole('link',{name:'Download for macOS',exact:false}).isVisible());
+    await page.unroute('**/api/products/orna/download/macos');
     await page.goto(url+'/');
     await toggle.click();
     await page.locator('#hero-title').click();
