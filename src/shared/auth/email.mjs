@@ -68,5 +68,12 @@ export function accountEmail(kind, url='https://swordlab.dev/account/') {
 
 export async function sendAccountEmail(env, to, kind, url) {
   if (!env.EMAIL?.send) throw new Error('Email unavailable');
-  await env.EMAIL.send({from:{email:'accounts@swordlab.dev',name:'SwordLab'},replyTo:'contact@swordlab.dev',to,...accountEmail(kind,url)});
+  try {
+    await env.EMAIL.send({from:{email:'accounts@swordlab.dev',name:'SwordLab'},replyTo:'contact@swordlab.dev',to,...accountEmail(kind,url)});
+  } catch (error) {
+    // Provider errors may contain recipients or message contents. Never log them raw.
+    const code=String(error?.code??'');
+    console.error('Account email failed', {kind,code:/^[A-Z0-9_-]{1,64}$/i.test(code)?code:'unknown'});
+    throw new Error('Account email delivery unavailable');
+  }
 }

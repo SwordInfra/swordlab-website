@@ -52,6 +52,11 @@ screen retains the submitted address for resending without asking for it again;
 the verification link expires after one hour. A valid sign-in attempt for an
 unverified account also opens this screen.
 
+If the email provider rejects a verification request, the API reports
+`email_unavailable` rather than claiming delivery. The unverified account
+can request another link using Resend. Worker logs record the email kind and
+provider error code only, never the recipient or verification URL.
+
 Production activation checklist:
 
 1. Ensure the `swordlab-website` Worker serves `swordlab.dev` and apply D1

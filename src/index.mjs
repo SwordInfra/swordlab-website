@@ -80,9 +80,11 @@ async function handle(request,env,ctx) {
         body=endpoint==='send-verification-email'?{email:body.email,callbackURL:'/account/?verified=1'}:{email:body.email,redirectTo:origin+'/account/'};
       }
       const headers=new Headers(request.headers);headers.delete('content-length');
-      const result=await createAuth(env,origin,ctx).handler(new Request(request.url,{method:'POST',headers,body:JSON.stringify(body)}));
+      // Better Auth can swallow verification/reset callback exceptions and return 200.
+      let emailFailed=false;
+      const result=await createAuth(env,origin,ctx,()=>{emailFailed=true;}).handler(new Request(request.url,{method:'POST',headers,body:JSON.stringify(body)}));
       if(result.status===429)return result;
-      if(result.status>=500)return error(503,'email_unavailable');
+      if(emailFailed||result.status>=500)return error(503,'email_unavailable');
       if(endpoint==='sign-up/email'&&!result.ok)return result;
       return json({status:'check_email'});
     }

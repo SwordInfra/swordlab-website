@@ -43,16 +43,23 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     }
     assert.equal(messages.length,0);
     assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM user').first()).count,0);
+    const send=env.EMAIL.send;
+    env.EMAIL.send=async()=>{throw Object.assign(new Error('private recipient or verification URL'),{code:'EMAIL_TEMPORARY_FAILURE'});};
     const registration=await request('/api/auth/sign-up/email',{name:'Reader',...credentials,turnstileToken:'valid'});
-    assert.equal(registration.status,200,await registration.clone().text());
-    assert.equal(messages.length,1);
-    assert.equal(messages[0].from.email,'accounts@swordlab.dev');
+    assert.equal(registration.status,503,await registration.clone().text());
+    assert.equal((await registration.json()).error,'email_unavailable');
+    assert.equal(messages.length,0);
     const unverified=await request('/api/auth/sign-in/email',credentials);
     assert.equal(unverified.status,403);
     assert.equal((await unverified.json()).code,'EMAIL_NOT_VERIFIED');
+    const failedResend=await request('/api/auth/send-verification-email',{email:credentials.email});
+    assert.equal(failedResend.status,503);
+    assert.equal((await failedResend.json()).error,'email_unavailable');
+    env.EMAIL.send=send;
     const resend=await request('/api/auth/send-verification-email',{email:credentials.email});
     assert.equal(resend.status,200);
-    assert.ok(messages.length>=2);
+    assert.equal(messages.length,1);
+    assert.equal(messages[0].from.email,'accounts@swordlab.dev');
     const verification=messages[0].text.match(/https:\/\/[^\s]+/)[0];
     const verified=await worker.fetch(new Request(verification),env,ctx);
     assert.equal(verified.status,302,await verified.clone().text());
@@ -140,6 +147,9 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal(changed.status,200,await changed.clone().text());
     assert.notEqual((await request('/api/auth/reset-password',{token:resetToken,newPassword:'another-password-456'})).status,200);
     assert.equal((await request('/api/auth/sign-in/email',{email:credentials.email,password:newPassword})).status,200);
+    const secondRegistration=await request('/api/auth/sign-up/email',{name:'Second Reader',email:'second@example.test',password:credentials.password,turnstileToken:'valid'});
+    assert.equal(secondRegistration.status,200);
+    assert.equal(messages.at(-1).to,'second@example.test');
 
   }finally{globalThis.fetch=oldFetch;await mf.dispose();}
 });

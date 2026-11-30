@@ -76,7 +76,7 @@ function verify(email){
   show('verify');
   const address=document.createElement('strong');
   address.textContent=email;
-  $('verification-address').replaceChildren('A verification link has been sent to ',address,'. It expires in one hour.');
+  $('verification-address').replaceChildren('Check ',address,' for your verification link. It expires in one hour.');
 }
 function profile(user){
   if(returnToOrna){location.replace('/console/orna/');return;}
@@ -93,7 +93,7 @@ $('resend').onclick=async()=>{
   if(busy||mode!=='verify'||!verificationEmail)return;
   busy=true;$('resend').disabled=true;message('');
   try{await api('/api/auth/send-verification-email',{email:verificationEmail});message('Verification link requested. Check your inbox and spam folder.','success');}
-  catch(error){message(error.status===429?'Too many attempts. Please try again later.':'Unable to resend the email. Please try again.');}
+  catch(error){message(error.status===429?'Too many attempts. Please try again later.':error.code==='email_unavailable'?'Email delivery is temporarily unavailable. Please try again later.':'Unable to resend the email. Please try again.');}
   finally{busy=false;$('resend').disabled=false;}
 };
 $('signout').onclick=async()=>{try{await api('/api/auth/sign-out',{});show('login');}catch{message('Unable to sign out. Try again.');}};
@@ -141,6 +141,7 @@ form.onsubmit=async event=>{
     }
   }catch(error){
     if(mode==='login'&&error.code==='EMAIL_NOT_VERIFIED'){verify(email);return;}
+    if(mode==='signup'&&error.code==='email_unavailable'){verify(email);message('Email delivery is temporarily unavailable. Use Resend to request a new link.');return;}
     message(error.code==='verification_expired'?'Security check expired. Wait for it to refresh, then try again.':error.code==='verification_failed'?'Security check could not be verified. Please try again after it refreshes.':error.code==='verification_configuration_error'||error.code==='verification_unavailable'?'Security verification is temporarily unavailable. Please try again later.':error.status===429?'Too many attempts. Please try again later.':error.status===503?'The account service is currently unavailable. Please try again later.':mode==='login'?'Unable to sign in. Check your credentials and verify your email.':'Unable to complete the request. Please try again.');
     if(widget!==null){challengeToken='';window.turnstile.reset(widget);}
   }finally{busy=false;syncSubmit();}
