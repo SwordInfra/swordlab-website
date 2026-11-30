@@ -133,7 +133,8 @@ async function handle(request,env,ctx) {
     if(request.method==='GET')return json(await getSettings(env.AUTH_DB,userId));
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
     if(!validSettings(input))return error(400,'invalid_sync_mode');
-    return json(await setSettings(env.AUTH_DB,userId,input));
+    const saved=await setSettings(env.AUTH_DB,userId,input);
+    return saved?json(saved):error(409,'sync_mode_confirmation_required');
   }
   if(path==='/api/orna/v1/settings'){
     if(request.method!=='GET')return error(405,'method_not_allowed');

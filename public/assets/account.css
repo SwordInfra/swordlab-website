@@ -125,3 +125,12 @@
 #password-hint[data-tone="error"]{color:var(--error);font-weight:550}
 .account-card input[aria-invalid="true"]{border-color:var(--error)}
 #account-message[data-tone="success"],#sync-message[data-tone="success"]{color:var(--success)}
+
+.sync-confirm-dialog{box-sizing:border-box;width:min(440px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);border-radius:16px;padding:24px;box-shadow:0 24px 80px var(--shadow)}
+.sync-confirm-dialog::backdrop{background:rgba(24,18,34,.62)}
+.sync-confirm-icon{display:grid;place-items:center;width:44px;height:44px;background:var(--accent-soft);color:var(--accent);border-radius:11px;margin-bottom:14px}
+.sync-confirm-dialog h2{font-size:21px;line-height:1.3;margin:0 0 12px}
+.sync-confirm-dialog p{font-size:14px;color:var(--muted);margin:0 0 12px;line-height:1.6}
+#sync-confirm-warning{color:var(--ink);font-weight:650}
+.sync-confirm-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px;flex-wrap:wrap}
+.sync-confirm-actions button{cursor:pointer;min-height:40px}
