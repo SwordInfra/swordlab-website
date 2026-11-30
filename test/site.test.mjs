@@ -138,13 +138,16 @@ test('studio wordmark and website share one violet palette in both themes', asyn
 });
 
 test('navigation exposes separate sign-in and sign-up entries, with Contact only in the footer', async () => {
-  for (const page of ['index.html','products/orna/index.html']) {
+  for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html']) {
     const html=await read(page);
     const header=html.slice(0,html.indexOf('</header>'));
     assert.match(header,/href="\/account\/">Sign in<\/a>/);
     assert.match(header,/href="\/account\/\?mode=signup">Sign up<\/a>/);
+    assert.match(header,/class="nav-console" href="\/console\/" hidden>Console<\/a>/);
+    assert.match(header,/class="nav-profile" href="\/account\/\?view=profile" hidden/);
+    assert.match(header,/data-account-nav/);
     assert.doesNotMatch(header,/Contact|>Account</);
-    assert.match(html.slice(html.indexOf('<footer')),/>Contact<\/a>/);
+    if(page!=='products/orna/download/index.html')assert.match(html.slice(html.indexOf('<footer')),/>Contact<\/a>/);
   }
 });
 

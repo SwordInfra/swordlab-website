@@ -423,3 +423,15 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
   .nav:has(.nav-download) > .wordmark { min-height: 32px; }
   .nav:has(.nav-download) .theme-toggle { position: absolute; top: 12px; right: 0; }
 }
+
+/* Reserve the guest link space while checking the session, without showing
+   incorrect sign-in actions to an already authenticated visitor. */
+.nav nav[data-session-state="loading"] > .nav-account { visibility: hidden; }
+.nav-console { white-space: nowrap; }
+.nav-profile { display: inline-flex; align-items: center; gap: 6px; max-width: 156px; min-width: 0; white-space: nowrap; }
+.nav-profile svg { flex: none; width: 19px; height: 19px; padding: 3px; box-sizing: content-box; border: 1px solid var(--line-strong); border-radius: 50%; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.nav-profile-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 440px) {
+  .nav-profile { max-width: 92px; gap: 4px; }
+  .nav-profile svg { width: 16px; height: 16px; padding: 2px; }
+}
