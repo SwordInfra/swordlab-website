@@ -17,7 +17,7 @@ try {
   browser = await chromium.launch({headless:true});
   for(const width of [1440,375]){
     const page=await browser.newPage({viewport:{width,height:900}});
-    const users=Array.from({length:26},(_,i)=>({id:'user-'+i,name:i===0?'<script>Reader</script>':'Reader '+i,email:'reader'+i+'@example.test',email_verified:i%2===0,created_at:1796000000000,updated_at:1796000000000,sync_mode:i===0?'orna_cloud':'off',cloud_record_count:i===0?12:0,last_cloud_sync_at:i===0?1796000000000:null,sync_mode_updated_at:null}));
+    const users=Array.from({length:26},(_,i)=>({id:'user-'+i,name:i===0?'<script>Reader</script>':'Reader '+i,email:'reader'+i+'@example.test',email_verified:i%2===0,created_at:1796000000000,sync_mode:i===0?'orna_cloud':'off',cloud_record_count:i===0?12:0,last_cloud_sync_at:i===0?1796000000000:null}));
     let forbidden=false;
     await page.route('**/admin/api/orna/users**',route=>{
       const request=new URL(route.request().url());
@@ -50,6 +50,8 @@ try {
     await page.getByRole('link',{name:'<script>Reader</script>'}).click();
     await page.locator('#detail-title').waitFor();
     assert.equal(await page.locator('#detail-title').innerText(),'<script>Reader</script>');
+    assert.deepEqual(await page.locator('#detail-account dt').allTextContents(),['User ID','Email status','Registered']);
+    assert.deepEqual(await page.locator('#detail-cloud dt').allTextContents(),['Sync mode','Cloud records','Last cloud update']);
     assert.match(await page.locator('#detail-cloud').innerText(),/Orna Cloud[\s\S]*12/);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.screenshot({path:'artifacts/admin-user-detail-'+width+'.png',fullPage:true});
