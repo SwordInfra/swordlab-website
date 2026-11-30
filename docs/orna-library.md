@@ -19,7 +19,7 @@ Existing Orna Cloud users previously opted into progress-only synchronization.
 Before the first full library sync, Phase 3 must show the expanded data scope
 and obtain confirmation once per account; then call the consent API. This is
 not a separate sync mode. New devices of that account need only sign in. Off
-blocks all operations and retains existing data. Account deletion cascades.
+blocks all operations. Confirmed disabling deletes the account’s catalog and consent state; enabling again requires a fresh sync and consent. Account deletion cascades.
 The existing progress protocol is unchanged and remains available independently.
 
 Apply additive migration `migrations/auth/0005_orna_library.sql` to AUTH_DB
@@ -48,8 +48,7 @@ The sequence index makes a first-device restore and incremental pulls the same
 operation. A record or category may be updated during pagination; its latest
 row moves forward in the stream and is returned by a later page. Clients must
 upsert by key and advance the cursor only after committing the page locally.
-There is no append-only history. Tombstones are retained (including after
-disable) to prevent stale devices from silently resurrecting deleted items.
+There is no append-only history. Tombstones are retained during active sync to prevent stale devices from silently resurrecting deleted items.
 Limit: 5,000 total rows per account including tombstones, 20 changes/records per
 request, 8,192 UTF-8 bytes per payload, 192 KiB maximum push body. A new row at
 quota is rejected, but existing rows can still be modified/deleted. Quota

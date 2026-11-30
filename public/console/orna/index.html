@@ -46,5 +46,13 @@
       </section>
     </main>
   </div>
+  <dialog id="sync-confirm" class="sync-confirm-dialog" aria-labelledby="sync-confirm-title" aria-describedby="sync-confirm-copy sync-confirm-warning">
+    <div class="sync-confirm-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17H5a4 4 0 0 1-1-7.87A7 7 0 0 1 17.7 7 5 5 0 0 1 19 17h-1M9 15l3-3 3 3m-3-3v9"/></svg></div>
+    <h2 id="sync-confirm-title"></h2>
+    <p id="sync-confirm-copy"></p>
+    <p id="sync-confirm-warning"></p>
+    <p id="sync-confirm-extra" hidden></p>
+    <div class="sync-confirm-actions"><button id="sync-confirm-cancel" type="button" class="secondary" autofocus>Cancel</button><button id="sync-confirm-action" type="button" class="primary"></button></div>
+  </dialog>
 </body>
 </html>

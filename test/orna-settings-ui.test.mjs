@@ -10,13 +10,16 @@ async function setup(){
   const mode={get value(){return radios.find(r=>r.checked)?.value||'';}};
   const local={checked:false},online={checked:false};
   const form={elements:{sync_mode:mode,sync_local_pdfs:local,store_online_pdfs:online},querySelectorAll:()=>radios};
-  const nodes=Object.fromEntries(['sync-options','pdf-storage-options','sync-save','sync-retry','sync-message','pdf-privacy','sync-panel'].map(id=>[id,{dataset:{}}]));
+  const nodes=Object.fromEntries(['sync-options','pdf-storage-options','sync-save','sync-retry','sync-message','pdf-privacy','sync-panel','sync-confirm','sync-confirm-title','sync-confirm-copy','sync-confirm-warning','sync-confirm-extra','sync-confirm-action','sync-confirm-cancel'].map(id=>[id,{dataset:{}}]));
   nodes['sync-form']=form;
+  const dialog=nodes['sync-confirm'];
+  dialog.showModal=()=>{dialog.open=true;};dialog.close=()=>{dialog.open=false;};
+  nodes['sync-confirm-cancel'].focus=()=>{};
   const posts=[];
-  let stored={...base};
+  let stored={...base,updated_at:null};
   const fetch=async(path,options)=>{
     if(options.method==='GET')return Response.json({...stored,providers});
-    return new Promise(resolve=>posts.push({data:JSON.parse(options.body),complete(ok=true){if(ok)stored={...this.data};resolve(ok?Response.json({...stored,providers}):new Response(null,{status:503}));}}));
+    return new Promise(resolve=>posts.push({data:JSON.parse(options.body),complete(ok=true){if(ok)stored={...stored,...this.data,updated_at:(stored.updated_at??0)+1};resolve(ok?Response.json({...stored,providers}):new Response(null,{status:503}));}}));
   };
   const run=new Function('document','fetch','location','return (async()=>{'+await read('assets/orna-settings.js')+'})()');
   await run({getElementById:id=>nodes[id]},fetch,{replace(){throw Error('unexpected redirect');}});
@@ -31,6 +34,12 @@ test('settings autosave serializes rapid edits and retries failed writes without
   const ui=await setup();
   assert.equal(ui.nodes['pdf-storage-options'].disabled,true);
   ui.select('orna_cloud');
+  assert.equal(ui.posts.length,0);
+  assert.equal(ui.nodes['sync-confirm'].open,true);
+  ui.nodes['sync-confirm-cancel'].onclick();
+  assert.equal(ui.posts.length,0);
+  ui.select('orna_cloud');
+  ui.nodes['sync-confirm-action'].onclick();
   assert.equal(ui.posts.length,1);
   assert.equal(ui.nodes['pdf-storage-options'].disabled,false);
   ui.local.checked=true;ui.change();
@@ -38,7 +47,7 @@ test('settings autosave serializes rapid edits and retries failed writes without
   assert.equal(ui.posts.length,1);
   ui.posts[0].complete();await tick();
   assert.equal(ui.posts.length,2);
-  assert.deepEqual(ui.posts[1].data,{sync_mode:'orna_cloud',sync_local_pdfs:true,store_online_pdfs:true});
+  assert.deepEqual(ui.posts[1].data,{sync_mode:'orna_cloud',sync_local_pdfs:true,store_online_pdfs:true,expected_updated_at:1});
   ui.posts[1].complete();await tick();
   assert.equal(ui.nodes['sync-message'].textContent,'Changes saved.');
   ui.online.checked=false;ui.change();
@@ -52,8 +61,14 @@ test('settings autosave serializes rapid edits and retries failed writes without
   ui.posts[3].complete();await tick();
   assert.equal(ui.nodes['sync-message'].textContent,'Changes saved.');
   ui.select('off');
+  assert.equal(ui.posts.length,4);
+  assert.match(ui.nodes['sync-confirm-warning'].textContent,/permanently deleted/);
+  ui.nodes['sync-confirm-cancel'].onclick();
+  assert.equal(ui.posts.length,4);
+  ui.select('off');
+  ui.nodes['sync-confirm-action'].onclick();
   assert.equal(ui.nodes['pdf-storage-options'].disabled,true);
-  assert.deepEqual(ui.posts[4].data,{sync_mode:'off',sync_local_pdfs:true,store_online_pdfs:false});
+  assert.deepEqual(ui.posts[4].data,{sync_mode:'off',sync_local_pdfs:true,store_online_pdfs:false,confirm_disable:true,expected_updated_at:3});
   ui.posts[4].complete();await tick();
   assert.equal(ui.posts.length,5);
 });

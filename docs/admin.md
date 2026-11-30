@@ -9,7 +9,7 @@ means Off), number of distinct cloud progress records,
 and the most recent server-stored progress update.
 
 Cloud counts do **not** measure the local library, third-party providers or
-the number of devices. Turning sync off does not delete existing cloud records.
+the number of devices. Confirmed Cloud Sync disable permanently deletes that account’s cloud records.
 No reading content, record keys, passwords, session tokens, IP addresses or
 device identifiers are exposed. The dashboard cannot modify or delete accounts.
 

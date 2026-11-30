@@ -387,7 +387,7 @@ try {
         if(route.request().method()==='POST'){
           const hold=holdNext;holdNext=null;if(hold)await hold;
           if(failNext){failNext=false;await route.fulfill({status:503,json:{error:'unavailable'}});return;}
-          const data=route.request().postDataJSON();syncMode=data.sync_mode;localPDF=data.sync_local_pdfs;onlinePDF=data.store_online_pdfs;updates++;
+          const data=route.request().postDataJSON();if(data.sync_mode==='off'){assert.equal(data.confirm_disable,true);assert.equal(data.expected_updated_at,100);}syncMode=data.sync_mode;localPDF=data.sync_local_pdfs;onlinePDF=data.store_online_pdfs;updates++;
         }
         await route.fulfill({json:{user_id:'reader',sync_mode:syncMode,sync_local_pdfs:localPDF,store_online_pdfs:onlinePDF,updated_at:100,providers}});
       });
@@ -456,7 +456,13 @@ try {
       assert.ok(rows.every((y,i)=>i===0||y>rows[i-1]));
       let release;holdNext=new Promise(resolve=>{release=resolve;});
       const firstPost=page.waitForRequest(req=>req.url().endsWith('/api/products/orna/settings')&&req.method()==='POST');
-      await page.locator('input[value=orna_cloud]').check();
+      await page.locator('input[value=orna_cloud]').click();
+      await page.getByRole('dialog',{name:'Enable Orna Cloud?'}).waitFor();
+      assert.equal(updates,0);
+      await page.getByRole('button',{name:'Cancel',exact:true}).click();
+      assert.ok(await page.locator('input[value=off]').isChecked());
+      await page.locator('input[value=orna_cloud]').click();
+      await page.getByRole('button',{name:'Enable Orna Cloud',exact:true}).click();
       await firstPost;
       assert.ok(await local.isEnabled()&&await online.isEnabled());
       await local.check();await online.check();
@@ -481,7 +487,14 @@ try {
       assert.ok(await local.isChecked()&&await online.isChecked());
       await page.screenshot({path:'artifacts/orna-settings-'+width+'.png',fullPage:true});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-      await page.locator('input[value=off]').check();
+      await page.locator('input[value=off]').click();
+      const disableDialog=page.getByRole('dialog',{name:'Disable Cloud Sync?'});
+      await disableDialog.waitFor();
+      assert.match(await disableDialog.innerText(),/permanently deleted/);
+      await disableDialog.getByRole('button',{name:'Cancel'}).click();
+      assert.ok(await page.locator('input[value=orna_cloud]').isChecked());
+      await page.locator('input[value=off]').click();
+      await disableDialog.getByRole('button',{name:'Disable Cloud Sync',exact:true}).click();
       await page.getByText('Changes saved.',{exact:true}).waitFor();
       assert.equal(syncMode,'off');
       await page.getByRole('link',{name:'All products'}).click();
