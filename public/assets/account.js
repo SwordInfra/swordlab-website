@@ -9,7 +9,7 @@ const form=$('account-form');
 const fields=form.elements;
 const submit=form.querySelector('button[type=submit]');
 let mode='login', config={}, widget=null, busy=false, challengeLoading=null, verificationEmail='', challengeToken='', passwordValidated=false;
-const message=text=>{$('account-message').textContent=text;$('account-message').hidden=!text;};
+const message=(text,tone='error')=>{const el=$('account-message');el.textContent=text;el.hidden=!text;el.dataset.tone=text?tone:'info';};
 async function api(path,body){
   const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
   const data=await response.json();
@@ -92,19 +92,28 @@ $('verification-signin').onclick=()=>{if(!busy)show('login');};
 $('resend').onclick=async()=>{
   if(busy||mode!=='verify'||!verificationEmail)return;
   busy=true;$('resend').disabled=true;message('');
-  try{await api('/api/auth/send-verification-email',{email:verificationEmail});message('Verification link requested. Check your inbox and spam folder.');}
+  try{await api('/api/auth/send-verification-email',{email:verificationEmail});message('Verification link requested. Check your inbox and spam folder.','success');}
   catch(error){message(error.status===429?'Too many attempts. Please try again later.':'Unable to resend the email. Please try again.');}
   finally{busy=false;$('resend').disabled=false;}
 };
 $('signout').onclick=async()=>{try{await api('/api/auth/sign-out',{});show('login');}catch{message('Unable to sign out. Try again.');}};
 $('authorize').onclick=async()=>{
-  $('authorize').disabled=true;
+  $('authorize').disabled=true;message('');
   try{
     const {redirect}=await api('/api/account/authorize',authorize);
     const target=new URL(redirect);
     if(target.origin!=='https://'+authorize.client_id+'.chromiumapp.org'||target.pathname!=='/swordlab'||target.searchParams.get('state')!==authorize.state)throw new Error('Invalid callback');
     location.assign(target.href);
-  }catch{message('Unable to connect Orna. Restart sign-in from the extension.');$('authorize').disabled=false;}
+  }catch(error){
+    const copy={
+      invalid_request:'Invalid Orna sign-in request. Restart sign-in from the extension.',
+      sign_in_required:'Your session expired. Sign in again.',
+      account_unavailable:'The account service is temporarily unavailable. Please try again.'
+    };
+    message(copy[error.code]||'Unable to connect Orna. Restart sign-in from the extension.');
+    if(error.code==='sign_in_required') {show('login');message(copy.sign_in_required);}
+    $('authorize').disabled=false;
+  }
 };
 form.onsubmit=async event=>{
   event.preventDefault();if(busy||!available())return;
@@ -120,10 +129,10 @@ form.onsubmit=async event=>{
       verify(email);
     }else if(mode==='forgot'){
       await api('/api/auth/request-password-reset',{email});
-      show('login');message('If your account is eligible, an email is on its way.');
+      show('login');message('If your account is eligible, an email is on its way.','success');
     }else if(mode==='reset'){
       await api('/api/auth/reset-password',{newPassword:password,token:resetToken});
-      show('login');message('Password updated. Sign in with your new password.');
+      show('login');message('Password updated. Sign in with your new password.','success');
     }else{
       await api('/api/auth/sign-in/email',{email,password});
       const session=await api('/api/auth/get-session');
@@ -144,6 +153,6 @@ form.onsubmit=async event=>{
     if(resetToken){history.replaceState(null,'','/account/');show('reset');return;}
     const session=await api('/api/auth/get-session');
     if(session?.user?.emailVerified)profile(session.user);
-    else{show(initial);if(params.has('error'))message('This account link is invalid or expired. Sign in to request a new verification email.');else if(params.get('verified')==='1')message('Email verified. You can now sign in.');}
+    else{show(initial);if(params.has('error'))message('This account link is invalid or expired. Sign in to request a new verification email.');else if(params.get('verified')==='1')message('Email verified. You can now sign in.','success');}
   }catch{config={};show(initial);}
 })();

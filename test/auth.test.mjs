@@ -6,15 +6,15 @@ import { accountEmail, sendAccountEmail } from '../src/shared/auth/email.mjs';
 
 const id = 'a'.repeat(32);
 const redirect = 'https://' + id + '.chromiumapp.org/swordlab';
-const env = { ORNA_EXTENSION_IDS: id };
 const challenge = await digest('v'.repeat(43));
 const input = { client_id: id, redirect_uri: redirect, state: 's'.repeat(43), code_challenge: challenge, code_challenge_method: 'S256' };
-test('only configured extension ids and exact callback are accepted', () => {
-  assert.ok(parseAuthorization(input, env));
-  for (const patch of [{redirect_uri: redirect+'?x=1'}, {redirect_uri: 'https://evil.test/'}, {client_id: 'b'.repeat(32)}, {state:'x'}, {code_challenge_method:'plain'}]) {
-    assert.equal(parseAuthorization({...input,...patch},env), null);
+test('development IDs are accepted without registration, but callbacks and PKCE remain strict', () => {
+  assert.ok(parseAuthorization(input));
+  const another='b'.repeat(32);
+  assert.ok(parseAuthorization({...input,client_id:another,redirect_uri:'https://'+another+'.chromiumapp.org/swordlab'}));
+  for (const patch of [{redirect_uri: redirect+'?x=1'}, {redirect_uri: 'https://evil.test/'}, {client_id: another}, {client_id:'z'.repeat(32)}, {state:'x'}, {code_challenge_method:'plain'}]) {
+    assert.equal(parseAuthorization({...input,...patch}), null);
   }
-  assert.equal(parseAuthorization(input, {}), null);
 });
 test('PKCE uses SHA-256 base64url and unpredictable tokens', async () => {
   assert.equal(await digest('abc'), 'ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0');

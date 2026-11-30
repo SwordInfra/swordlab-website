@@ -4,7 +4,7 @@ const products=document.getElementById('console-products');
 let busy=false;
 async function load(){
   if(busy)return;
-  busy=true;products.hidden=true;retry.hidden=true;message.hidden=false;message.textContent='Loading products…';
+  busy=true;products.hidden=true;retry.hidden=true;message.hidden=false;message.textContent='Loading products…';message.dataset.tone='info';
   try{
     const response=await fetch('/api/auth/get-session',{credentials:'same-origin',cache:'no-store'});
     if(response.status===401){location.replace('/account/');return;}
@@ -12,7 +12,7 @@ async function load(){
     const session=await response.json();
     if(!session?.user?.emailVerified){location.replace('/account/');return;}
     products.hidden=false;message.hidden=true;
-  }catch{message.textContent='Unable to load products. Please try again.';retry.hidden=false;}
+  }catch{message.textContent='Unable to load products. Please try again.';message.dataset.tone='error';retry.hidden=false;}
   finally{busy=false;}
 }
 retry.onclick=load;

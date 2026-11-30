@@ -9,7 +9,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'auth-test'},compatibilityDate:'2026-10-26'}));
   const origin='https://swordlab.dev', id='a'.repeat(32), messages=[], tasks=[];
   const db=await mf.getD1Database('AUTH_DB');
-  const env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),TURNSTILE_SECRET_KEY:'test-only',TURNSTILE_SITE_KEY:'test-site',ORNA_EXTENSION_IDS:id,EMAIL:{send:async message=>{messages.push(message);}}};
+  const env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),TURNSTILE_SECRET_KEY:'test-only',TURNSTILE_SITE_KEY:'test-site',EMAIL:{send:async message=>{messages.push(message);}}};
   const ctx={waitUntil:task=>tasks.push(task)};
   const oldFetch=globalThis.fetch;
   globalThis.fetch=async(input,init)=>{
@@ -72,6 +72,14 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const authorization={client_id:id,redirect_uri,state:'s'.repeat(43),code_challenge:await digest(verifier),code_challenge_method:'S256'};
     assert.equal((await request('/api/account/authorize',authorization)).status,401);
     assert.equal((await request('/api/account/authorize',authorization,{cookie,origin:'https://evil.test'})).status,403);
+    // The installed developer ID need not be pre-registered.
+    const mismatched=await request('/api/account/authorize',{...authorization,client_id:'b'.repeat(32)},{cookie});
+    assert.equal(mismatched.status,400);
+    assert.equal((await mismatched.json()).error,'invalid_request');
+    const malformed=await request('/api/account/authorize',{...authorization,redirect_uri:'https://evil.test/'},{cookie});
+    assert.equal(malformed.status,400);
+    assert.equal((await malformed.json()).error,'invalid_request');
+    assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM extension_code').first()).count,0);
     const issue=await request('/api/account/authorize',authorization,{cookie});
     assert.equal(issue.status,200,await issue.clone().text());
     const callback=new URL((await issue.json()).redirect);
@@ -82,6 +90,8 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await request('/api/weblibrary/v1/account/me')).status,404);
     assert.equal((await request('/api/weblibrary/v1/account/logout',{})).status,404);
     assert.equal((await request(tokenPath,{...payload,code_verifier:'w'.repeat(43)})).status,400);
+    const otherId='b'.repeat(32);
+    assert.equal((await request(tokenPath,{...payload,client_id:otherId,redirect_uri:'https://'+otherId+'.chromiumapp.org/swordlab'})).status,400);
     const exchange=await request(tokenPath,payload);
     assert.equal(exchange.status,200,await exchange.clone().text());
     const token=(await exchange.json()).access_token;

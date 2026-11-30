@@ -70,3 +70,9 @@
 .console-back{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);margin-bottom:25px}
 #console-message{color:var(--muted);font-size:13px}
 @media(max-width:480px){.product-console{padding-top:35px}.console-nav nav{gap:14px}.product-card{padding:20px}.console-heading{margin-bottom:24px}}
+
+/* Shared semantic feedback colors: errors are never rendered as muted copy. */
+#account-message[data-tone="error"],#console-message[data-tone="error"],#sync-message[data-tone="error"]{color:var(--error);background:var(--error-soft);border:1px solid var(--error-line);border-radius:8px;padding:12px;font-weight:550;overflow-wrap:anywhere}
+#password-hint[data-tone="error"]{color:var(--error);font-weight:550}
+.account-card input[aria-invalid="true"]{border-color:var(--error)}
+#account-message[data-tone="success"],#sync-message[data-tone="success"]{color:var(--success)}

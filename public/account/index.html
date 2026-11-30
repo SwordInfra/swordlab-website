@@ -18,7 +18,7 @@
         <label id="name-label" hidden>Display name<input name="name" autocomplete="name" minlength="2" maxlength="64"></label>
         <label id="email-label">Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
         <label id="password-label">Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
-        <p id="password-hint" aria-live="polite" hidden>Use at least 12 characters.</p>
+        <p id="password-hint" data-tone="error" aria-live="polite" hidden>Use at least 12 characters.</p>
         <div id="turnstile" hidden></div>
         <button class="primary account-submit" type="submit">Sign in</button>
       </form>
@@ -34,7 +34,7 @@
       </div>
       <div id="signed-in" hidden>
         <p id="account-profile"></p>
-        <div id="authorize-panel" hidden><p>Allow Orna to use your SwordLab account. Your records stay local unless you enable Orna Cloud in the product settings.</p><button id="authorize" class="primary" type="button">Continue to Orna</button></div>
+        <div id="authorize-panel" hidden><p>Allow this Orna installation to use your SwordLab account. During development, the extension identity is not verified. Continue only if you trust this installation. Your records stay local unless you enable Orna Cloud in the product settings.</p><button id="authorize" class="primary" type="button">Continue to Orna</button></div>
         <a id="account-products" class="secondary" href="/console/">Products</a>
         <button id="signout" class="secondary" type="button">Sign out</button>
       </div>
