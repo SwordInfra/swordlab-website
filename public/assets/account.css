@@ -60,7 +60,7 @@
 .orna-settings-heading strong{font-size:18px;color:var(--ink)}
 .orna-settings-heading small{font-size:12px;color:var(--muted)}
 .settings-nav-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;color:var(--accent);background:var(--accent-soft);font-size:14px;font-weight:650}
-.settings-nav-item svg{flex:none}
+.settings-nav-item svg,.settings-nav-item img{flex:none}
 .orna-settings-main{min-width:0;padding:30px 0 64px 36px;max-width:860px}
 .settings-breadcrumb{font-size:12px;color:var(--muted);margin-bottom:16px}
 .sync-panel h1{font-size:30px;line-height:1.2;letter-spacing:-.03em;margin:0 0 8px}
@@ -95,7 +95,7 @@
 #sync-message{font-size:13px;color:var(--muted)}
 #sync-retry{margin-top:12px}
 @media(max-width:600px){.orna-settings-layout{grid-template-columns:132px minmax(0,1fr);width:calc(100% - 24px)}.orna-settings-sidebar{padding:24px 9px 24px 0}.orna-settings-main{padding:24px 0 48px 12px}.orna-settings-heading{gap:7px}.orna-settings-heading img{width:30px;height:30px}.orna-settings-heading strong{font-size:16px}.orna-settings-heading small{font-size:10px}.settings-nav-item{font-size:12px;gap:6px;padding:9px 6px}.settings-nav-item svg{width:15px}.settings-card{padding:12px}.sync-panel h1{font-size:25px}.sync-panel .sync-option{gap:7px;padding:9px;flex-wrap:wrap}.sync-option img,.sync-option svg{width:20px;height:20px}.sync-planned{margin-left:24px}.pdf-setting-icon{display:none}.pdf-setting{gap:8px}.pdf-setting strong{font-size:13px}}
-@media(max-width:360px){.orna-settings-layout{grid-template-columns:105px minmax(0,1fr)}.orna-settings-heading img{display:none}.settings-nav-item{font-size:11px}.settings-nav-item svg{display:none}.settings-card{padding:10px}}
+@media(max-width:360px){.orna-settings-layout{grid-template-columns:105px minmax(0,1fr)}.orna-settings-heading img{display:none}.settings-nav-item{font-size:11px}.settings-nav-item svg,.settings-nav-item img{display:none}.settings-card{padding:10px}}
 #account-products{display:block;margin:12px 0}
 
 /* Product console: separate from identity/account management. */

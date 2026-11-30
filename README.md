@@ -74,3 +74,7 @@ The private R2 bucket `swordlab-downloads` contains independent installer and ex
 The separate public brand-assets Worker serves the signed native update feed at `https://assets.swordlab.dev/orna/macos/update.json` and strictly matched immutable DMGs under `/orna/macos/releases/`, as well as the independent signed extension feed at `/orna/extension/update.json` and immutable extension ZIPs under `/orna/extension/releases/`. It never exposes the rest of the private R2 bucket or the account API. Deploy changes to this Worker with `node scripts/build-brand-assets.mjs && npx wrangler deploy --config wrangler.brand-assets.jsonc` after CI succeeds. The native app verifies the feed signature and artifact hash independently of Cloudflare Access.
 
 - [SwordLab administration and administrator setup](docs/admin.md)
+
+## Orna Cloud brand asset
+
+[Orna Cloud SVG](public/assets/orna-cloud.svg) is the master service mark (purple outline, no slash or arrow). All Orna Cloud service references should reuse this asset. The [Orna extension copy](https://github.com/SwordInfra/Orna/blob/main/src/assets/orna-cloud.svg) is bundled for offline use and must remain byte-identical. The original Orna product icon is unchanged. The SVG includes the upstream Lucide ISC notice.
