@@ -52,7 +52,7 @@ async function detail(userId){
     const {user}=await get(api+'/'+encodeURIComponent(userId));if(id!==sequence)return;
     $('detail-title').textContent=user.name;$('detail-email').textContent=user.email;
     fields('detail-account',[['User ID',user.id],['Email status',user.email_verified?'Verified':'Unverified'],['Registered',date(user.created_at)]]);
-    fields('detail-cloud',[['Sync mode',mode(user.sync_mode)],['Cloud records',count(user.cloud_record_count)],['Last cloud update',date(user.last_cloud_sync_at)]]);
+    fields('detail-cloud',[['Sync mode',mode(user.sync_mode)],['Cloud records',count(user.cloud_record_count)],['Web records',count(user.web_record_count)],['Online PDF records',count(user.online_pdf_record_count)],['Local PDF records',count(user.local_pdf_record_count)],['PDF progress entries',count(user.progress_record_count)],['Last cloud update',date(user.last_cloud_sync_at)]]);
     $('admin-detail').hidden=false;status('');
   }catch(e){failed(e,id);}
 }

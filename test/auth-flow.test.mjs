@@ -196,13 +196,35 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     await db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,?,?,?)').bind(otherUser,'Other <script>','other@example.test',0,Date.now(),Date.now()).run();
     await db.prepare('INSERT INTO orna_progress VALUES (?,?,?,?,?,?,?)').bind(adminId,'a'.repeat(43),5,1,crypto.randomUUID(),crypto.randomUUID(),123456).run();
     await db.prepare('INSERT INTO orna_settings(user_id,sync_mode,updated_at) VALUES (?,?,?)').bind(otherUser,'orna_cloud',12345).run();
+    // Six saved records (four webpages, one online PDF, one local PDF),
+    // independent of progress rows. A category and a tombstone are not records.
+    await db.prepare('INSERT INTO orna_library_state(user_id,consent_version,consented_at,sequence) VALUES (?,1,100,8)').bind(adminId).run();
+    const catalog=[
+      ...Array.from({length:4},(_,i)=>({kind:'record',source:'web',url:'https://example.test/page/'+i,title:'Private web title'})),
+      {kind:'record',source:'online_pdf',url:'https://example.test/book.pdf',title:'Private PDF title'},
+      {kind:'record',source:'local_pdf',local_id:crypto.randomUUID(),title:'Private local title'},
+      {kind:'category',id:crypto.randomUUID(),name:'Private category'},null
+    ];
+    for(const [i,payload] of catalog.entries()){
+      await db.prepare('INSERT INTO orna_library VALUES (?,?,?,?,?,?,?)').bind(adminId,String(i).padStart(43,'0'),payload===null?null:JSON.stringify(payload),1,i+1,crypto.randomUUID(),200000+i).run();
+    }
+    // A progress-only account must not inflate the reading library count.
+    await db.prepare('INSERT INTO orna_progress VALUES (?,?,?,?,?,?,?)').bind(otherUser,'b'.repeat(43),3,1,crypto.randomUUID(),crypto.randomUUID(),300000).run();
     const listResponse=await request(adminPath,undefined,access);
     assert.equal(listResponse.status,200);
     assert.equal(listResponse.headers.get('cache-control'),'no-store');
     const list=await listResponse.json();
     assert.equal(list.total,2);
     assert.ok(list.users.every(u=>!('updated_at' in u)&&!('sync_mode_updated_at' in u)));
-    assert.equal(list.users.find(u=>u.id===adminId).cloud_record_count,1);
+    const stats=list.users.find(u=>u.id===adminId);
+    assert.equal(stats.cloud_record_count,6);
+    assert.equal(stats.web_record_count,4);
+    assert.equal(stats.online_pdf_record_count,1);
+    assert.equal(stats.local_pdf_record_count,1);
+    assert.equal(stats.progress_record_count,1);
+    assert.equal(stats.last_cloud_sync_at,200007);
+    assert.equal(list.users.find(u=>u.id===otherUser).progress_record_count,1);
+    assert.equal(list.users.find(u=>u.id===otherUser).last_cloud_sync_at,300000);
     assert.equal(list.users.find(u=>u.id===adminId).sync_mode,'off');
     assert.equal(list.users.find(u=>u.id===otherUser).cloud_record_count,0);
     assert.equal(list.users.find(u=>u.id===otherUser).sync_mode,'orna_cloud');
@@ -211,9 +233,12 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await (await request(adminPath+'?limit=1&page=2',undefined,access)).json()).users.length,1);
     assert.equal((await request(adminPath+'?limit=10000',undefined,access)).status,400);
     const detail=await (await request(adminPath+'/'+encodeURIComponent(adminId),undefined,access)).json();
-    assert.equal(detail.user.last_cloud_sync_at,123456);
-    assert.equal(detail.user.cloud_record_count,1);
-    assert.deepEqual(Object.keys(detail.user).sort(),['id','name','email','email_verified','created_at','sync_mode','cloud_record_count','last_cloud_sync_at'].sort());
+    assert.equal(detail.user.last_cloud_sync_at,200007);
+    assert.equal(detail.user.cloud_record_count,6);
+    assert.deepEqual(detail.user,stats);
+    assert.ok(!JSON.stringify(detail).includes('Private'));
+    assert.ok(!JSON.stringify(detail).includes('https://example.test'));
+    assert.deepEqual(Object.keys(detail.user).sort(),['id','name','email','email_verified','created_at','sync_mode','cloud_record_count','web_record_count','online_pdf_record_count','local_pdf_record_count','progress_record_count','last_cloud_sync_at'].sort());
     assert.equal((await request(adminPath+'/missing',undefined,access)).status,404);
     assert.equal((await request(adminPath+'/missing')).status,403);
     await db.prepare('DELETE FROM user WHERE id=?').bind(otherUser).run();
