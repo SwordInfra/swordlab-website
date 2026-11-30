@@ -17,7 +17,9 @@ binding `EMAIL`, restricted to `accounts@swordlab.dev`. All account messages use
 best-effort after verification, and does not block account activation.
 
 Email logos use `https://assets.swordlab.dev/swordlab-email.png`, a separate
-public static-assets Worker with no authentication, database or download bindings.
+public assets Worker with no authentication or database bindings. The private
+R2 download binding is restricted to signed Orna update feed and immutable
+installer paths.
 The main website may be protected by Cloudflare Access, so email clients must
 not fetch images from that origin. To publish the logo after updating the
 approved PNG, run `node scripts/build-brand-assets.mjs` and
