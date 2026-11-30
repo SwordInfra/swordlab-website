@@ -95,3 +95,13 @@ non-secret values. Keep the default production configuration authoritative.
 
 The user can still read and manage the local library with no account, while
 offline, or if account infrastructure is unavailable.
+
+## Public navigation
+
+The studio landing, Orna product and download pages share a session-aware
+header. A same-origin, uncached `GET /api/auth/get-session` checks the existing
+browser cookie. Verified sessions replace Sign in / Sign up with Console
+and the user's display name linking to their account profile. No identity
+or session credential is persisted by the navigation itself. Restoring a
+page from browser history or revisiting its tab refreshes the session.
+Anonymous or unavailable sessions retain public sign-in and sign-up links.

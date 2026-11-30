@@ -195,6 +195,7 @@ try {
     assert.ok(await footerMark.evaluate(img=>img.complete && img.naturalWidth>0));
     async function assertNavigationFits() {
       const account = page.getByRole('link', {name:'Sign in', exact:true});
+      await account.waitFor();
       assert.ok(await account.isVisible());
       assert.equal(await account.getAttribute('href'), '/account/');
       const signup=page.getByRole('link',{name:'Sign up',exact:true});
@@ -399,6 +400,31 @@ try {
       await page.waitForURL('**/account/?product=orna');
       await page.getByRole('button',{name:'Sign in',exact:true}).waitFor();
       signedIn=true;
+      for(const path of ['/','/products/orna/','/products/orna/download/']){
+        await page.goto(url+path);
+        const profile=page.getByRole('link',{name:'Account: Reader',exact:true});
+        await profile.waitFor();
+        assert.equal(await profile.getAttribute('href'),'/account/?view=profile');
+        assert.equal(await page.getByRole('link',{name:'Console',exact:true}).getAttribute('href'),'/console/');
+        assert.equal(await page.getByRole('link',{name:'Sign in',exact:true}).count(),0);
+        assert.equal(await page.getByRole('link',{name:'Sign up',exact:true}).count(),0);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      }
+      await page.getByRole('link',{name:'Console',exact:true}).click();
+      await page.waitForURL('**/console/');
+      await page.goto(url+'/');
+      await page.getByRole('link',{name:'Account: Reader',exact:true}).click();
+      await page.waitForURL('**/account/?view=profile');
+      await page.getByRole('heading',{name:'Your account'}).waitFor();
+      await page.goto(url+'/');
+      await page.getByRole('link',{name:'Account: Reader',exact:true}).waitFor();
+      signedIn=false;
+      await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+      await page.getByRole('link',{name:'Sign in',exact:true}).waitFor();
+      assert.equal(await page.getByRole('link',{name:'Account: Reader',exact:true}).count(),0);
+      signedIn=true;
+      await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+      await page.getByRole('link',{name:'Account: Reader',exact:true}).waitFor();
       const extensionId='a'.repeat(32);
       const authQuery=new URLSearchParams({client_id:extensionId,redirect_uri:'https://'+extensionId+'.chromiumapp.org/swordlab',state:'s'.repeat(43),code_challenge:'c'.repeat(43),code_challenge_method:'S256'});
       let authorizationCode='account_unavailable';
