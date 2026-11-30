@@ -39,13 +39,13 @@ test('account configuration distinguishes sign-in availability from registration
   assert.deepEqual(await request({...base,EMAIL:{send(){}},TURNSTILE_SECRET_KEY:'secret',TURNSTILE_SITE_KEY:'public'}),{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'public'});
 });
 
-test('account emails use a public PNG logo beside the wordmark and keep readable plain text', async () => {
+test('account emails use a public PNG logo outside the protected account website beside the wordmark', async () => {
   const sent=[];
   const env={EMAIL:{send:async message=>sent.push(message)}};
   for(const kind of ['welcome','verify','reset']){
     await sendAccountEmail(env,'reader@example.test',kind,'https://swordlab.dev/account/');
     const email=sent.at(-1);
-    assert.match(email.html,/src="https:\/\/swordlab.dev\/assets\/swordlab-email.png"/);
+    assert.match(email.html,/src="https:\/\/assets\.swordlab\.dev\/swordlab-email\.png"/);
     assert.match(email.html,/alt="SwordLab"/);
     assert.match(email.html,/id="email-brand"[\s\S]*?<tr>\s*<td[^>]*>[\s\S]*?<img[\s\S]*?<\/td>\s*<td[^>]*>[\s\S]*?Sword<\/span>Lab[\s\S]*?<\/td>\s*<\/tr>/);
     assert.doesNotMatch(email.html,/cid:/);
