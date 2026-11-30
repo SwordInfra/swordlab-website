@@ -1,7 +1,7 @@
 import {getSettings,setSettings,supportedMode} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
-import { parseAuthorization, issueCode, exchangeCode, extensionPrincipal, revokeExtension } from './shared/auth/extension.mjs';
+import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension } from './shared/auth/extension.mjs';
 const authPaths = new Set(['sign-up/email','sign-in/email','sign-out','get-session','verify-email','send-verification-email','request-password-reset','reset-password']);
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const error=(status,code)=>json({error:code},status);
@@ -88,8 +88,9 @@ async function handle(request,env,ctx) {
   }
   if(path==='/api/account/authorize'&&request.method==='POST'){
     if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
-    let input;try{input=parseAuthorization(await readBody(request),env);}catch{return error(400,'invalid_request');}
-    if(!input)return error(400,'invalid_client');
+    let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
+    const failure=authorizationFailure(input,env);
+    if(failure)return error(failure.status,failure.code);
     const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
     if(!session?.user.emailVerified)return error(401,'sign_in_required');
     return json({redirect:await issueCode(env.AUTH_DB,input,session.session.id)});

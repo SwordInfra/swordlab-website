@@ -3,16 +3,25 @@ export const randomToken = () => base64url(crypto.getRandomValues(new Uint8Array
 export const digest = async value => base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))));
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const verifierPattern = /^[A-Za-z0-9._~-]{43,128}$/;
-function registered(id, env) {
-  return typeof id === 'string' && /^[a-p]{32}$/.test(id) &&
-    (env.ORNA_EXTENSION_IDS || '').split(',').map(s=>s.trim()).includes(id);
+const clientIdPattern = /^[a-p]{32}$/;
+function configuredIds(env) {
+  return (env.ORNA_EXTENSION_IDS || '').split(',').map(s=>s.trim()).filter(id=>clientIdPattern.test(id));
 }
-export function parseAuthorization(input, env) {
-  if (!input || !registered(input.client_id,env) ||
+function registered(id, env) {
+  return typeof id === 'string' && clientIdPattern.test(id) && configuredIds(env).includes(id);
+}
+// Keep the exact redirect and PKCE checks independent of server readiness.
+export function authorizationFailure(input, env) {
+  if (!input || typeof input.client_id!=='string' || !clientIdPattern.test(input.client_id) ||
       input.redirect_uri !== `https://${input.client_id}.chromiumapp.org/swordlab` ||
       typeof input.state!=='string' || !tokenPattern.test(input.state) || typeof input.code_challenge!=='string' || !tokenPattern.test(input.code_challenge) ||
-      input.code_challenge_method !== 'S256') return null;
-  return input;
+      input.code_challenge_method !== 'S256') return {status:400,code:'invalid_request'};
+  if (!configuredIds(env).length) return {status:503,code:'extension_unconfigured'};
+  if (!registered(input.client_id,env)) return {status:400,code:'invalid_client'};
+  return null;
+}
+export function parseAuthorization(input, env) {
+  return authorizationFailure(input,env)?null:input;
 }
 export async function issueCode(db, input, sessionId, now = Date.now()) {
   const code = randomToken();

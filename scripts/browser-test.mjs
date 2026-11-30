@@ -241,6 +241,7 @@ try {
     await password.fill('short');
     await page.getByLabel('Email',{exact:true}).focus();
     assert.ok(await page.locator('#password-hint').isVisible());
+    assert.equal(await page.locator('#password-hint').getAttribute('data-tone'),'error');
     assert.equal(await password.getAttribute('aria-invalid'),'true');
     await password.fill('test-password-123');
     assert.ok(!await page.locator('#password-hint').isVisible());
@@ -267,6 +268,7 @@ try {
     assert.equal(style.bg, await page.locator('#account-form .primary').evaluate(el=>getComputedStyle(el).backgroundColor));
     await resend.click();
     await page.getByText('Verification link requested.',{exact:false}).waitFor();
+    assert.equal(await page.locator('#account-message').getAttribute('data-tone'),'success');
     assert.equal(resendCount,1);
     if(width===1440||width===375)await page.screenshot({path:'artifacts/verification-'+width+'.png'});
     await page.getByRole('button',{name:'Sign in',exact:true}).click();
@@ -298,6 +300,28 @@ try {
       await page.waitForURL('**/account/?product=orna');
       await page.getByRole('button',{name:'Sign in',exact:true}).waitFor();
       signedIn=true;
+      const extensionId='a'.repeat(32);
+      const authQuery=new URLSearchParams({client_id:extensionId,redirect_uri:'https://'+extensionId+'.chromiumapp.org/swordlab',state:'s'.repeat(43),code_challenge:'c'.repeat(43),code_challenge_method:'S256'});
+      let authorizationCode='extension_unconfigured';
+      await page.route('**/api/account/authorize',route=>route.fulfill({status:authorizationCode==='extension_unconfigured'?503:400,json:{error:authorizationCode}}));
+      await page.goto(url+'/account/?'+authQuery);
+      await page.getByRole('heading',{name:'Your account'}).waitFor();
+      await page.getByRole('button',{name:'Continue to Orna'}).click();
+      const errorMessage=page.locator('#account-message');
+      await errorMessage.waitFor();
+      assert.match(await errorMessage.innerText(),/Orna sign-in is not configured/);
+      assert.match(await errorMessage.innerText(),new RegExp(extensionId));
+      assert.equal(await errorMessage.getAttribute('data-tone'),'error');
+      const errorColor=()=>errorMessage.evaluate(el=>getComputedStyle(el).color);
+      for(const [theme,color] of [['dark','rgb(255, 169, 169)'],['light','rgb(166, 28, 47)']]){
+        await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+        assert.equal(await errorColor(),color);
+      }
+      authorizationCode='invalid_client';
+      await page.getByRole('button',{name:'Continue to Orna'}).click();
+      await page.getByText('This Orna installation is not authorized.',{exact:false}).waitFor();
+      assert.equal(await errorMessage.getAttribute('data-tone'),'error');
+      await page.unroute('**/api/account/authorize');
       await page.goto(url+'/account/');
       await page.waitForURL('**/console/');
       await page.getByRole('heading',{name:'Your products'}).waitFor();

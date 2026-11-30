@@ -59,8 +59,14 @@ Production activation checklist:
    `TURNSTILE_SECRET_KEY` with `npx wrangler secret put <name>`.
    Never log or commit their values.
 4. Set `ORNA_EXTENSION_IDS` to verified Chrome/Edge extension IDs when
-   available; until then extension authorization fails closed. Do not add
-   arbitrary redirect domains. Preserve the extension ID when upgrading.
+   available; until then extension authorization fails closed with
+   `extension_unconfigured`. Obtain the ID from the installed Orna entry in
+   `edge://extensions` or `chrome://extensions` (Developer mode), or the
+   official store listing. Store the verified comma-separated IDs in the
+   production Wrangler vars so subsequent builds preserve them. Unrecognized
+   IDs return `invalid_client`. Do not add arbitrary redirect domains or
+   automatically trust IDs supplied by a sign-in request. Preserve the
+   extension ID when upgrading.
 5. Deploy the reviewed main branch with `npm run build && npx wrangler deploy`.
    Confirm `/api/account/config` reports account and registration availability
    and `/api/auth/get-session` returns an unauthenticated session response.

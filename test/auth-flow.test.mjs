@@ -72,6 +72,20 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const authorization={client_id:id,redirect_uri,state:'s'.repeat(43),code_challenge:await digest(verifier),code_challenge_method:'S256'};
     assert.equal((await request('/api/account/authorize',authorization)).status,401);
     assert.equal((await request('/api/account/authorize',authorization,{cookie,origin:'https://evil.test'})).status,403);
+    // A missing production allowlist must be distinguishable from a rejected client.
+    delete env.ORNA_EXTENSION_IDS;
+    const unavailable=await request('/api/account/authorize',authorization,{cookie});
+    assert.equal(unavailable.status,503);
+    assert.equal((await unavailable.json()).error,'extension_unconfigured');
+    env.ORNA_EXTENSION_IDS=id;
+    const unknownId='b'.repeat(32);
+    const unknown=await request('/api/account/authorize',{...authorization,client_id:unknownId,redirect_uri:'https://'+unknownId+'.chromiumapp.org/swordlab'},{cookie});
+    assert.equal(unknown.status,400);
+    assert.equal((await unknown.json()).error,'invalid_client');
+    const malformed=await request('/api/account/authorize',{...authorization,redirect_uri:'https://evil.test/'},{cookie});
+    assert.equal(malformed.status,400);
+    assert.equal((await malformed.json()).error,'invalid_request');
+    assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM extension_code').first()).count,0);
     const issue=await request('/api/account/authorize',authorization,{cookie});
     assert.equal(issue.status,200,await issue.clone().text());
     const callback=new URL((await issue.json()).redirect);
