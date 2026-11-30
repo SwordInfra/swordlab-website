@@ -25,7 +25,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     return oldFetch(input,init);
   };
   try{
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(';').map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -113,6 +113,12 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await request(pluginSettings,undefined,{cookie})).status,401);
     assert.equal((await request(webSettings,undefined,header)).status,401);
     assert.equal((await (await request(webSettings,undefined,{cookie})).json()).sync_mode,'off');
+    const flags=({sync_local_pdfs,store_online_pdfs})=>({sync_local_pdfs,store_online_pdfs});
+    assert.deepEqual(flags(await (await request(webSettings,undefined,{cookie})).json()),{sync_local_pdfs:false,store_online_pdfs:false});
+    for(const invalid of [{sync_mode:'orna_cloud',sync_local_pdfs:true},{sync_mode:'orna_cloud',sync_local_pdfs:'true',store_online_pdfs:false},{sync_mode:'off',sync_local_pdfs:true,store_online_pdfs:true,extra:true}]){
+      assert.equal((await request(webSettings,invalid,{cookie})).status,400);
+    }
+
     assert.equal((await (await request(pluginSettings,undefined,header)).json()).sync_mode,'off');
     assert.equal((await request(webSettings,{sync_mode:'google_drive'},{cookie})).status,400);
     assert.equal((await request(webSettings,{sync_mode:'evernote'},{cookie})).status,400);
@@ -121,8 +127,15 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await request(pluginSettings,{sync_mode:'orna_cloud'},header)).status,405);
     assert.equal((await request(webSettings,{sync_mode:'orna_cloud'},{cookie})).status,200);
     assert.equal((await (await request(pluginSettings,undefined,header)).json()).sync_mode,'orna_cloud');
+    assert.equal((await request(webSettings,{sync_mode:'orna_cloud',sync_local_pdfs:true,store_online_pdfs:false},{cookie})).status,200);
+    assert.deepEqual(flags(await (await request(pluginSettings,undefined,header)).json()),{sync_local_pdfs:true,store_online_pdfs:false});
+    assert.equal((await request(webSettings,{sync_mode:'orna_cloud',sync_local_pdfs:false,store_online_pdfs:true},{cookie})).status,200);
+    assert.deepEqual(flags(await (await request(pluginSettings,undefined,header)).json()),{sync_local_pdfs:false,store_online_pdfs:true});
+
     assert.equal((await request(webSettings,{sync_mode:'off'},{cookie})).status,200);
-    assert.equal((await (await request(pluginSettings,undefined,header)).json()).sync_mode,'off');
+    const disabled=await (await request(pluginSettings,undefined,header)).json();
+    assert.equal(disabled.sync_mode,'off');
+    assert.deepEqual(flags(disabled),{sync_local_pdfs:false,store_online_pdfs:true});
     // The administrator is an Access identity, not a SwordLab user.
     const adminPath='/admin/api/orna/users';
     const adminId=(await db.prepare('SELECT id FROM user WHERE email=?').bind(credentials.email).first()).id;
@@ -156,7 +169,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const otherUser='other-test-user';
     await db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,?,?,?)').bind(otherUser,'Other <script>','other@example.test',0,Date.now(),Date.now()).run();
     await db.prepare('INSERT INTO orna_progress VALUES (?,?,?,?,?,?,?)').bind(adminId,'a'.repeat(43),5,1,crypto.randomUUID(),crypto.randomUUID(),123456).run();
-    await db.prepare('INSERT INTO orna_settings VALUES (?,?,?)').bind(otherUser,'orna_cloud',12345).run();
+    await db.prepare('INSERT INTO orna_settings(user_id,sync_mode,updated_at) VALUES (?,?,?)').bind(otherUser,'orna_cloud',12345).run();
     const listResponse=await request(adminPath,undefined,access);
     assert.equal(listResponse.status,200);
     assert.equal(listResponse.headers.get('cache-control'),'no-store');

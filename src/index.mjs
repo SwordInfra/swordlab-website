@@ -1,6 +1,6 @@
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
 import { downloadMacOS } from './products/orna/download.mjs';
-import {getSettings,setSettings,supportedMode} from './products/orna/settings.mjs';
+import {getSettings,setSettings,validSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
@@ -131,8 +131,8 @@ async function handle(request,env,ctx) {
     const userId=session.user.id;
     if(request.method==='GET')return json(await getSettings(env.AUTH_DB,userId));
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-    if(Object.keys(input).length!==1||!supportedMode(input.sync_mode))return error(400,'invalid_sync_mode');
-    return json(await setSettings(env.AUTH_DB,userId,input.sync_mode));
+    if(!validSettings(input))return error(400,'invalid_sync_mode');
+    return json(await setSettings(env.AUTH_DB,userId,input));
   }
   if(path==='/api/orna/v1/settings'){
     if(request.method!=='GET')return error(405,'method_not_allowed');
