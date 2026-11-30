@@ -155,13 +155,17 @@ test('verification resend is part of the dedicated post-registration panel', asy
 });
 
 
-test('macOS download is hidden until the public artifact is available', async () => {
-  for(const page of ['index.html','products/orna/index.html']){
+test('macOS installer is available only on the dedicated download page', async () => {
+  for (const page of ['index.html','products/orna/index.html']) {
     const html=await read(page);
-    assert.match(html,/id="orna-direct-download" hidden/);
-    assert.match(html,/href="\/api\/products\/orna\/download\/macos">Download for macOS/);
-    assert.match(html,/Developer mode/);
+    assert.doesNotMatch(html,/id="orna-direct-download"|href="\/api\/products\/orna\/download\/macos"|Installation instructions/);
+    assert.match(html,/Store links will be added when available/);
+    assert.match(html,/Contact us about Orna/);
   }
+  const download=await read('products/orna/download/index.html');
+  assert.match(download,/id="orna-direct-download" hidden/);
+  assert.match(download,/href="\/api\/products\/orna\/download\/macos">Download for macOS/);
+  assert.match(download,/Developer mode/);
   const js=await read('assets/site.js');
   assert.match(js,/method: 'HEAD'/);
   assert.match(js,/response\.ok && response\.headers\.get\('content-type'\) === 'application\/x-apple-diskimage'/);
