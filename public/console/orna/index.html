@@ -9,26 +9,44 @@
 </head>
 <body class="account-page">
   <header class="site-header"><div class="shell nav console-nav"><a class="wordmark" href="/"><img src="/assets/swordlab.svg" width="30" height="30" alt=""><span class="brand-sword">Sword</span>Lab</a><nav aria-label="Console navigation"><a href="/console/" aria-current="page">Products</a><a href="/account/?view=profile">Account</a></nav></div></header>
-  <main class="orna-settings-main">
-    <a class="console-back" href="/console/"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6 6-6-6 6-6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>All products</a>
-    <div class="orna-settings-heading"><img src="/assets/orna.png" width="52" height="52" alt=""><div><div class="account-kicker">PRODUCT SETTINGS</div><h1>Orna Settings</h1></div></div>
-    <p id="sync-message" role="status" aria-live="polite">Loading settings…</p>
-    <button id="sync-retry" class="secondary" type="button" hidden>Retry</button>
-    <section id="sync-panel" class="account-card sync-panel" hidden aria-labelledby="sync-title">
-      <h2 id="sync-title">Cloud Sync</h2>
-      <p>Choose where your reading progress is synchronized. Applies only to Orna across your signed-in devices.</p>
-      <form id="sync-form">
-        <fieldset id="sync-options" disabled>
-          <legend>Sync mode</legend>
-          <label class="sync-option"><input type="radio" name="sync_mode" value="off"><span><strong>Off</strong><small>Keep reading progress on this device.</small></span></label>
-          <label class="sync-option"><input type="radio" name="sync_mode" value="orna_cloud"><img src="/assets/orna.png" alt="" width="30" height="30"><span><strong>Orna Cloud</strong><small>Sync matching online PDFs with SwordLab.</small></span></label>
-          <label class="sync-option planned"><input type="radio" name="sync_mode" value="google_drive" disabled><svg width="30" height="30" viewBox="0 0 28 28" aria-hidden="true"><path d="m10 3 8 0 9 16-8 0z" fill="#fbbc04"/><path d="M10 3 1 19l4 7 9-16z" fill="#34a853"/><path d="M1 19h26l-4 7H5z" fill="#4285f4"/></svg><span><strong>Google Drive</strong><small>Use your own Google Drive.</small></span><span class="sync-planned">Coming soon</span></label>
-          <label class="sync-option planned"><input type="radio" name="sync_mode" value="evernote" disabled><img src="/assets/evernote.svg" alt="" width="30" height="30"><span><strong>Evernote</strong><small>Use your own Evernote account.</small></span><span class="sync-planned">Coming soon</span></label>
-        </fieldset>
-        <button id="sync-save" class="primary" type="submit" disabled>Save changes</button>
-      </form>
-      <p class="account-footnote">Progress sync stores page numbers and account-scoped identifiers. Full library sync, when available, requires confirmation of the expanded data scope. Turning sync off does not delete existing cloud data.</p>
-    </section>
-  </main>
+  <div class="orna-settings-layout">
+    <aside class="orna-settings-sidebar">
+      <a class="console-back" href="/console/"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6 6-6-6 6-6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>All products</a>
+      <div class="orna-settings-heading"><img src="/assets/orna.png" width="42" height="42" alt=""><div><strong>Orna</strong><small>Product settings</small></div></div>
+      <nav aria-label="Orna settings"><div class="settings-nav-label">SETTINGS</div><a class="settings-nav-item" href="/console/orna/" aria-current="page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17H5a4 4 0 0 1-1-7.87A7 7 0 0 1 17.7 7 5 5 0 0 1 19 17h-1M9 15l3-3 3 3m-3-3v9"/></svg>Cloud Sync</a></nav>
+    </aside>
+    <main class="orna-settings-main">
+      <div class="settings-breadcrumb">Settings / Cloud Sync</div>
+      <p id="sync-message" role="status" aria-live="polite">Loading settings…</p>
+      <button id="sync-retry" class="secondary" type="button" hidden>Retry</button>
+      <section id="sync-panel" class="sync-panel" hidden aria-labelledby="sync-title">
+        <h1 id="sync-title">Cloud Sync</h1>
+        <p class="settings-description">Keep your library and reading progress in sync across devices.</p>
+        <form id="sync-form">
+          <section class="settings-card" aria-labelledby="sync-mode-title">
+            <h2 id="sync-mode-title">Sync mode</h2>
+            <p class="settings-hint">Choose your cloud sync provider.</p>
+            <fieldset id="sync-options" disabled aria-labelledby="sync-mode-title">
+              <label class="sync-option"><input type="radio" name="sync_mode" value="off"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg><span><strong>Off</strong><small>Keep your library on this device.</small></span></label>
+              <label class="sync-option"><input type="radio" name="sync_mode" value="orna_cloud"><img src="/assets/orna.png" alt="" width="26" height="26"><span><strong>Orna Cloud</strong><small>Sync with SwordLab.</small></span></label>
+              <label class="sync-option planned"><input type="radio" name="sync_mode" value="google_drive" disabled><svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true"><path d="m10 3 8 0 9 16-8 0z" fill="#fbbc04"/><path d="M10 3 1 19l4 7 9-16z" fill="#34a853"/><path d="M1 19h26l-4 7H5z" fill="#4285f4"/></svg><span><strong>Google Drive</strong></span><span class="sync-planned">Coming soon</span></label>
+              <label class="sync-option planned"><input type="radio" name="sync_mode" value="evernote" disabled><img src="/assets/evernote.svg" alt="" width="26" height="26"><span><strong>Evernote</strong></span><span class="sync-planned">Coming soon</span></label>
+            </fieldset>
+          </section>
+          <section class="settings-card" aria-labelledby="pdf-storage-title">
+            <h2 id="pdf-storage-title">PDF storage</h2>
+            <p class="settings-hint">Choose which PDF files to keep in your cloud.</p>
+            <fieldset id="pdf-storage-options" disabled aria-labelledby="pdf-storage-title">
+              <label class="pdf-setting"><span class="pdf-setting-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h7l2 3h9v11H3zM12 16v-5m-3 3 3-3 3 3"/></svg></span><span class="pdf-setting-copy"><strong id="local-pdf-label">Sync local PDFs</strong><small id="local-pdf-desc">Upload local PDFs and access them from any device.</small></span><input type="checkbox" class="pdf-switch" name="sync_local_pdfs" role="switch" aria-labelledby="local-pdf-label" aria-describedby="local-pdf-desc"></label>
+              <label class="pdf-setting"><span class="pdf-setting-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></span><span class="pdf-setting-copy"><strong id="online-pdf-label">Store online PDFs</strong><small id="online-pdf-desc">Keep a cloud copy, even if the original file changes or disappears.</small></span><input type="checkbox" class="pdf-switch" name="store_online_pdfs" role="switch" aria-labelledby="online-pdf-label" aria-describedby="online-pdf-desc"></label>
+            </fieldset>
+            <p class="settings-privacy"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg><span id="pdf-privacy">Your files are private and uploaded only with your consent.</span></p>
+            <p class="settings-hint pdf-availability">PDF file uploads require a compatible Orna extension. Saving these preferences does not upload files by itself.</p>
+          </section>
+          <div class="settings-actions"><button id="sync-save" class="primary" type="submit" disabled>Save changes</button></div>
+        </form>
+      </section>
+    </main>
+  </div>
 </body>
 </html>

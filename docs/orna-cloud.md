@@ -72,10 +72,11 @@ SwordLab sign-in lands at `/console/` (product catalog). Select Orna to enter
 `/console/orna/`. Shared account identity is managed separately at
 `/account/?view=profile`. The product console is intentionally extensible. A verified web session
 can read/update `GET/POST /api/products/orna/settings` (POST requires same
-Origin). POST accepts exactly `{"sync_mode":"orna_cloud"}` or
-`{"sync_mode":"off"}`. An extension bearer token can only read
+Origin). POST accepts a supported `sync_mode` plus both boolean fields
+`sync_local_pdfs` and `store_online_pdfs`. Legacy mode-only requests preserve
+existing PDF preferences. An extension bearer token can only read
 `GET /api/orna/v1/settings`. Both return authenticated user ID, sync mode,
-update time and provider availability. Responses are not cached.
+PDF storage preferences, update time and provider availability. Responses are not cached.
 
 Migration `0004_orna_settings.sql` adds one Orna settings row per user with user_id (PK/FK,
 cascade delete), sync_mode (CHECK constraint), and updated_at (Unix ms).
@@ -95,6 +96,19 @@ Orna Cloud in the management page to resume synchronization.
 The authenticated SwordLab user ID identifies the owner of the Orna product
 settings; it does not make Cloud Sync a shared SwordLab account preference.
 Other products own their separate settings modules, routes and tables.
+
+### PDF storage preferences
+
+The Cloud Sync sidebar page contains separate Sync mode and PDF storage cards.
+Migration `0006_orna_pdf_storage.sql` adds two independent boolean preferences
+(default false for existing and new accounts). Off disables the controls but
+preserves their values; clients must require an active provider before acting
+on either preference. Switching off never implies deletion. Apply migration
+0006 to AUTH_DB before deploying this Worker.
+
+These fields express consent only. The extension and authenticated private
+object storage upload/read pipeline must be implemented before PDF file sync
+can take effect. No PDF bytes are uploaded by this settings endpoint.
 
 ## Full library synchronization
 

@@ -52,28 +52,56 @@
 .account-card button:disabled{opacity:.55;cursor:not-allowed}
 
 /* Orna product settings reuse the account palette and typography. */
-.orna-settings-main{width:min(100% - 36px,700px);margin:0 auto;padding:54px 0 64px}
-.orna-settings-heading{display:flex;align-items:center;gap:16px;margin-bottom:26px}
-.orna-settings-heading h1{font-size:30px;line-height:1.15;margin:5px 0 0;letter-spacing:-.025em}
-.orna-settings-heading img{border-radius:12px}
-.sync-panel{width:100%;margin-top:16px}
-.sync-panel h2{font-size:21px;margin:0 0 8px}
-.sync-panel fieldset{border:0;padding:0;margin:0;display:grid;gap:10px;min-width:0}
-.sync-panel legend{font-size:13px;color:var(--muted);margin-bottom:10px}
-.sync-panel .sync-option{display:flex;align-items:center;gap:12px;padding:14px;border:1px solid var(--line-strong);border-radius:10px;cursor:pointer}
+.orna-settings-layout{width:min(100% - 36px,1120px);margin:0 auto;display:grid;grid-template-columns:220px minmax(0,1fr);min-height:calc(100vh - 80px)}
+.orna-settings-sidebar{padding:30px 20px 30px 0;border-right:1px solid var(--line)}
+.orna-settings-heading{display:flex;align-items:center;gap:12px;margin:0 0 32px}
+.orna-settings-heading img{border-radius:10px;flex:none}
+.orna-settings-heading strong,.orna-settings-heading small{display:block}
+.orna-settings-heading strong{font-size:18px;color:var(--ink)}
+.orna-settings-heading small{font-size:12px;color:var(--muted)}
+.settings-nav-label{font:11px var(--mono);letter-spacing:.08em;color:var(--muted);padding:0 10px;margin-bottom:10px}
+.settings-nav-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;color:var(--accent);background:var(--accent-soft);font-size:14px;font-weight:650}
+.settings-nav-item svg{flex:none}
+.orna-settings-main{min-width:0;padding:30px 0 64px 36px;max-width:860px}
+.settings-breadcrumb{font-size:12px;color:var(--muted);margin-bottom:16px}
+.sync-panel h1{font-size:30px;line-height:1.2;letter-spacing:-.03em;margin:0 0 8px}
+.settings-description{font-size:14px;color:var(--muted);margin:0 0 24px}
+.settings-card{background:var(--surface);border:1px solid var(--line-strong);border-radius:12px;padding:22px;margin-bottom:18px}
+.settings-card h2{font-size:16px;margin:0 0 4px}
+.settings-hint{font-size:12px;color:var(--muted);margin:0 0 14px}
+.sync-panel fieldset{border:0;padding:0;margin:0;display:grid;grid-template-columns:minmax(0,1fr);gap:9px;min-width:0}
+.sync-panel .sync-option{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--line-strong);border-radius:8px;cursor:pointer;min-width:0}
 .sync-option:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
-.sync-panel .sync-option input{width:16px;height:16px;accent-color:var(--accent);flex:none}
+.sync-panel .sync-option input{width:16px;height:16px;margin:0;accent-color:var(--accent);flex:none}
 .sync-option img,.sync-option svg{flex:none}
-.sync-option strong,.sync-option small{display:block}
-.sync-option strong{font-size:14px;color:var(--ink)}
-.sync-option small{font-weight:400;font-size:12px;color:var(--muted);margin-top:3px}
+.sync-option strong,.sync-option small,.pdf-setting strong,.pdf-setting small{display:block}
+.sync-option strong,.pdf-setting strong{font-size:14px;color:var(--ink)}
+.sync-option small,.pdf-setting small{font-size:12px;color:var(--muted);margin-top:3px}
 .sync-panel .planned{opacity:.62;cursor:default}
-.sync-planned{margin-left:auto;white-space:nowrap;font-size:11px;color:var(--muted)}
-#sync-save{justify-self:end}
+.sync-planned{margin-left:auto;text-align:right;font-size:11px;color:var(--muted)}
+#pdf-storage-options{gap:0}
+.pdf-setting{display:flex;align-items:flex-start;gap:12px;padding:16px 0;cursor:pointer}
+.pdf-setting+.pdf-setting{border-top:1px solid var(--line)}
+.pdf-setting-icon{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:8px;background:var(--accent-soft);color:var(--accent)}
+.pdf-setting-copy{flex:1;min-width:0}
+.pdf-switch{appearance:none;position:relative;width:40px;height:23px;flex:none;border:1px solid var(--line-strong);border-radius:20px;background:var(--muted);margin:3px 0 0;cursor:pointer}
+.pdf-switch::after{content:"";position:absolute;left:3px;top:3px;width:15px;height:15px;background:white;border-radius:50%;transition:transform .15s}
+.pdf-switch:checked{background:var(--button)}
+.pdf-switch:checked::after{transform:translateX(17px)}
+.pdf-switch:focus-visible,.settings-nav-item:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#pdf-storage-options:disabled .pdf-setting{opacity:.5;cursor:default}
+.pdf-switch:disabled{cursor:not-allowed}
+.settings-privacy{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding-top:12px;margin:0;color:var(--muted);font-size:12px}
+.settings-privacy svg{color:var(--accent);flex:none}
+.pdf-availability{margin:8px 0 0}
+.settings-actions{display:flex;justify-content:flex-end}
+#sync-save{cursor:pointer;min-height:42px}
+#sync-save:disabled{opacity:.55;cursor:not-allowed;transform:none}
 #sync-message{font-size:13px;color:var(--muted)}
 #sync-retry{margin-top:12px}
+@media(max-width:600px){.orna-settings-layout{grid-template-columns:132px minmax(0,1fr);width:calc(100% - 24px)}.orna-settings-sidebar{padding:24px 9px 24px 0}.orna-settings-main{padding:24px 0 48px 12px}.orna-settings-heading{gap:7px}.orna-settings-heading img{width:30px;height:30px}.orna-settings-heading strong{font-size:16px}.orna-settings-heading small{font-size:10px}.settings-nav-item{font-size:12px;gap:6px;padding:9px 6px}.settings-nav-item svg{width:15px}.settings-card{padding:12px}.sync-panel h1{font-size:25px}.sync-panel .sync-option{gap:7px;padding:9px;flex-wrap:wrap}.sync-option img,.sync-option svg{width:20px;height:20px}.sync-planned{margin-left:24px}.pdf-setting-icon{display:none}.pdf-setting{gap:8px}.pdf-setting strong{font-size:13px}}
+@media(max-width:360px){.orna-settings-layout{grid-template-columns:105px minmax(0,1fr)}.orna-settings-heading img{display:none}.settings-nav-item{font-size:11px}.settings-nav-item svg{display:none}.settings-card{padding:10px}}
 #account-products{display:block;margin:12px 0}
-@media(max-width:480px){.orna-settings-main{padding-top:30px}.sync-panel .sync-option{gap:9px;padding:10px;flex-wrap:wrap}.sync-planned{margin-left:26px}}
 
 /* Product console: separate from identity/account management. */
 .console-nav nav{display:flex;align-items:center;gap:24px;margin-left:auto;font-size:13px;color:var(--muted)}
