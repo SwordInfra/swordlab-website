@@ -209,3 +209,13 @@ test('download page uses the extension version endpoint, never the native DMG fi
   assert.match(js,/\/api\/products\/orna\/download\/version/);
   assert.doesNotMatch(js,/Orna-Installer-|content-disposition/);
 });
+
+test('admin distinguishes synced reading records from PDF progress entries',async()=>{
+  const html=await read('admin/orna/index.html'), js=await read('assets/admin.js');
+  assert.match(html,/>Cloud records<\/th>/);
+  assert.match(html,/saved webpages and PDFs/);
+  assert.match(js,/\['Web records',count\(user.web_record_count\)\]/);
+  assert.match(js,/\['Online PDF records',count\(user.online_pdf_record_count\)\]/);
+  assert.match(js,/\['Local PDF records',count\(user.local_pdf_record_count\)\]/);
+  assert.match(js,/\['PDF progress entries',count\(user.progress_record_count\)\]/);
+});

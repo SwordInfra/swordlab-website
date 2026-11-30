@@ -5,8 +5,15 @@ The left navigation is product-scoped; additional products can add their own
 routes and read-only APIs. The Orna page lists all registered SwordLab accounts
 (including unverified accounts), searchable by name/email and paginated.
 Selecting a user displays account metadata, effective sync mode (missing settings
-means Off), number of distinct cloud progress records,
-and the most recent server-stored progress update.
+means Off), number of active cloud library records (webpages, online PDFs, and
+local PDF descriptors), separate PDF progress-entry count, and the most recent
+server-stored library or progress update.
+
+Library counts exclude categories and deletion tombstones. A PDF progress
+entry may exist without a corresponding active library record and is never
+added to the library total. The last cloud update includes catalog mutations
+(including deletion and category changes) as well as progress changes; it does
+not represent a device heartbeat.
 
 Cloud counts do **not** measure the local library, third-party providers or
 the number of devices. Confirmed Cloud Sync disable permanently deletes that account’s cloud records.
