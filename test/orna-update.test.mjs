@@ -16,3 +16,16 @@ test('public update origin exposes only the signed feed and immutable DMG object
   assert.equal(await (await fetch('/swordlab-email.png')).text(),'logo');
   env.DOWNLOADS.get=async()=>null;assert.equal((await fetch('/orna/macos/update.json')).status,404);
 });
+
+test('extension signed feed and immutable ZIP are available without exposing other R2 keys',async()=>{
+  const hash='b'.repeat(64), key='orna/extension/releases/'+hash+'/Orna-Extension-0.0.9.zip';
+  const seen=[];
+  const env={DOWNLOADS:{get:async k=>{seen.push(k);return {size:3,body:'zip'}},head:async k=>{seen.push(k);return {size:3}}}};
+  const fetch=(path,method='GET')=>worker.fetch(new Request('https://assets.swordlab.dev'+path,{method}),env);
+  let r=await fetch('/orna/extension/update.json');assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'application/json');assert.equal(r.headers.get('cache-control'),'no-store');
+  r=await fetch('/'+key);assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'application/zip');assert.match(r.headers.get('cache-control'),/immutable/);assert.equal(await r.text(),'zip');
+  r=await fetch('/'+key,'HEAD');assert.equal(r.status,200);assert.equal(await r.text(),'');assert.equal(r.headers.get('content-length'),'3');
+  for(const path of ['/orna/extension/latest.zip','/orna/extension/releases/'+hash+'/Orna-Installer-0.0.9.zip','/orna/extension/releases/'+hash+'/Orna-Extension-0.0.9.zip.sha256','/orna/extension/releases/abc/Orna-Extension-0.0.9.zip'])assert.equal((await fetch(path)).status,404);
+  assert.equal((await fetch('/'+key,'POST')).status,405);
+  assert.deepEqual(seen,['orna/extension/update.json',key,key]);
+});
