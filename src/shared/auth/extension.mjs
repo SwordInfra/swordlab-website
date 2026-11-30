@@ -4,24 +4,21 @@ export const digest = async value => base64url(new Uint8Array(await crypto.subtl
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const verifierPattern = /^[A-Za-z0-9._~-]{43,128}$/;
 const clientIdPattern = /^[a-p]{32}$/;
-function configuredIds(env) {
-  return (env.ORNA_EXTENSION_IDS || '').split(',').map(s=>s.trim()).filter(id=>clientIdPattern.test(id));
-}
-function registered(id, env) {
-  return typeof id === 'string' && clientIdPattern.test(id) && configuredIds(env).includes(id);
+// Store identity verification is deferred until the official Chrome/Edge IDs
+// are assigned (issue #22). Keep the ID format and exact callback binding.
+function validClientId(id) {
+  return typeof id === 'string' && clientIdPattern.test(id);
 }
 // Keep the exact redirect and PKCE checks independent of server readiness.
-export function authorizationFailure(input, env) {
-  if (!input || typeof input.client_id!=='string' || !clientIdPattern.test(input.client_id) ||
+export function authorizationFailure(input) {
+  if (!input || !validClientId(input.client_id) ||
       input.redirect_uri !== `https://${input.client_id}.chromiumapp.org/swordlab` ||
       typeof input.state!=='string' || !tokenPattern.test(input.state) || typeof input.code_challenge!=='string' || !tokenPattern.test(input.code_challenge) ||
       input.code_challenge_method !== 'S256') return {status:400,code:'invalid_request'};
-  if (!configuredIds(env).length) return {status:503,code:'extension_unconfigured'};
-  if (!registered(input.client_id,env)) return {status:400,code:'invalid_client'};
   return null;
 }
-export function parseAuthorization(input, env) {
-  return authorizationFailure(input,env)?null:input;
+export function parseAuthorization(input) {
+  return authorizationFailure(input)?null:input;
 }
 export async function issueCode(db, input, sessionId, now = Date.now()) {
   const code = randomToken();
@@ -34,8 +31,8 @@ export async function issueCode(db, input, sessionId, now = Date.now()) {
   redirect.searchParams.set('state',input.state);
   return redirect.href;
 }
-export async function exchangeCode(db, input, env, now=Date.now()) {
-  if (!input || !registered(input.client_id,env) || input.redirect_uri !== `https://${input.client_id}.chromiumapp.org/swordlab` ||
+export async function exchangeCode(db, input, now=Date.now()) {
+  if (!input || !validClientId(input.client_id) || input.redirect_uri !== `https://${input.client_id}.chromiumapp.org/swordlab` ||
       typeof input.code!=='string' || !tokenPattern.test(input.code) || typeof input.code_verifier!=='string' || !verifierPattern.test(input.code_verifier)) return null;
   const token = randomToken();
   // Atomically consume a code only for the original client, redirect and PKCE verifier.
@@ -52,12 +49,12 @@ export async function exchangeCode(db, input, env, now=Date.now()) {
   ]);
   return {access_token:token,token_type:'Bearer',expires_at:expiry};
 }
-export async function extensionPrincipal(db, token, env, now=Date.now()) {
+export async function extensionPrincipal(db, token, now=Date.now()) {
   if (!tokenPattern.test(token || '')) return null;
   const row = await db.prepare(`SELECT u.id,u.name,u.email,s.expiresAt,e.client_id FROM extension_session e
     JOIN session s ON s.id=e.session_id JOIN user u ON u.id=s.userId
     WHERE e.token_hash=? AND e.expires_at>? AND u.emailVerified=1`).bind(await digest(token),now).first();
-  if (!row || !registered(row.client_id,env) || !(new Date(row.expiresAt).getTime()>now)) return null;
+  if (!row || !validClientId(row.client_id) || !(new Date(row.expiresAt).getTime()>now)) return null;
   return {id:row.id,name:row.name,email:row.email};
 }
 export async function revokeExtension(db, token) {

@@ -105,16 +105,12 @@ $('authorize').onclick=async()=>{
     if(target.origin!=='https://'+authorize.client_id+'.chromiumapp.org'||target.pathname!=='/swordlab'||target.searchParams.get('state')!==authorize.state)throw new Error('Invalid callback');
     location.assign(target.href);
   }catch(error){
-    const id=/^[a-p]{32}$/.test(authorize.client_id||'')?' Extension ID: '+authorize.client_id+'.':'';
     const copy={
-      extension_unconfigured:'Orna sign-in is not configured on SwordLab yet.',
-      invalid_client:'This Orna installation is not authorized.',
       invalid_request:'Invalid Orna sign-in request. Restart sign-in from the extension.',
       sign_in_required:'Your session expired. Sign in again.',
       account_unavailable:'The account service is temporarily unavailable. Please try again.'
     };
-    message((copy[error.code]||'Unable to connect Orna. Restart sign-in from the extension.')+
-      (['extension_unconfigured','invalid_client'].includes(error.code)?id:''));
+    message(copy[error.code]||'Unable to connect Orna. Restart sign-in from the extension.');
     if(error.code==='sign_in_required') {show('login');message(copy.sign_in_required);}
     $('authorize').disabled=false;
   }

@@ -302,24 +302,24 @@ try {
       signedIn=true;
       const extensionId='a'.repeat(32);
       const authQuery=new URLSearchParams({client_id:extensionId,redirect_uri:'https://'+extensionId+'.chromiumapp.org/swordlab',state:'s'.repeat(43),code_challenge:'c'.repeat(43),code_challenge_method:'S256'});
-      let authorizationCode='extension_unconfigured';
-      await page.route('**/api/account/authorize',route=>route.fulfill({status:authorizationCode==='extension_unconfigured'?503:400,json:{error:authorizationCode}}));
+      let authorizationCode='account_unavailable';
+      await page.route('**/api/account/authorize',route=>route.fulfill({status:authorizationCode==='account_unavailable'?503:400,json:{error:authorizationCode}}));
       await page.goto(url+'/account/?'+authQuery);
       await page.getByRole('heading',{name:'Your account'}).waitFor();
       await page.getByRole('button',{name:'Continue to Orna'}).click();
       const errorMessage=page.locator('#account-message');
       await errorMessage.waitFor();
-      assert.match(await errorMessage.innerText(),/Orna sign-in is not configured/);
-      assert.match(await errorMessage.innerText(),new RegExp(extensionId));
+      assert.match(await errorMessage.innerText(),/The account service is temporarily unavailable/);
+      assert.ok(await page.getByText('During development, the extension identity is not verified.',{exact:false}).isVisible());
       assert.equal(await errorMessage.getAttribute('data-tone'),'error');
       const errorColor=()=>errorMessage.evaluate(el=>getComputedStyle(el).color);
       for(const [theme,color] of [['dark','rgb(255, 169, 169)'],['light','rgb(166, 28, 47)']]){
         await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
         assert.equal(await errorColor(),color);
       }
-      authorizationCode='invalid_client';
+      authorizationCode='invalid_request';
       await page.getByRole('button',{name:'Continue to Orna'}).click();
-      await page.getByText('This Orna installation is not authorized.',{exact:false}).waitFor();
+      await page.getByText('Invalid Orna sign-in request.',{exact:false}).waitFor();
       assert.equal(await errorMessage.getAttribute('data-tone'),'error');
       await page.unroute('**/api/account/authorize');
       await page.goto(url+'/account/');
