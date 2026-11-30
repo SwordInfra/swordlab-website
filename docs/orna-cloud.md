@@ -95,3 +95,9 @@ Orna Cloud in the management page to resume synchronization.
 The authenticated SwordLab user ID identifies the owner of the Orna product
 settings; it does not make Cloud Sync a shared SwordLab account preference.
 Other products own their separate settings modules, routes and tables.
+
+## Full library synchronization
+
+The separate [library sync v1 API](orna-library.md) extends the progress-only
+scope with explicit expanded consent and recoverable metadata. It leaves all
+existing progress operations and keys unchanged.
