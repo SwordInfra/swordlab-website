@@ -1,0 +1,115 @@
+import {modeStatement} from './settings.mjs';
+
+const MAX_ROWS=5000, BATCH_SIZE=20, MAX_PAYLOAD=8192;
+const MAX_REVISION=Number.MAX_SAFE_INTEGER;
+const encoder=new TextEncoder();
+const base64url=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+const validKey=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value);
+const validUUID=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+const validCounter=value=>Number.isSafeInteger(value)&&value>=0;
+const exact=(object,keys)=>object&&typeof object==='object'&&!Array.isArray(object)&&Object.keys(object).length===keys.length&&keys.every(k=>Object.hasOwn(object,k));
+const validText=(value,max)=>typeof value==='string'&&value.length>0&&value.length<=max&&value.trim()===value&&!/[\u0000-\u001f\u007f]/.test(value);
+const categoryFields=['kind','id','name'];
+const recordFields=['kind','source','url','local_id','content_hash','title','category_id','reading_status','created_at'];
+function validPayload(p){
+  if(p===null)return true;
+  if(p?.kind==='category')return exact(p,categoryFields)&&validUUID(p.id)&&validText(p.name,128);
+  if(!exact(p,recordFields)||p.kind!=='record'||!validText(p.title,1024)||!(p.category_id===null||validUUID(p.category_id))||!['unread','reading','finished'].includes(p.reading_status)||!validCounter(p.created_at))return false;
+  if(p.source==='local_pdf')return p.url===null&&validUUID(p.local_id)&&(p.content_hash===null||validKey(p.content_hash));
+  if(!['online_pdf','web'].includes(p.source)||p.local_id!==null||p.content_hash!==null||!validText(p.url,4096))return false;
+  try{
+    const u=new URL(p.url);
+    return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password&&u.href===p.url&&(p.source==='web'||!u.hash);
+  }catch{return false;}
+}
+// Canonical field order makes identical mutation retries independent of JSON property order.
+function serialize(p){
+  if(p===null)return null;
+  return JSON.stringify(Object.fromEntries((p.kind==='category'?categoryFields:recordFields).map(k=>[k,p[k]])));
+}
+async function expectedKey(userId,p){
+  const identity=p.kind==='category'?p.id:p.source==='local_pdf'?p.local_id:p.url;
+  const type=p.kind==='category'?'category':p.source;
+  return base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(JSON.stringify(['orna-library-v1',userId,type,identity])))));
+}
+async function validChange(userId,c){
+  return exact(c,['key','payload','base_revision','mutation_id'])&&validKey(c.key)&&validCounter(c.base_revision)&&validUUID(c.mutation_id)&&validPayload(c.payload)&&
+    (c.payload===null||(encoder.encode(serialize(c.payload)).length<=MAX_PAYLOAD&&c.key===await expectedKey(userId,c.payload)));
+}
+const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+const error=(status,code)=>json({error:code},status);
+const disabled=()=>error(409,'sync_mode_inactive');
+const stateStatement=(db,userId)=>db.prepare('SELECT consent_version,sequence FROM orna_library_state WHERE user_id=?').bind(userId);
+const columns='record_key AS key,payload,revision,sequence,mutation_id,updated_at';
+const select=(db,userId,key)=>db.prepare('SELECT '+columns+' FROM orna_library WHERE user_id=? AND record_key=?').bind(userId,key);
+const enabled=result=>result.results[0]?.sync_mode==='orna_cloud';
+const deserialize=row=>row?{...row,payload:row.payload===null?null:JSON.parse(row.payload)}:null;
+function accessError(mode,state){
+  if(!enabled(mode))return disabled();
+  if(!state)return error(403,'library_consent_required');
+  return null;
+}
+export async function libraryRequest(db,userId,op,body,now=Date.now()){
+  if(op==='consent'){
+    if(!exact(body,['version'])||body.version!==1)return error(400,'invalid_request');
+  }else if(op==='list'){
+    if(!exact(body,['after'])||!validCounter(body.after))return error(400,'invalid_request');
+  }else if(op==='push'){
+    if(!exact(body,['changes'])||!Array.isArray(body.changes)||body.changes.length<1||body.changes.length>BATCH_SIZE||!(await Promise.all(body.changes.map(c=>validChange(userId,c)))).every(Boolean)||new Set(body.changes.map(c=>c.key)).size!==body.changes.length)return error(400,'invalid_request');
+  }else return error(404,'not_found');
+
+  if(op==='consent'){
+    const [mode,_,stateResult]=await db.batch([
+      modeStatement(db,userId),
+      db.prepare(`INSERT INTO orna_library_state(user_id,consent_version,consented_at)
+        SELECT ?,1,? WHERE EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
+        ON CONFLICT(user_id) DO NOTHING`).bind(userId,now,userId),
+      stateStatement(db,userId)
+    ]);
+    return accessError(mode,stateResult.results[0])||json({version:1});
+  }
+
+  if(op==='list'){
+    // Sequence cursor is durable, unlike timestamps or OFFSET. A row changed
+    // during pagination moves forward and will be seen in a later page.
+    const [mode,stateResult,rows]=await db.batch([
+      modeStatement(db,userId),stateStatement(db,userId),
+      db.prepare('SELECT '+columns+' FROM orna_library WHERE user_id=? AND sequence>? ORDER BY sequence LIMIT ?').bind(userId,body.after,BATCH_SIZE+1)
+    ]);
+    const state=stateResult.results[0],failure=accessError(mode,state);
+    if(failure)return failure;
+    if(body.after>state.sequence)return error(400,'invalid_cursor');
+    const records=rows.results.slice(0,BATCH_SIZE).map(deserialize);
+    return json({records,next_cursor:records.at(-1)?.sequence??body.after,has_more:rows.results.length>BATCH_SIZE});
+  }
+
+  // A counter increment and its CAS mutation share a D1 transaction. Gaps
+  // on rejected/retried writes are harmless; the cursor never moves backward.
+  const statements=body.changes.flatMap(c=>[
+    db.prepare(`UPDATE orna_library_state SET sequence=sequence+1
+      WHERE user_id=? AND sequence<?
+      AND EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')`)
+      .bind(userId,MAX_REVISION,userId),
+    db.prepare(`INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at)
+      SELECT ?,?,?,1,sequence,?,? FROM orna_library_state
+      WHERE user_id=? AND sequence<?
+        AND EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
+        AND (EXISTS (SELECT 1 FROM orna_library WHERE user_id=? AND record_key=?)
+         OR (?=0 AND ? IS NOT NULL AND (SELECT COUNT(*) FROM orna_library WHERE user_id=?)<?))
+      ON CONFLICT(user_id,record_key) DO UPDATE SET
+        payload=excluded.payload,revision=orna_library.revision+1,sequence=excluded.sequence,
+        mutation_id=excluded.mutation_id,updated_at=excluded.updated_at
+      WHERE orna_library.revision=? AND orna_library.mutation_id<>excluded.mutation_id
+        AND orna_library.revision<?`)
+      .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,userId,MAX_REVISION,userId,userId,c.key,c.base_revision,serialize(c.payload),userId,MAX_ROWS,c.base_revision,MAX_REVISION),
+    select(db,userId,c.key)
+  ]);
+  const [mode,stateResult,...results]=await db.batch([modeStatement(db,userId),stateStatement(db,userId),...statements]);
+  const failure=accessError(mode,stateResult.results[0]);
+  if(failure)return failure;
+  return json({results:body.changes.map((c,i)=>{
+    const row=results[i*3+2].results[0]||null;
+    const applied=row?.mutation_id===c.mutation_id&&row.payload===serialize(c.payload)&&row.revision===c.base_revision+1;
+    return {key:c.key,status:applied?'applied':!row&&c.base_revision===0&&c.payload!==null?'quota':'conflict',record:deserialize(row)};
+  })});
+}

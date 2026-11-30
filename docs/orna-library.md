@@ -1,0 +1,140 @@
+# Orna Cloud — library synchronization v1 (Phase 2)
+
+The catalog is separate from the existing [PDF progress protocol](orna-cloud.md).
+It stores explicitly saved online PDFs, ordinary webpages, local PDF record
+descriptors and user categories. It does not store PDF bytes, local absolute
+paths, cover images, browser history, credentials or native database contents.
+The current scope excludes reading-duration/open-count statistics and local PDF
+progress; local file association and progress are Phase 4 work.
+
+## Privacy and deployment
+
+Metadata is stored as ordinary JSON in D1; SwordLab can read it. HTTPS protects
+transport. No application-layer encryption, recovery key, or new secret is
+required. A SHA-256 record identifier is for stable identity, not encryption.
+All routes authenticate the verified extension bearer and scope every statement
+to its user ID. No client-provided user ID is accepted. Responses are uncached.
+
+Existing Orna Cloud users previously opted into progress-only synchronization.
+Before the first full library sync, Phase 3 must show the expanded data scope
+and obtain confirmation once per account; then call the consent API. This is
+not a separate sync mode. New devices of that account need only sign in. Off
+blocks all operations and retains existing data. Account deletion cascades.
+The existing progress protocol is unchanged and remains available independently.
+
+Apply additive migration `migrations/auth/0005_orna_library.sql` to AUTH_DB
+before deploying the Worker, using the existing production configuration:
+
+```sh
+npx wrangler d1 migrations apply swordlab-db-auth --remote
+npx wrangler deploy
+```
+
+Do not apply to production before PR approval and required CI success. The
+migration adds two tables only; existing account, settings and progress data
+are untouched. A Worker rollback does not require dropping these tables.
+Phase 3 client rollout is separate. Update the plugin privacy text before
+shipping it; the website policy already describes the expanded consent.
+
+## Schema
+
+- `orna_library_state`: user ID, consent version/time, monotonically increasing
+  account sequence. A missing row means full-library consent has not been given.
+- `orna_library`: user ID + record key (primary key), JSON payload (NULL means
+  deleted), record revision, account sequence (unique per user), mutation UUID
+  and server update time. Record and category rows share one change stream.
+
+The sequence index makes a first-device restore and incremental pulls the same
+operation. A record or category may be updated during pagination; its latest
+row moves forward in the stream and is returned by a later page. Clients must
+upsert by key and advance the cursor only after committing the page locally.
+There is no append-only history. Tombstones are retained (including after
+disable) to prevent stale devices from silently resurrecting deleted items.
+Limit: 5,000 total rows per account including tombstones, 20 changes/records per
+request, 8,192 UTF-8 bytes per payload, 192 KiB maximum push body. A new row at
+quota is rejected, but existing rows can still be modified/deleted. Quota
+and tombstone retention policy may be revisited before larger-scale rollout.
+
+## HTTP contract
+
+All operations are POST JSON under `/api/orna/v1/library/`, authenticated with
+`Authorization: Bearer <extension token>`.
+
+| Endpoint | Request | Response |
+| --- | --- | --- |
+| consent | `{"version":1}` | `{"version":1}` (idempotent; after explicit confirmation) |
+| list | `{"after":0}` | `{"records":[row,...],"next_cursor":number,"has_more":boolean}` |
+| push | `{"changes":[change,...]}` | `{"results":[{"key":key,"status":status,"record":row or null},...]}` |
+
+`row` contains exactly key, payload, revision, sequence, mutation_id, updated_at
+(server Unix milliseconds). List starts at cursor 0 for an empty device; use
+next_cursor for subsequent pages, continue while has_more, and persist the
+cursor for future incremental sync. Do not advance the pull cursor based on a
+push response (it could skip unseen changes from another device).
+
+`change` contains exactly key, payload, base_revision, mutation_id (UUID v4).
+base_revision 0 creates a new row; nonzero compares the existing revision in
+SQL. A successful mutation increments revision and receives a new sequence.
+The same mutation ID + revision + canonical payload retry returns applied
+without modifying the row. A stale or competing mutation returns conflict and
+the current row; an unknown key on update/delete returns conflict + null.
+An explicit re-add can use the observed tombstone revision with a new mutation.
+A quota rejection returns quota + null. Never retry a conflict blindly against
+a newer revision. All batch writes, reads and mode checks are one D1 transaction.
+Sequence gaps from rejected/retried writes are allowed.
+
+HTTP 400: malformed request or invalid cursor; 401: sign in; 403:
+library_consent_required; 409: sync_mode_inactive; 503: temporary failure.
+Unknown paths/methods return 404/405. No raw exception or payload is logged.
+
+## Payload and identity
+
+Record example:
+
+```json
+{
+  "kind": "record",
+  "source": "online_pdf",
+  "url": "https://example.com/book.pdf",
+  "local_id": null,
+  "content_hash": null,
+  "title": "Example book",
+  "category_id": null,
+  "reading_status": "reading",
+  "created_at": 1796000000000
+}
+```
+
+All fields are required. Source is online_pdf, web or local_pdf. For online
+PDFs and webpages, use canonical HTTP(S) URL (no credentials, no PDF fragment,
+max 4,096 characters), local_id/content_hash null. A web URL may include a
+fragment. For local_pdf, url must be null, local_id is a stable UUID v4,
+content_hash is a SHA-256 base64url value or null. Never upload the local path.
+The client retains a device-local file mapping and must relink unavailable
+files; this API does not promise that a local file is available on another
+device. Title is 1–1,024 trimmed characters, category_id is category UUID or
+null (Uncategorized), reading_status is unread/reading/finished, created_at
+is a nonnegative integer Unix milliseconds. Category payload:
+
+```json
+{"kind":"category","id":"4fe2c715-9ba0-4b26-9690-78e744a421a1","name":"Books"}
+```
+
+Name is 1–128 trimmed characters; IDs are UUID v4. Deletion payload is null.
+The client computes the key as base64url SHA-256 of UTF-8
+JSON.stringify(["orna-library-v1", userId, type, identity]). For a category
+type is "category", identity is its UUID; for a record type is source,
+identity is canonical URL for online sources or local_id for local_pdf.
+The Worker independently verifies keys for nondeleted rows. This avoids
+duplicates for the same online URL within an account and prevents a device
+from changing a row's identity in place. The separate legacy progress key
+and CAS remain unchanged.
+
+Category deletion and record reassignment are separate mutations (not a server
+cascade); clients must handle missing/deleted categories as Uncategorized,
+even if changes arrive in separate pages, and reconcile dependent records.
+An empty local library is not a deletion intent. Only explicit locally
+recorded deletes with a known revision may create a tombstone. Phase 3 must
+restore the remote catalog before uploading existing local records and retain
+unsent edits on failure. Existing hash-only progress rows cannot reconstruct
+URLs; re-enrolling/importing the original record restores its matching progress.

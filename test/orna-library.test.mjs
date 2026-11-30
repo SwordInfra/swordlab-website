@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
+import worker from '../src/index.mjs';
+import {digest} from '../src/shared/auth/extension.mjs';
+
+const keyFor=(user,p)=>createHash('sha256').update(JSON.stringify(['orna-library-v1',user,p.kind==='category'?'category':p.source,p.kind==='category'?p.id:p.source==='local_pdf'?p.local_id:p.url])).digest('base64url');
+const record=(url='https://example.test/book.pdf',source='online_pdf')=>({kind:'record',source,url,local_id:null,content_hash:null,title:'A book',category_id:null,reading_status:'reading',created_at:100});
+const category=()=>({kind:'category',id:crypto.randomUUID(),name:'Books'});
+const mutation=(payload,user='a',base_revision=0)=>({key:keyFor(user,payload),payload,base_revision,mutation_id:crypto.randomUUID()});
+
+test('Orna library: plain metadata, consent, account isolation, incremental enumeration, CAS and deletion',async()=>{
+  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},compatibilityDate:'2026-10-26'}));
+  try {
+    const db=await mf.getD1Database('AUTH_DB');
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql']){
+      const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
+      for(const stmt of sql.split(';').map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
+    }
+    const env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()};
+    const now=Date.now(), expires=new Date(now+3600000).toISOString();
+    for(const user of ['a','b']){
+      await db.prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();
+      await db.prepare('INSERT INTO session (id,expiresAt,token,createdAt,updatedAt,userId) VALUES (?,?,?,?,?,?)').bind(user,expires,user,expires,expires,user).run();
+      await db.prepare('INSERT INTO extension_session VALUES (?,?,?,?)').bind(await digest(user.repeat(43)),'a'.repeat(32),user,now+3600000).run();
+    }
+    const req=(op,body,user='a')=>worker.fetch(new Request('https://swordlab.dev/api/orna/v1/library/'+op,{method:'POST',headers:{'content-type':'application/json',...(user?{authorization:'Bearer '+user.repeat(43)}:{})},body:JSON.stringify(body)}),env,{});
+    const read=async(op,body,user='a')=>{const r=await req(op,body,user);assert.equal(r.status,200,await r.clone().text());return r.json();};
+    assert.equal((await req('list',{after:0},null)).status,401);
+    assert.equal((await req('list',{after:0})).status,409);
+    await db.prepare("INSERT INTO orna_settings VALUES ('a','orna_cloud',?),('b','orna_cloud',?)").bind(now,now).run();
+    assert.equal((await req('list',{after:0})).status,403);
+    assert.equal((await req('push',{changes:[mutation(record())]})).status,403);
+    assert.equal((await req('consent',{version:2})).status,400);
+    assert.equal((await req('key',{})).status,404);
+    assert.deepEqual(await read('consent',{version:1}),{version:1});
+    await read('consent',{version:1},'b');
+    const cat=category(), pdf={...record(),category_id:cat.id}, web=record('https://example.test/article#part','web');
+    const local={...record(null,'local_pdf'),local_id:crypto.randomUUID(),content_hash:Buffer.alloc(32,5).toString('base64url')};
+    const change=mutation(pdf);
+    assert.deepEqual((await read('list',{after:0})).records,[]);
+    const first=(await read('push',{changes:[change]})).results[0];
+    assert.equal(first.status,'applied');assert.equal(first.record.revision,1);
+    assert.deepEqual(first.record.payload,pdf);
+    assert.deepEqual((await read('push',{changes:[change]})).results[0],first);
+    const stored=await db.prepare("SELECT payload FROM orna_library WHERE user_id='a'").first();
+    assert.deepEqual(JSON.parse(stored.payload),pdf);
+    assert.deepEqual((await read('list',{after:0})).records,[first.record]);
+    assert.deepEqual((await read('list',{after:first.record.sequence})).records,[]);
+    assert.deepEqual((await read('list',{after:0},'b')).records,[]);
+    assert.equal((await req('push',{changes:[change]},'b')).status,400);
+    assert.equal((await read('push',{changes:[mutation(pdf,'b')]},'b')).results[0].status,'applied');
+    const newItems=await read('push',{changes:[mutation(cat),mutation(web),mutation(local)]});
+    assert.ok(newItems.results.every(r=>r.status==='applied'));
+    assert.deepEqual((await read('list',{after:0})).records.map(r=>r.payload),[pdf,cat,web,local]);
+    const renamed={...pdf,title:'Renamed',reading_status:'finished',category_id:null};
+    const updated=(await read('push',{changes:[mutation(renamed,'a',1)]})).results[0];
+    assert.equal(updated.record.revision,2);assert.deepEqual(updated.record.payload,renamed);
+    const deletion={key:change.key,payload:null,base_revision:2,mutation_id:crypto.randomUUID()};
+    const deleted=(await read('push',{changes:[deletion]})).results[0];
+    assert.equal(deleted.status,'applied');assert.equal(deleted.record.payload,null);assert.equal(deleted.record.revision,3);
+    assert.equal((await read('push',{changes:[change]})).results[0].status,'conflict');
+    assert.deepEqual((await read('list',{after:updated.record.sequence})).records,[deleted.record]);
+    assert.equal((await read('push',{changes:[{...mutation(record('https://example.test/missing.pdf')),base_revision:3}]})).results[0].status,'conflict');
+    assert.equal((await read('push',{changes:[{...mutation(record('https://example.test/missing.pdf')),payload:null}]})).results[0].status,'conflict');
+    const extra=Array.from({length:22},()=>mutation(category()));
+    await read('push',{changes:extra.slice(0,20)});await read('push',{changes:extra.slice(20)});
+    const page1=await read('list',{after:0});assert.equal(page1.records.length,20);assert.equal(page1.has_more,true);
+    const removed={...extra[0],payload:null,base_revision:1,mutation_id:crypto.randomUUID()};
+    await read('push',{changes:[removed]});
+    const page2=await read('list',{after:page1.next_cursor});assert.equal(page2.has_more,false);
+    assert.ok(page2.records.some(r=>r.key===removed.key&&r.payload===null));
+    assert.equal(new Set([...page1.records,...page2.records].map(r=>r.key)).size,26);
+    const writes=await Promise.all([1,2].map(i=>read('push',{changes:[mutation({...extra[1].payload,name:'New '+i},'a',1)]})));
+    assert.deepEqual(writes.map(w=>w.results[0].status).sort(),['applied','conflict']);
+    assert.ok(writes.every(w=>w.results[0].record.revision===2));
+    for(const bad of [
+      {...change,payload:'not an object'}, {...change,user_id:'b'},
+      {...change,key:'x'.repeat(43)}, {...change,payload:{...pdf,url:'file:///private/book.pdf'}},
+      {...change,payload:{...pdf,title:'x'.repeat(1025)}},
+      {...change,payload:{...pdf,progress:{page:1}}},
+      {...change,payload:{...pdf,url:'https://user:password@example.test/a.pdf'}},
+      {...mutation(local),payload:{...local,url:'file:///private/book.pdf'}},
+      {...change,payload:{...pdf,reading_status:'invalid'}}
+    ])assert.equal((await req('push',{changes:[bad]})).status,400);
+    assert.equal((await req('push',{changes:[change,change]})).status,400);
+    assert.equal((await req('list',{after:-1})).status,400);
+    assert.equal((await req('list',{after:Number.MAX_SAFE_INTEGER})).status,400);
+    const large=Array.from({length:20},(_,i)=>mutation({...record('https://example.test/'+i+'/'+'a'.repeat(4000)+'.pdf'),title:'x'.repeat(1000)}));
+    assert.ok(JSON.stringify({changes:large}).length>16384);
+    assert.ok((await read('push',{changes:large})).results.every(r=>r.status==='applied'));
+    // Fill quota with tombstones; existing records remain writable.
+    const seq=(await db.prepare("SELECT sequence FROM orna_library_state WHERE user_id='a'").first()).sequence;
+    const count=(await db.prepare("SELECT COUNT(*) AS n FROM orna_library WHERE user_id='a'").first()).n;
+    await db.prepare(`WITH RECURSIVE nums(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM nums WHERE n<?)
+      INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at)
+      SELECT 'a',printf('%043d',n),NULL,1,?+n,?,? FROM nums`).bind(5000-count,seq,crypto.randomUUID(),now).run();
+    await db.prepare("UPDATE orna_library_state SET sequence=? WHERE user_id='a'").bind(seq+5000-count).run();
+    assert.equal((await read('push',{changes:[mutation(category())]})).results[0].status,'quota');
+    assert.equal((await read('push',{changes:[mutation({...cat,name:'Still writable'},'a',1)]})).results[0].status,'applied');
+    // Disabling does not erase data and blocks all library operations.
+    await db.prepare("UPDATE orna_settings SET sync_mode='off' WHERE user_id='a'").run();
+    for(const [op,body] of [['list',{after:0}],['consent',{version:1}],['push',{changes:[change]}]])assert.equal((await req(op,body)).status,409);
+    await db.prepare("UPDATE orna_settings SET sync_mode='orna_cloud' WHERE user_id='a'").run();
+    assert.ok((await read('list',{after:0})).records.length);
+    await db.prepare("DELETE FROM user WHERE id='a'").run();
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM orna_library WHERE user_id='a'").first()).n,0);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM orna_library_state WHERE user_id='a'").first()).n,0);
+    assert.equal((await read('list',{after:0},'b')).records.length,1);
+  }finally{await mf.dispose();}
+});

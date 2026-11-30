@@ -2,19 +2,20 @@ import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.
 import { downloadMacOS } from './products/orna/download.mjs';
 import {getSettings,setSettings,supportedMode} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
+import { libraryRequest } from './products/orna/library.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension } from './shared/auth/extension.mjs';
 const authPaths = new Set(['sign-up/email','sign-in/email','sign-out','get-session','verify-email','send-verification-email','request-password-reset','reset-password']);
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const error=(status,code)=>json({error:code},status);
 const bearer=request=>request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
-async function readBody(request) {
+async function readBody(request,maxBytes=16384) {
   if (!request.headers.get('content-type')?.startsWith('application/json')) throw new Error('json_required');
   // Bound the actual body, not just the untrusted Content-Length header.
   const reader=request.body?.getReader();
   if (!reader) throw new Error('invalid_request');
   let length=0, chunks=[];
-  while(true){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>16384){await reader.cancel();throw new Error('too_large');}chunks.push(value);}
+  while(true){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>maxBytes){await reader.cancel();throw new Error('too_large');}chunks.push(value);}
   const bytes=new Uint8Array(length);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
   const value=JSON.parse(new TextDecoder().decode(bytes));
   if(!value || typeof value!=='object' || Array.isArray(value))throw new Error('invalid_request');
@@ -137,6 +138,15 @@ async function handle(request,env,ctx) {
     if(request.method!=='GET')return error(405,'method_not_allowed');
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request));
     return user?json(await getSettings(env.AUTH_DB,user.id)):error(401,'sign_in_required');
+  }
+  if(path.startsWith('/api/orna/v1/library/')){
+    const op=path.slice('/api/orna/v1/library/'.length);
+    if(!['consent','list','push'].includes(op))return error(404,'not_found');
+    if(request.method!=='POST')return error(405,'method_not_allowed');
+    const user=await extensionPrincipal(env.AUTH_DB,bearer(request));
+    if(!user)return error(401,'sign_in_required');
+    let input;try{input=await readBody(request,op==='push'?192*1024:16384);}catch{return error(400,'invalid_request');}
+    try{return await libraryRequest(env.AUTH_DB,user.id,op,input);}catch{return error(503,'library_unavailable');}
   }
   if(path.startsWith('/api/orna/v1/progress/')){
     const op=path.slice('/api/orna/v1/progress/'.length);
