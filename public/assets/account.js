@@ -48,6 +48,7 @@ fields.password.addEventListener('blur',()=>{
 fields.password.addEventListener('invalid',()=>{passwordValidated=true;validatePassword();});
 fields.password.addEventListener('input',validatePassword);
 function show(next){
+  document.body.classList.remove('account-consent');
   if(widget!==null){window.turnstile.remove(widget);widget=null;}
   challengeToken='';mode=next;message('');
   const signup=mode==='signup',reset=mode==='reset',forgot=mode==='forgot',verify=mode==='verify';
@@ -82,7 +83,8 @@ function profile(user){
   if(returnToOrna){location.replace('/console/orna/');return;}
   if(!hasAuthorization&&!showProfile){location.replace('/console/');return;}
   $('account-products').hidden=hasAuthorization;
-  message('');$('account-title').textContent='Your account';$('account-intro').hidden=false;$('account-intro').textContent='One account for SwordLab products.';
+  document.body.classList.toggle('account-consent',hasAuthorization);
+  message('');$('account-title').textContent='Your account';$('account-intro').hidden=false;$('account-intro').textContent=hasAuthorization?'Continue with SwordLab in Orna.':'One account for SwordLab products.';
   $('account-profile').textContent=user.name+' · '+user.email;
   form.hidden=true;$('account-links').hidden=true;$('verification-panel').hidden=true;$('signed-in').hidden=false;$('authorize-panel').hidden=!hasAuthorization;
 }

@@ -32,8 +32,9 @@ The Orna client (Chrome/Edge MV3) opens the hosted account page with
 redirect, random state, and an S256 PKCE challenge. The user signs in and
 explicitly approves the connection. The server checks the extension ID format, exact callback, session, verified
 email and same-origin POST, then returns a two-minute code. During development,
-there is no official extension ID allowlist; the consent page explains that
-the installation identity is not verified. Restore official store ID checks
+there is no official extension ID allowlist. The consent page uses concise
+product-facing copy and does not claim the installation identity was verified.
+Restore official store ID checks
 under [issue #22](https://github.com/SwordInfra/swordlab-website/issues/22)
 after Chrome and Edge store approval and before wider public availability.
 Codes are hashed in D1 and consumed atomically, only with the matching client,
