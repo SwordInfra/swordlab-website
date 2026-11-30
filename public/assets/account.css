@@ -59,7 +59,6 @@
 .orna-settings-heading strong,.orna-settings-heading small{display:block}
 .orna-settings-heading strong{font-size:18px;color:var(--ink)}
 .orna-settings-heading small{font-size:12px;color:var(--muted)}
-.settings-nav-label{font:11px var(--mono);letter-spacing:.08em;color:var(--muted);padding:0 10px;margin-bottom:10px}
 .settings-nav-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;color:var(--accent);background:var(--accent-soft);font-size:14px;font-weight:650}
 .settings-nav-item svg{flex:none}
 .orna-settings-main{min-width:0;padding:30px 0 64px 36px;max-width:860px}
@@ -93,10 +92,6 @@
 .pdf-switch:disabled{cursor:not-allowed}
 .settings-privacy{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding-top:12px;margin:0;color:var(--muted);font-size:12px}
 .settings-privacy svg{color:var(--accent);flex:none}
-.pdf-availability{margin:8px 0 0}
-.settings-actions{display:flex;justify-content:flex-end}
-#sync-save{cursor:pointer;min-height:42px}
-#sync-save:disabled{opacity:.55;cursor:not-allowed;transform:none}
 #sync-message{font-size:13px;color:var(--muted)}
 #sync-retry{margin-top:12px}
 @media(max-width:600px){.orna-settings-layout{grid-template-columns:132px minmax(0,1fr);width:calc(100% - 24px)}.orna-settings-sidebar{padding:24px 9px 24px 0}.orna-settings-main{padding:24px 0 48px 12px}.orna-settings-heading{gap:7px}.orna-settings-heading img{width:30px;height:30px}.orna-settings-heading strong{font-size:16px}.orna-settings-heading small{font-size:10px}.settings-nav-item{font-size:12px;gap:6px;padding:9px 6px}.settings-nav-item svg{width:15px}.settings-card{padding:12px}.sync-panel h1{font-size:25px}.sync-panel .sync-option{gap:7px;padding:9px;flex-wrap:wrap}.sync-option img,.sync-option svg{width:20px;height:20px}.sync-planned{margin-left:24px}.pdf-setting-icon{display:none}.pdf-setting{gap:8px}.pdf-setting strong{font-size:13px}}

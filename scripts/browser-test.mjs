@@ -376,7 +376,7 @@ try {
     assert.ok(await page.getByRole('button',{name:'Sign in',exact:true}).isVisible());
     assert.ok(!await page.getByRole('button',{name:'Resend verification email'}).isVisible());
     if(width===1440||width===375||width===320){
-      let signedIn=false, syncMode='off', updates=0, localPDF=false, onlinePDF=false;
+      let signedIn=false, syncMode='off', updates=0, localPDF=false, onlinePDF=false, failNext=false, holdNext=null;
       await page.unroute('**/api/account/config');
       await page.route('**/api/account/config',route=>route.fulfill({json:{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'test-site'}}));
       await page.unroute('**/api/auth/get-session');
@@ -384,7 +384,11 @@ try {
       const providers=[{mode:'off',available:true},{mode:'orna_cloud',available:true},{mode:'google_drive',available:false},{mode:'evernote',available:false}];
       await page.route('**/api/products/orna/settings',async route=>{
         if(!signedIn){await route.fulfill({status:401,json:{error:'sign_in_required'}});return;}
-        if(route.request().method()==='POST'){const data=route.request().postDataJSON();syncMode=data.sync_mode;localPDF=data.sync_local_pdfs;onlinePDF=data.store_online_pdfs;updates++;}
+        if(route.request().method()==='POST'){
+          const hold=holdNext;holdNext=null;if(hold)await hold;
+          if(failNext){failNext=false;await route.fulfill({status:503,json:{error:'unavailable'}});return;}
+          const data=route.request().postDataJSON();syncMode=data.sync_mode;localPDF=data.sync_local_pdfs;onlinePDF=data.store_online_pdfs;updates++;
+        }
         await route.fulfill({json:{user_id:'reader',sync_mode:syncMode,sync_local_pdfs:localPDF,store_online_pdfs:onlinePDF,updated_at:100,providers}});
       });
       await page.goto(url+'/console/orna/');
@@ -442,19 +446,35 @@ try {
       assert.ok(await page.locator('input[value=off]').isChecked());
       assert.ok(await page.locator('input[value=google_drive]').isDisabled());
       assert.ok(await page.locator('input[value=evernote]').isDisabled());
-      assert.ok(await page.getByRole('button',{name:'Save changes'}).isDisabled());
+      assert.equal(await page.getByRole('button',{name:'Save changes'}).count(),0);
+      assert.equal(await page.getByText('PDF file uploads require a compatible Orna extension.',{exact:false}).count(),0);
+      assert.equal(await page.locator('.settings-nav-label').count(),0);
       const local=page.getByRole('switch',{name:'Sync local PDFs'}),online=page.getByRole('switch',{name:'Store online PDFs'});
       assert.ok(await local.isDisabled()&&await online.isDisabled());
       assert.ok(await page.getByRole('navigation',{name:'Orna settings'}).getByText('Cloud Sync').isVisible());
       const rows=await page.locator('.sync-option').evaluateAll(els=>els.map(el=>el.getBoundingClientRect().top));
       assert.ok(rows.every((y,i)=>i===0||y>rows[i-1]));
+      let release;holdNext=new Promise(resolve=>{release=resolve;});
+      const firstPost=page.waitForRequest(req=>req.url().endsWith('/api/products/orna/settings')&&req.method()==='POST');
       await page.locator('input[value=orna_cloud]').check();
+      await firstPost;
       assert.ok(await local.isEnabled()&&await online.isEnabled());
       await local.check();await online.check();
-      assert.ok(await page.getByRole('button',{name:'Save changes'}).isEnabled());
-      await page.getByRole('button',{name:'Save changes'}).click();
+      release();
       await page.getByText('Changes saved.',{exact:true}).waitFor();
-      assert.equal(updates,1);
+      assert.equal(updates,2);
+      assert.ok(localPDF&&onlinePDF);
+      failNext=true;
+      await online.uncheck();
+      await page.getByText('Unable to save settings.',{exact:false}).waitFor();
+      assert.ok(!await online.isChecked());
+      assert.ok(onlinePDF);
+      await page.getByRole('button',{name:'Retry'}).click();
+      await page.getByText('Changes saved.',{exact:true}).waitFor();
+      assert.equal(onlinePDF,false);
+      await online.check();
+      await page.getByText('Changes saved.',{exact:true}).waitFor();
+      assert.equal(onlinePDF,true);
       await page.reload();
       await page.getByRole('heading',{name:'Cloud Sync'}).waitFor();
       assert.ok(await page.locator('input[value=orna_cloud]').isChecked());
@@ -462,7 +482,6 @@ try {
       await page.screenshot({path:'artifacts/orna-settings-'+width+'.png',fullPage:true});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await page.locator('input[value=off]').check();
-      await page.getByRole('button',{name:'Save changes'}).click();
       await page.getByText('Changes saved.',{exact:true}).waitFor();
       assert.equal(syncMode,'off');
       await page.getByRole('link',{name:'All products'}).click();
