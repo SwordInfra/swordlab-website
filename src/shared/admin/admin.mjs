@@ -19,8 +19,8 @@ export async function accessAllowed(request,config){
 }
 
 const columns=`u.id,u.name,u.email,u.emailVerified AS email_verified,
-  u.createdAt AS created_at,u.updatedAt AS updated_at,
-  COALESCE(s.sync_mode,'off') AS sync_mode,s.updated_at AS sync_mode_updated_at,
+  u.createdAt AS created_at,
+  COALESCE(s.sync_mode,'off') AS sync_mode,
   (SELECT COUNT(*) FROM orna_progress p WHERE p.user_id=u.id) AS cloud_record_count,
   (SELECT MAX(p.updated_at) FROM orna_progress p WHERE p.user_id=u.id) AS last_cloud_sync_at`;
 const from='FROM user u LEFT JOIN orna_settings s ON s.user_id=u.id';

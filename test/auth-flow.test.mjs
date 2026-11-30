@@ -162,6 +162,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal(listResponse.headers.get('cache-control'),'no-store');
     const list=await listResponse.json();
     assert.equal(list.total,2);
+    assert.ok(list.users.every(u=>!('updated_at' in u)&&!('sync_mode_updated_at' in u)));
     assert.equal(list.users.find(u=>u.id===adminId).cloud_record_count,1);
     assert.equal(list.users.find(u=>u.id===adminId).sync_mode,'off');
     assert.equal(list.users.find(u=>u.id===otherUser).cloud_record_count,0);
@@ -173,7 +174,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const detail=await (await request(adminPath+'/'+encodeURIComponent(adminId),undefined,access)).json();
     assert.equal(detail.user.last_cloud_sync_at,123456);
     assert.equal(detail.user.cloud_record_count,1);
-    assert.deepEqual(Object.keys(detail.user).sort(),['id','name','email','email_verified','created_at','updated_at','sync_mode','sync_mode_updated_at','cloud_record_count','last_cloud_sync_at'].sort());
+    assert.deepEqual(Object.keys(detail.user).sort(),['id','name','email','email_verified','created_at','sync_mode','cloud_record_count','last_cloud_sync_at'].sort());
     assert.equal((await request(adminPath+'/missing',undefined,access)).status,404);
     assert.equal((await request(adminPath+'/missing')).status,403);
     await db.prepare('DELETE FROM user WHERE id=?').bind(otherUser).run();

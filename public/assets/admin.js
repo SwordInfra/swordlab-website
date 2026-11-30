@@ -51,8 +51,8 @@ async function detail(userId){
   try{
     const {user}=await get(api+'/'+encodeURIComponent(userId));if(id!==sequence)return;
     $('detail-title').textContent=user.name;$('detail-email').textContent=user.email;
-    fields('detail-account',[['User ID',user.id],['Email status',user.email_verified?'Verified':'Unverified'],['Registered',date(user.created_at)],['Account updated',date(user.updated_at)]]);
-    fields('detail-cloud',[['Sync mode',mode(user.sync_mode)],['Cloud records',count(user.cloud_record_count)],['Last cloud update',date(user.last_cloud_sync_at)],['Sync mode updated',date(user.sync_mode_updated_at)]]);
+    fields('detail-account',[['User ID',user.id],['Email status',user.email_verified?'Verified':'Unverified'],['Registered',date(user.created_at)]]);
+    fields('detail-cloud',[['Sync mode',mode(user.sync_mode)],['Cloud records',count(user.cloud_record_count)],['Last cloud update',date(user.last_cloud_sync_at)]]);
     $('admin-detail').hidden=false;status('');
   }catch(e){failed(e,id);}
 }

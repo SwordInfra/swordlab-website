@@ -5,7 +5,7 @@ The left navigation is product-scoped; additional products can add their own
 routes and read-only APIs. The Orna page lists all registered SwordLab accounts
 (including unverified accounts), searchable by name/email and paginated.
 Selecting a user displays account metadata, effective sync mode (missing settings
-means Off), settings update time, number of distinct cloud progress records,
+means Off), number of distinct cloud progress records,
 and the most recent server-stored progress update.
 
 Cloud counts do **not** measure the local library, third-party providers or
