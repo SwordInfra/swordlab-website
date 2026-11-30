@@ -17,3 +17,16 @@ export async function downloadMacOS(request,bucket){
     }});
   }catch{return unavailable(503);}
 }
+
+// The extension feed pointer is updated only after the immutable ZIP upload.
+export async function extensionVersion(request,bucket){
+  if(request.method!=='GET')return new Response(null,{status:405,headers:{...headers,Allow:'GET'}});
+  if(!bucket)return unavailable(503);
+  try{
+    const object=await bucket.head('orna/extension/update.json');
+    if(!object)return unavailable(404);
+    const version=/^attachment; filename=Orna-Extension-((?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2})\.json$/.exec(object.httpMetadata?.contentDisposition||'')?.[1];
+    if(!version||version.split('.').some(n=>Number(n)>65535)||!Number.isSafeInteger(object.size)||object.size<=0||object.size>16384)return unavailable(503);
+    return Response.json({version},{headers});
+  }catch{return unavailable(503);}
+}

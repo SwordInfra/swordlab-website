@@ -30,3 +30,27 @@ test('missing release or binding fails closed, with no public broken download',a
   assert.equal((await worker.fetch(new Request(url),{DOWNLOADS:{get:async()=>{throw Error('down')}}})).status,503);
   assert.equal((await worker.fetch(new Request(url),{DOWNLOADS:{get:async()=>({...metadata,httpMetadata:{},body:new Response(bytes).body})}})).status,503);
 });
+
+test('website reports the extension version independently of the installer file',async()=>{
+  let current='0.0.9';
+  const seen=[];
+  const env={DOWNLOADS:{head:async k=>{
+    seen.push(k);
+    if(k==='orna/extension/update.json')return {size:320,httpMetadata:{contentDisposition:'attachment; filename=Orna-Extension-'+current+'.json'}};
+    if(k===key)return metadata;
+    return null;
+  }}};
+  const versionURL='https://swordlab.dev/api/products/orna/download/version';
+  let r=await worker.fetch(new Request(versionURL),env);
+  assert.equal(r.status,200);assert.deepEqual(await r.json(),{version:'0.0.9'});
+  assert.equal(r.headers.get('cache-control'),'no-store');
+  current='0.0.10';
+  r=await worker.fetch(new Request(versionURL),env);
+  assert.deepEqual(await r.json(),{version:'0.0.10'});
+  r=await worker.fetch(new Request(url,{method:'HEAD'}),env);
+  assert.equal(r.headers.get('content-disposition'),'attachment; filename=Orna-Installer-0.0.1.dmg');
+  assert.deepEqual(seen,['orna/extension/update.json','orna/extension/update.json',key]);
+  assert.equal((await worker.fetch(new Request(versionURL,{method:'POST'}),env)).status,405);
+  assert.equal((await worker.fetch(new Request(versionURL),{DOWNLOADS:{head:async()=>null}})).status,404);
+  assert.equal((await worker.fetch(new Request(versionURL),{DOWNLOADS:{head:async()=>({size:3,httpMetadata:{contentDisposition:'attachment; filename=Orna-Installer-1.0.0.dmg'}})}})).status,503);
+});

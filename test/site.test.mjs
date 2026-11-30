@@ -203,3 +203,9 @@ test('admin page is routed through the Worker and excluded from indexing', async
   assert.match(html,/id="admin-list" hidden/);
   assert.match(html,/id="admin-detail" hidden/);
 });
+
+test('download page uses the extension version endpoint, never the native DMG filename',async()=>{
+  const js=await read('assets/site.js');
+  assert.match(js,/\/api\/products\/orna\/download\/version/);
+  assert.doesNotMatch(js,/Orna-Installer-|content-disposition/);
+});
