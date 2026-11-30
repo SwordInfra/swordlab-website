@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import worker from '../src/index.mjs';
+import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { digest } from '../src/shared/auth/extension.mjs';
 
 test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and logout',async()=>{
@@ -122,6 +123,60 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await (await request(pluginSettings,undefined,header)).json()).sync_mode,'orna_cloud');
     assert.equal((await request(webSettings,{sync_mode:'off'},{cookie})).status,200);
     assert.equal((await (await request(pluginSettings,undefined,header)).json()).sync_mode,'off');
+    // The administrator is an Access identity, not a SwordLab user.
+    const adminPath='/admin/api/orna/users';
+    const adminId=(await db.prepare('SELECT id FROM user WHERE email=?').bind(credentials.email).first()).id;
+    env.ASSETS={fetch:async()=>new Response('admin shell')};
+    assert.equal((await request(adminPath)).status,503);
+    env.ADMIN_ACCESS_TEAM_DOMAIN='https://test-team.cloudflareaccess.com';
+    env.ADMIN_ACCESS_AUD='a'.repeat(64);
+    const {publicKey,privateKey}=await generateKeyPair('RS256');
+    const jwk={...await exportJWK(publicKey),kid:'test-key',alg:'RS256',use:'sig'};
+    const previousFetch=globalThis.fetch;
+    globalThis.fetch=async(input,init)=>{
+      if(String(input)===env.ADMIN_ACCESS_TEAM_DOMAIN+'/cdn-cgi/access/certs')return Response.json({keys:[jwk]});
+      return previousFetch(input,init);
+    };
+    const sign=(aud=env.ADMIN_ACCESS_AUD,issuer=env.ADMIN_ACCESS_TEAM_DOMAIN,expiration='5m',key=privateKey)=>new SignJWT({email:'admin@unregistered.test',type:'app'}).setProtectedHeader({alg:'RS256',kid:'test-key'}).setIssuer(issuer).setAudience(aud).setSubject('access-user').setIssuedAt().setExpirationTime(expiration).sign(key);
+    const access={'cf-access-jwt-assertion':await sign()};
+    assert.equal((await request(adminPath)).status,403);
+    assert.equal((await request(adminPath,undefined,{cookie})).status,403);
+    assert.equal((await request(adminPath,undefined,header)).status,403);
+    assert.equal((await request('/admin/orna/',undefined,{'cf-access-authenticated-user-email':'admin@unregistered.test'})).status,403);
+    assert.equal((await request('/admin/')).status,403);
+    for(const token of ['fake',await sign('wrong-audience'),await sign(undefined,'https://evil.cloudflareaccess.com'),await sign(undefined,undefined,'-1m'),await sign(undefined,undefined,'5m',(await generateKeyPair('RS256')).privateKey)]){
+      assert.equal((await request(adminPath,undefined,{'cf-access-jwt-assertion':token})).status,403);
+    }
+    assert.equal((await worker.fetch(new Request('https://preview.example.test'+adminPath,{headers:access}),env,ctx)).status,403);
+    assert.equal((await request('/api/admin/orna/users',undefined,access)).status,404);
+    assert.equal((await request(adminPath,{},access)).status,405);
+    assert.equal((await request('/admin/',undefined,access)).status,302);
+    assert.equal((await request('/admin/orna/',undefined,access)).status,200);
+    assert.equal((await request('/admin/orna/',undefined,access)).headers.get('cache-control'),'no-store');
+    const otherUser='other-test-user';
+    await db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,?,?,?)').bind(otherUser,'Other <script>','other@example.test',0,Date.now(),Date.now()).run();
+    await db.prepare('INSERT INTO orna_progress VALUES (?,?,?,?,?,?,?)').bind(adminId,'a'.repeat(43),5,1,crypto.randomUUID(),crypto.randomUUID(),123456).run();
+    await db.prepare('INSERT INTO orna_settings VALUES (?,?,?)').bind(otherUser,'orna_cloud',12345).run();
+    const listResponse=await request(adminPath,undefined,access);
+    assert.equal(listResponse.status,200);
+    assert.equal(listResponse.headers.get('cache-control'),'no-store');
+    const list=await listResponse.json();
+    assert.equal(list.total,2);
+    assert.equal(list.users.find(u=>u.id===adminId).cloud_record_count,1);
+    assert.equal(list.users.find(u=>u.id===adminId).sync_mode,'off');
+    assert.equal(list.users.find(u=>u.id===otherUser).cloud_record_count,0);
+    assert.equal(list.users.find(u=>u.id===otherUser).sync_mode,'orna_cloud');
+    assert.equal((await (await request(adminPath+'?q=OTHER',undefined,access)).json()).total,1);
+    assert.equal((await (await request(adminPath+'?q=%25',undefined,access)).json()).total,0);
+    assert.equal((await (await request(adminPath+'?limit=1&page=2',undefined,access)).json()).users.length,1);
+    assert.equal((await request(adminPath+'?limit=10000',undefined,access)).status,400);
+    const detail=await (await request(adminPath+'/'+encodeURIComponent(adminId),undefined,access)).json();
+    assert.equal(detail.user.last_cloud_sync_at,123456);
+    assert.equal(detail.user.cloud_record_count,1);
+    assert.deepEqual(Object.keys(detail.user).sort(),['id','name','email','email_verified','created_at','updated_at','sync_mode','sync_mode_updated_at','cloud_record_count','last_cloud_sync_at'].sort());
+    assert.equal((await request(adminPath+'/missing',undefined,access)).status,404);
+    assert.equal((await request(adminPath+'/missing')).status,403);
+    await db.prepare('DELETE FROM user WHERE id=?').bind(otherUser).run();
     const stored=await db.prepare('SELECT token_hash FROM extension_session').first();
     assert.equal(stored.token_hash,await digest(token));
     assert.equal((await request('/api/orna/v1/account/logout',{},header)).status,200);

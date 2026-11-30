@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex, nofollow">
+  <title>Orna User Management — SwordLab Admin</title>
+  <link rel="icon" href="/assets/swordlab.svg">
+  <script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/admin.css"><script type="module" src="/assets/admin.js"></script>
+</head>
+<body class="admin-page">
+  <header class="admin-header">
+    <a class="wordmark" href="/admin/"><img src="/assets/swordlab.svg" alt=""><span class="brand-sword">Sword</span>Lab</a>
+    <span class="admin-label">Admin</span>
+    <a class="admin-exit" href="/console/">Exit admin ↗</a>
+  </header>
+  <div class="admin-layout">
+    <aside class="admin-sidebar">
+      <p class="admin-kicker">PRODUCTS</p>
+      <nav aria-label="Product administration">
+        <a href="/admin/orna/" aria-current="page"><img src="/assets/orna.png" width="26" height="26" alt=""> Orna <span aria-hidden="true">›</span></a>
+      </nav>
+    </aside>
+    <main class="admin-main">
+      <div class="admin-heading"><div><p class="admin-kicker">ORNA / ADMINISTRATION</p><h1>User management</h1><p class="admin-muted">Registered SwordLab accounts and Orna Cloud activity.</p></div></div>
+      <p id="admin-status" role="status" aria-live="polite">Loading users…</p>
+      <button id="admin-retry" class="secondary" hidden>Retry</button>
+      <section id="admin-list" hidden aria-labelledby="users-title">
+        <div class="admin-panel">
+          <div class="admin-panel-head"><div><h2 id="users-title">Users</h2><p id="admin-total" class="admin-muted"></p></div>
+            <form id="admin-search"><label for="search-query" class="visually-hidden">Search name or email</label><input id="search-query" type="search" placeholder="Search name or email" maxlength="254"><button type="submit">Search</button></form>
+          </div>
+          <div class="admin-table-wrap" tabindex="0" role="region" aria-label="Users table">
+            <table><thead><tr><th scope="col">User</th><th scope="col">Email status</th><th scope="col">Registered</th><th scope="col">Sync mode</th><th scope="col">Cloud records</th><th scope="col">Last cloud update</th></tr></thead><tbody id="admin-rows"></tbody></table>
+          </div>
+          <div class="admin-pagination"><span id="admin-page-label"></span><button id="admin-prev" type="button">Previous</button><button id="admin-next" type="button">Next</button></div>
+        </div>
+        <p class="admin-muted admin-note">All registered accounts are shown. Cloud records count only server-stored progress entries, not local library items or third-party records.</p>
+      </section>
+      <section id="admin-detail" hidden aria-labelledby="detail-title">
+        <button class="admin-back" id="admin-back" type="button">← All users</button>
+        <div class="admin-panel admin-detail-panel">
+          <p class="admin-kicker">ACCOUNT DETAILS</p><h2 id="detail-title"></h2><p id="detail-email" class="admin-muted"></p>
+          <dl id="detail-account" class="admin-detail-grid"></dl>
+          <h3>Orna Cloud</h3><dl id="detail-cloud" class="admin-detail-grid"></dl>
+          <p class="admin-muted admin-note">Reading content, local library records, and credentials are not available here.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
 import { downloadMacOS } from './products/orna/download.mjs';
 import {getSettings,setSettings,supportedMode} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
@@ -53,6 +54,21 @@ async function human(token,env,request) {
 }
 async function handle(request,env,ctx) {
   const url=new URL(request.url),path=url.pathname,origin=url.origin;
+  const adminPage=path==='/admin'||path.startsWith('/admin/');
+  if(path==='/api/admin'||path.startsWith('/api/admin/'))return error(404,'not_found');
+  if(adminPage){
+    if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
+    const config=accessConfig(env);
+    if(!env.AUTH_DB||!config)return error(503,'admin_unavailable');
+    if(!await accessAllowed(request,config))return error(403,'access_required');
+    if(path==='/admin/api'||path.startsWith('/admin/api/'))return adminRequest(request,env.AUTH_DB);
+    if(!['GET','HEAD'].includes(request.method))return error(405,'method_not_allowed');
+    if(path==='/admin'||path==='/admin/')return new Response(null,{status:302,headers:{Location:'/admin/orna/','Cache-Control':'no-store'}});
+    const response=await env.ASSETS.fetch(request);
+    const headers=new Headers(response.headers);
+    headers.set('Cache-Control','no-store');headers.set('X-Robots-Tag','noindex, nofollow');
+    return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+  }
   if(!path.startsWith('/api/'))return env.ASSETS.fetch(request);
   if(path==='/api/products/orna/download/macos')return downloadMacOS(request,env.DOWNLOADS);
   const accountAvailable=!!(env.AUTH_DB&&env.BETTER_AUTH_SECRET?.length>=32);

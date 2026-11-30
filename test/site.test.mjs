@@ -193,3 +193,13 @@ test('download navigation is product-scoped and the download page offers a live 
   assert.match(download, /Do not uninstall/);
   assert.match(download, /not notarized/);
 });
+
+test('admin page is routed through the Worker and excluded from indexing', async () => {
+  const config=JSON.parse(await readFile(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
+  assert.ok(config.assets.run_worker_first.includes('/admin'));
+  assert.ok(config.assets.run_worker_first.includes('/admin/*'));
+  const html=await read('admin/orna/index.html');
+  assert.match(html,/name="robots" content="noindex, nofollow"/);
+  assert.match(html,/id="admin-list" hidden/);
+  assert.match(html,/id="admin-detail" hidden/);
+});
