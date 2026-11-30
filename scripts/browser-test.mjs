@@ -15,6 +15,51 @@ try {
   }
   await mkdir('artifacts',{recursive:true});
   browser = await chromium.launch({headless:true});
+  for(const width of [1440,375]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    const users=Array.from({length:26},(_,i)=>({id:'user-'+i,name:i===0?'<script>Reader</script>':'Reader '+i,email:'reader'+i+'@example.test',email_verified:i%2===0,created_at:1796000000000,updated_at:1796000000000,sync_mode:i===0?'orna_cloud':'off',cloud_record_count:i===0?12:0,last_cloud_sync_at:i===0?1796000000000:null,sync_mode_updated_at:null}));
+    let forbidden=false;
+    await page.route('**/api/admin/orna/users**',route=>{
+      const request=new URL(route.request().url());
+      if(forbidden)return route.fulfill({status:403,json:{error:'forbidden'}});
+      if(request.pathname.endsWith('/users')){
+        const q=request.searchParams.get('q'),p=Number(request.searchParams.get('page')),limit=Number(request.searchParams.get('limit'));
+        const matched=users.filter(u=>(u.name+' '+u.email).toLowerCase().includes(q.toLowerCase()));
+        return route.fulfill({json:{users:matched.slice((p-1)*limit,p*limit),total:matched.length,page:p,limit}});
+      }
+      return route.fulfill({json:{user:users.find(u=>request.pathname.endsWith('/'+u.id))}});
+    });
+    await page.goto(url+'/admin/orna/');
+    await page.getByText('26 registered accounts',{exact:true}).waitFor();
+    assert.equal(await page.locator('#admin-rows tr').count(),25);
+    assert.equal(await page.locator('#admin-rows script').count(),0);
+    await page.getByRole('button',{name:'Next'}).click();
+    await page.getByText('Page 2 of 2').waitFor();
+    assert.equal(await page.locator('#admin-rows tr').count(),1);
+    await page.getByRole('button',{name:'Previous'}).click();
+    await page.getByText('Page 1 of 2').waitFor();
+    await page.getByRole('searchbox',{name:'Search name or email'}).fill('reader0@');
+    await page.getByRole('button',{name:'Search',exact:true}).click();
+    await page.getByText('1 registered account',{exact:true}).waitFor();
+    assert.ok(await page.getByRole('link',{name:'<script>Reader</script>'}).isVisible());
+    await page.getByRole('searchbox').fill('');
+    await page.getByRole('button',{name:'Search',exact:true}).click();
+    await page.getByText('26 registered accounts',{exact:true}).waitFor();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.screenshot({path:'artifacts/admin-users-'+width+'.png',fullPage:true});
+    await page.getByRole('link',{name:'<script>Reader</script>'}).click();
+    await page.locator('#detail-title').waitFor();
+    assert.equal(await page.locator('#detail-title').innerText(),'<script>Reader</script>');
+    assert.match(await page.locator('#detail-cloud').innerText(),/Orna Cloud[\s\S]*12/);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.screenshot({path:'artifacts/admin-user-detail-'+width+'.png',fullPage:true});
+    await page.getByRole('button',{name:'All users'}).click();
+    await page.getByText('26 registered accounts',{exact:true}).waitFor();
+    forbidden=true;await page.reload();
+    await page.getByText('Administrator access required.').waitFor();
+    assert.ok(!await page.locator('#admin-list').isVisible());
+    await page.close();
+  }
   for(const width of [640,375]){
     const page=await browser.newPage({viewport:{width,height:900}});
     const email=accountEmail('welcome');
