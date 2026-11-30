@@ -374,3 +374,50 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .availability-side .orna-direct-download a.primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 14px; border-radius: 9px; color: white; text-decoration: none; }
 .orna-direct-download details { font-size: 13px; color: var(--muted-strong); margin-bottom: 12px; }
 .orna-direct-download summary { cursor: pointer; }
+
+/* Orna product navigation and dedicated download page. */
+.nav nav > .nav-download { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border: 1px solid transparent; border-radius: 8px; background: var(--button); color: white; white-space: nowrap; }
+.nav nav > .nav-download:hover, .nav nav > .nav-download[aria-current="page"] { background: var(--button-hover); color: white; }
+.nav-download svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.download-page { max-width: 860px; padding-block: 48px 72px; }
+.download-back { margin-top: 0; }
+.download-intro { margin: 35px 0 32px; }
+.download-intro h1 { margin: 18px 0 10px; font-size: clamp(36px, 6vw, 58px); letter-spacing: -.055em; line-height: 1.15; }
+.download-intro h1 em { color: var(--accent); font-style: normal; }
+.download-intro .lede { margin: 0; }
+.download-card { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 30px; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--surface); }
+.download-platform { display: flex; align-items: center; gap: 20px; min-width: 0; }
+.download-platform-icon { display: grid; place-items: center; flex: none; width: 64px; height: 64px; border: 1px solid var(--line-strong); border-radius: 15px; background: var(--accent-soft); color: var(--accent); }
+.download-platform-icon svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.download-platform h2, .download-instructions h2 { margin: 0 0 5px; font-size: 23px; letter-spacing: -.025em; }
+.download-platform p, .download-card-action p { margin: 3px 0; font-size: 13px; color: var(--muted); }
+.download-card-action { text-align: right; }
+.download-card-action .primary { white-space: nowrap; }
+.download-card-action #orna-direct-download { margin: 0; }
+.download-version { font-variant-numeric: tabular-nums; }
+.download-instructions { margin-top: 48px; }
+.download-steps { list-style: decimal-leading-zero; padding-left: 30px; }
+.download-steps li { padding: 15px 0 15px 8px; border-bottom: 1px solid var(--line); }
+.download-steps li::marker { color: var(--accent); font-weight: 650; }
+.download-steps h3 { margin: 0 0 5px; font-size: 16px; }
+.download-steps p, .download-note { margin: 0; color: var(--muted-strong); font-size: 14px; }
+.download-steps code { overflow-wrap: anywhere; color: var(--accent); }
+.download-note { margin-top: 16px; }
+@media (max-width: 600px) {
+  .nav:has(.nav-download) > nav { gap: 7px; }
+  .download-card { flex-direction: column; align-items: stretch; padding: 22px; }
+  .download-card-action { text-align: left; }
+  .download-card-action .primary { width: 100%; }
+}
+@media (max-width: 440px) {
+  .nav:has(.nav-download) > nav { gap: 5px; font-size: 12px; }
+  .nav nav > .nav-download { gap: 4px; padding: 7px 8px; }
+  .nav-download svg { display: none; }
+  .nav:has(.nav-download) .theme-toggle { width: 32px; height: 32px; }
+  .download-platform { gap: 12px; }
+  .download-platform-icon { width: 48px; height: 48px; }
+}
+@media (max-width: 360px) {
+  .nav:has(.nav-download) > nav { gap: 3px; }
+  .nav nav > .nav-download, .nav:has(.nav-download) .nav-signup { padding-inline: 6px; }
+}

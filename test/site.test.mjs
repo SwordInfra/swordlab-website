@@ -5,7 +5,7 @@ const read = path => readFile(new URL('../public/'+path, import.meta.url), 'utf8
 test('home and permanent product route share the current landing design', async () => {
   const home = await read('index.html');
   const product = await read('products/orna/index.html');
-  assert.equal(product, home.replace('https://swordlab.dev/"', 'https://swordlab.dev/products/orna/"').replace('SwordLab - Software, designed with humanity', 'Orna - SwordLab').replace('SwordLab creates software designed with humanity. Discover our products, starting with Orna.', 'Orna by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
+  assert.equal(product.replace(/^.*class="nav-download".*\n/m, ''), home.replace('https://swordlab.dev/"', 'https://swordlab.dev/products/orna/"').replace('SwordLab - Software, designed with humanity', 'Orna - SwordLab').replace('SwordLab creates software designed with humanity. Discover our products, starting with Orna.', 'Orna by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
   assert.match(home, /<title>SwordLab - Software, designed with humanity<\/title>/);
   assert.match(product, /<title>Orna - SwordLab<\/title>/);
   await assert.rejects(access(new URL('../public/products/weblibrary/', import.meta.url)), {code:'ENOENT'});
@@ -19,7 +19,7 @@ test('home and permanent product route share the current landing design', async 
   assert.doesNotMatch(product, /WebLibrary|WebReader/);
 });
 test('internal links resolve and anchors exist', async () => {
-  for (const page of ['index.html','products/orna/index.html','privacy/index.html']) {
+  for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','privacy/index.html']) {
     const html = await read(page);
     for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
       if (link === '/api/products/orna/download/macos') continue; // Covered by orna-download.test.mjs.
@@ -43,7 +43,7 @@ test('published privacy content states opt-in progress sync and privacy boundari
 });
 
 test('both landing and policy pages load the shared theme initializer', async () => {
-  for (const page of ['index.html','products/orna/index.html','privacy/index.html']) {
+  for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','privacy/index.html']) {
     const html=await read(page);
     assert.match(html, /<script src="\/assets\/theme.js"><\/script>/);
     assert.match(html, /class="theme-toggle"/);
@@ -117,7 +117,7 @@ test('SwordLab uses the approved purple folded sword mark on every page', async 
   assert.match(svg, /id="swordRight"/);
   assert.match(svg, /id="upperFold"/);
   assert.doesNotMatch(svg, /<rect|<image/);
-  for (const page of ['index.html','products/orna/index.html','privacy/index.html','account/index.html']) {
+  for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','privacy/index.html','account/index.html']) {
     const html = await read(page);
     assert.match(html, /rel="icon" href="\/assets\/swordlab.svg"/);
     assert.match(html, /class="wordmark"[^>]*><img src="\/assets\/swordlab.svg"/);
@@ -155,7 +155,7 @@ test('verification resend is part of the dedicated post-registration panel', asy
 });
 
 
-test('macOS download is hidden until the public signed artifact is available', async () => {
+test('macOS download is hidden until the public artifact is available', async () => {
   for(const page of ['index.html','products/orna/index.html']){
     const html=await read(page);
     assert.match(html,/id="orna-direct-download" hidden/);
@@ -165,4 +165,27 @@ test('macOS download is hidden until the public signed artifact is available', a
   const js=await read('assets/site.js');
   assert.match(js,/method: 'HEAD'/);
   assert.match(js,/response\.ok && response\.headers\.get\('content-type'\) === 'application\/x-apple-diskimage'/);
+});
+
+test('download navigation is product-scoped and the download page offers a live release and installation guidance', async () => {
+  const header = html => html.slice(0, html.indexOf('</header>'));
+  const home = await read('index.html');
+  assert.doesNotMatch(header(home), /nav-download|>Download</);
+  for (const page of ['index.html','products/orna/index.html']) {
+    assert.match(await read(page), /class="secondary" href="\/products\/orna\/download\/">Download Orna/);
+  }
+  for (const page of ['products/orna/index.html','products/orna/download/index.html']) {
+    assert.match(header(await read(page)), /class="nav-download" href="\/products\/orna\/download\/"/);
+  }
+  const download = await read('products/orna/download/index.html');
+  assert.match(header(download), /aria-current="page"/);
+  assert.match(download, /id="orna-direct-download" hidden/);
+  assert.match(download, /id="orna-download-version"/);
+  assert.match(download, /id="orna-download-status"[^>]*role="status"/);
+  assert.match(download, /macOS 12\+ · Apple silicon &amp; Intel/);
+  assert.match(download, /href="\/api\/products\/orna\/download\/macos"/);
+  assert.match(download, /Developer mode/);
+  assert.match(download, /Load unpacked/);
+  assert.match(download, /Do not uninstall/);
+  assert.match(download, /not notarized/);
 });
