@@ -212,17 +212,18 @@ try {
     assert.equal(await root.getAttribute('data-theme'),width===1440||width===375||width===320?'light':'dark');
     // Exercise the account state machine against deterministic API fixtures.
     let registered=false, resendCount=0;
+    const signupEmailFails=width===375;
     await page.route('**/api/account/config', route=>route.fulfill({json:{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'test-site'}}));
     await page.route('**/api/auth/get-session', route=>route.fulfill({json:null}));
     await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit', route=>route.fulfill({contentType:'application/javascript',body:'window.turnstile={render:(_,opts)=>{window.challengeOptions=opts;opts.callback("test-token");return 1},remove:()=>{},reset:()=>{}};'}));
     await page.route('**/api/auth/sign-up/email', async route=>{
       assert.equal(route.request().postDataJSON().email,'reader@example.test');
       assert.equal(route.request().postDataJSON().turnstileToken,'test-token');
-      registered=true;await route.fulfill({json:{status:'check_email'}});
+      registered=true;await route.fulfill(signupEmailFails?{status:503,json:{error:'email_unavailable'}}:{json:{status:'check_email'}});
     });
     await page.route('**/api/auth/send-verification-email', async route=>{
       assert.equal(route.request().postDataJSON().email,'reader@example.test');
-      resendCount++;await route.fulfill({json:{status:'check_email'}});
+      resendCount++;await route.fulfill(resendCount===1?{status:503,json:{error:'email_unavailable'}}:{json:{status:'check_email'}});
     });
     await page.goto(url+'/account/');
     await assertStudioMark();
@@ -256,7 +257,11 @@ try {
     await page.getByRole('button',{name:'Create account'}).click();
     await page.getByRole('heading',{name:'Check your inbox'}).waitFor();
     assert.ok(registered);
-    assert.equal(await page.locator('#verification-address').innerText(),'A verification link has been sent to reader@example.test. It expires in one hour.');
+    assert.equal(await page.locator('#verification-address').innerText(),'Check reader@example.test for your verification link. It expires in one hour.');
+    if(signupEmailFails){
+      await page.getByText('Email delivery is temporarily unavailable. Use Resend to request a new link.',{exact:true}).waitFor();
+      assert.equal(await page.locator('#account-message').getAttribute('data-tone'),'error');
+    }
     assert.equal(await page.locator('#verification-address strong').innerText(),'reader@example.test');
     assert.ok(!await page.locator('#account-intro').isVisible());
     assert.ok(await page.getByText("Can't find it? Check your spam folder.",{exact:true}).isVisible());
@@ -267,9 +272,13 @@ try {
     assert.ok(Math.abs(style.width-style.parent)<2);
     assert.equal(style.bg, await page.locator('#account-form .primary').evaluate(el=>getComputedStyle(el).backgroundColor));
     await resend.click();
+    await page.getByText('Email delivery is temporarily unavailable. Please try again later.',{exact:true}).waitFor();
+    assert.equal(await page.locator('#account-message').getAttribute('data-tone'),'error');
+    assert.equal(resendCount,1);
+    await resend.click();
     await page.getByText('Verification link requested.',{exact:false}).waitFor();
     assert.equal(await page.locator('#account-message').getAttribute('data-tone'),'success');
-    assert.equal(resendCount,1);
+    assert.equal(resendCount,2);
     if(width===1440||width===375)await page.screenshot({path:'artifacts/verification-'+width+'.png'});
     await page.getByRole('button',{name:'Sign in',exact:true}).click();
     assert.ok(await page.getByRole('heading',{name:'Sign in',exact:true}).isVisible());
