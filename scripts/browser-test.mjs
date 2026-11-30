@@ -497,6 +497,7 @@ try {
       await disableDialog.getByRole('button',{name:'Disable Cloud Sync',exact:true}).click();
       await page.getByText('Changes saved.',{exact:true}).waitFor();
       assert.equal(syncMode,'off');
+      await page.locator('#sync-message').waitFor({state:'hidden',timeout:5000});
       await page.getByRole('link',{name:'All products'}).click();
       await page.getByRole('heading',{name:'Your products'}).waitFor();
       signedIn=false;

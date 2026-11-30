@@ -5,7 +5,14 @@ let current=null,loading=false,saving=false,uncertain=false,version=null,accepte
 const path='/api/products/orna/settings';
 const validMode=mode=>['off','orna_cloud'].includes(mode);
 function signIn(){location.replace('/account/?product=orna');}
-function say(text,tone='info'){message.textContent=text;message.hidden=!text;message.dataset.tone=tone;}
+let messageTimer=null;
+function say(text,tone='info'){
+  if(messageTimer!==null){clearTimeout(messageTimer);messageTimer=null;}
+  message.textContent=text;message.hidden=!text;message.dataset.tone=tone;
+  if(text&&tone==='success'){
+    messageTimer=setTimeout(()=>{messageTimer=null;say('');},3000);
+  }
+}
 const preferences=value=>({sync_mode:value.sync_mode,sync_local_pdfs:value.sync_local_pdfs,store_online_pdfs:value.store_online_pdfs});
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function selection(){return preferences({sync_mode:form.elements.sync_mode.value,sync_local_pdfs:form.elements.sync_local_pdfs.checked,store_online_pdfs:form.elements.store_online_pdfs.checked});}

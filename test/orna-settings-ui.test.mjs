@@ -21,10 +21,13 @@ async function setup(){
     if(options.method==='GET')return Response.json({...stored,providers});
     return new Promise(resolve=>posts.push({data:JSON.parse(options.body),complete(ok=true){if(ok)stored={...stored,...this.data,updated_at:(stored.updated_at??0)+1};resolve(ok?Response.json({...stored,providers}):new Response(null,{status:503}));}}));
   };
-  const run=new Function('document','fetch','location','return (async()=>{'+await read('assets/orna-settings.js')+'})()');
-  await run({getElementById:id=>nodes[id]},fetch,{replace(){throw Error('unexpected redirect');}});
+  const timers=new Map();let nextTimer=0;
+  const setTimer=(fn,ms)=>{const id=++nextTimer;timers.set(id,{fn,ms});return id;};
+  const clearTimer=id=>timers.delete(id);
+  const run=new Function('document','fetch','location','setTimeout','clearTimeout','return (async()=>{'+await read('assets/orna-settings.js')+'})()');
+  await run({getElementById:id=>nodes[id]},fetch,{replace(){throw Error('unexpected redirect');}},setTimer,clearTimer);
   const change=()=>form.onchange();
-  return {nodes,posts,local,online,change,select(value){for(const r of radios)r.checked=r.value===value;change();}};
+  return {nodes,posts,local,online,change,timers,select(value){for(const r of radios)r.checked=r.value===value;change();}};
 }
 test('Orna settings contain no manual save, compatibility disclaimer or redundant navigation label',async()=>{
   const html=await read('console/orna/index.html');
@@ -71,4 +74,30 @@ test('settings autosave serializes rapid edits and retries failed writes without
   assert.deepEqual(ui.posts[4].data,{sync_mode:'off',sync_local_pdfs:true,store_online_pdfs:false,confirm_disable:true,expected_updated_at:3});
   ui.posts[4].complete();await tick();
   assert.equal(ui.posts.length,5);
+});
+
+test('successful saves dismiss after three seconds without hiding later errors or saving messages',async()=>{
+  const ui=await setup(),message=ui.nodes['sync-message'];
+  ui.select('orna_cloud');ui.nodes['sync-confirm-action'].onclick();
+  assert.equal(message.textContent,'Saving…');
+  assert.equal(ui.timers.size,0);
+  ui.posts[0].complete();await tick();
+  assert.equal(message.textContent,'Changes saved.');
+  assert.equal(message.hidden,false);
+  assert.equal(ui.timers.size,1);
+  const first=[...ui.timers.values()][0];
+  assert.equal(first.ms,3000);
+  ui.local.checked=true;ui.change();
+  assert.equal(ui.timers.size,0);
+  assert.equal(message.textContent,'Saving…');
+  ui.posts[1].complete(false);await tick();
+  assert.equal(message.dataset.tone,'error');
+  assert.equal(ui.timers.size,0);
+  ui.nodes['sync-retry'].onclick();
+  ui.posts[2].complete();await tick();
+  const [id,timer]=[...ui.timers.entries()][0];
+  assert.equal(timer.ms,3000);
+  ui.timers.delete(id);timer.fn();
+  assert.equal(message.hidden,true);
+  assert.equal(message.textContent,'');
 });
