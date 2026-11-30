@@ -368,3 +368,9 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .nav nav > .nav-signup:hover { border-color: var(--accent); }
 .nav-account { white-space: nowrap; }
 @media (max-width: 440px) { .nav nav > .nav-signup { padding: 6px 8px; } }
+
+
+.orna-direct-download { margin: 16px 0; }
+.availability-side .orna-direct-download a.primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 14px; border-radius: 9px; color: white; text-decoration: none; }
+.orna-direct-download details { font-size: 13px; color: var(--muted-strong); margin-bottom: 12px; }
+.orna-direct-download summary { cursor: pointer; }

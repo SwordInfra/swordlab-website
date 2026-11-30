@@ -39,5 +39,11 @@
   "vars": {
     "AUTH_ORIGIN": "https://swordlab.dev",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAGYYXbKGLvK1wvcE"
-  }
+  },
+  "r2_buckets": [
+    {
+      "binding": "DOWNLOADS",
+      "bucket_name": "swordlab-downloads"
+    }
+  ]
 }

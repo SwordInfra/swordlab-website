@@ -20,3 +20,13 @@ if (menu) {
     if (!menu.contains(event.relatedTarget)) setOpen(false);
   });
 }
+
+
+const macDownload = document.querySelector('#orna-direct-download');
+if (macDownload) {
+  fetch('/api/products/orna/download/macos', { method: 'HEAD', cache: 'no-store' })
+    .then(response => {
+      if (response.ok && response.headers.get('content-type') === 'application/x-apple-diskimage') macDownload.hidden = false;
+    })
+    .catch(() => {}); // No public link until the signed release is available.
+}
