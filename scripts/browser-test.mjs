@@ -19,7 +19,7 @@ try {
     const page=await browser.newPage({viewport:{width,height:900}});
     const users=Array.from({length:26},(_,i)=>({id:'user-'+i,name:i===0?'<script>Reader</script>':'Reader '+i,email:'reader'+i+'@example.test',email_verified:i%2===0,created_at:1796000000000,updated_at:1796000000000,sync_mode:i===0?'orna_cloud':'off',cloud_record_count:i===0?12:0,last_cloud_sync_at:i===0?1796000000000:null,sync_mode_updated_at:null}));
     let forbidden=false;
-    await page.route('**/api/admin/orna/users**',route=>{
+    await page.route('**/admin/api/orna/users**',route=>{
       const request=new URL(route.request().url());
       if(forbidden)return route.fulfill({status:403,json:{error:'forbidden'}});
       if(request.pathname.endsWith('/users')){

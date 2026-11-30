@@ -15,31 +15,44 @@ device identifiers are exposed. The dashboard cannot modify or delete accounts.
 
 ## Authorization and deployment
 
-The Worker requires a verified Better Auth web session and an exact user ID in
-the comma-separated `ADMIN_USER_IDS` Worker secret, for both page routes and
-every API request. A plugin bearer token cannot grant admin access. Missing
-configuration denies all users; registration cannot assign admin privileges.
-The Worker handles admin paths before static assets; responses are not cached.
-Use only trusted, owner-confirmed account IDs. Do not add ordinary users.
+Administration uses Cloudflare Zero Trust Access exclusively. It does not
+require a SwordLab account, a separate login, or an application-managed
+administrator allowlist.
 
-No database migration is required. After the intended admin has registered and
-verified their SwordLab account, an authorized operator can look up their
-immutable ID in D1 (replace the example address with the confirmed address):
+Before deploying, create one self-hosted Access application protecting both
+`swordlab.dev/admin` and `swordlab.dev/admin/*` with the same audience tag.
+Configure its Allow policy for administrators only; do not use Bypass or
+Everyone. All management APIs are under the protected path. The old
+`/api/admin/*` prefix always returns 404.
+
+The Worker independently validates the Access-issued JWT (RS256 signature,
+issuer, audience and expiry) on every page and API request. Static Assets
+Workers do not receive the native Access context. Configure the application
+identifiers using Worker secrets (not a list of administrator identities):
 
 ```sh
-npx wrangler d1 execute swordlab-db-auth --remote --command "SELECT id FROM user WHERE email='owner@example.com' AND emailVerified=1"
-npx wrangler secret put ADMIN_USER_IDS
+npx wrangler secret put ADMIN_ACCESS_TEAM_DOMAIN
+# Enter https://<team>.cloudflareaccess.com
+npx wrangler secret put ADMIN_ACCESS_AUD
+# Enter the Application Audience (AUD) tag of the /admin Access application.
 ```
 
-Paste the verified ID (or comma-separated IDs for multiple approved admins).
-Do not commit this allowlist or bind production account data to branch previews.
-Deploy reviewed main as usual. Verify that the owner can access /admin/ and
-that a regular account gets 403; an anonymous visitor is redirected to sign in.
-Remove an ID from the secret to revoke its admin access.
+The identifiers are available in the Zero Trust dashboard. If either is missing,
+admin access fails closed. Requests to alternate hostnames are rejected, and
+ordinary SwordLab cookies, extension tokens and unsigned identity headers do
+not authorize admin access. Admin responses are not cached. No database
+migration is required. Keep production bindings out of previews.
+
+After deployment, verify the Access login opens for an anonymous browser, an
+allowed identity can open the dashboard without a SwordLab account, and an
+unauthorized identity cannot access either pages or APIs. Revoke admin access
+by editing the Cloudflare Access policy, not the Worker.
+
+See [Cloudflare JWT validation](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/).
 
 ## Read-only endpoints
 
-- GET /api/admin/orna/users — optional q, page (default 1), limit (default 25,
+- GET /admin/api/orna/users — optional q, page (default 1), limit (default 25,
   maximum 100); returns matching users and total count.
-- GET /api/admin/orna/users/:id — returns one account with the same aggregate
+- GET /admin/api/orna/users/:id — returns one account with the same aggregate
   data, or 404. All queries are parameterized.

@@ -1,4 +1,4 @@
-import { adminAllowed, adminRequest } from './shared/admin/admin.mjs';
+import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
 import { downloadMacOS } from './products/orna/download.mjs';
 import {getSettings,setSettings,supportedMode} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
@@ -55,17 +55,13 @@ async function human(token,env,request) {
 async function handle(request,env,ctx) {
   const url=new URL(request.url),path=url.pathname,origin=url.origin;
   const adminPage=path==='/admin'||path.startsWith('/admin/');
-  const adminAPI=path==='/api/admin'||path.startsWith('/api/admin/');
-  if(adminPage||adminAPI){
-    if(!env.AUTH_DB||!(env.BETTER_AUTH_SECRET?.length>=32))return error(503,'account_unavailable');
+  if(path==='/api/admin'||path.startsWith('/api/admin/'))return error(404,'not_found');
+  if(adminPage){
     if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
-    const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
-    if(!session?.user.emailVerified){
-      if(adminPage)return new Response(null,{status:302,headers:{Location:'/account/?view=admin','Cache-Control':'no-store'}});
-      return error(401,'sign_in_required');
-    }
-    if(!adminAllowed(env,session.user))return error(403,'forbidden');
-    if(adminAPI)return adminRequest(request,env.AUTH_DB);
+    const config=accessConfig(env);
+    if(!env.AUTH_DB||!config)return error(503,'admin_unavailable');
+    if(!await accessAllowed(request,config))return error(403,'access_required');
+    if(path==='/admin/api'||path.startsWith('/admin/api/'))return adminRequest(request,env.AUTH_DB);
     if(!['GET','HEAD'].includes(request.method))return error(405,'method_not_allowed');
     if(path==='/admin'||path==='/admin/')return new Response(null,{status:302,headers:{Location:'/admin/orna/','Cache-Control':'no-store'}});
     const response=await env.ASSETS.fetch(request);

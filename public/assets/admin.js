@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-const api='/api/admin/orna/users';
+const api='/admin/api/orna/users';
 let sequence=0, page=1, query='', total=0;
 const limit=25;
 const modes={off:'Off',orna_cloud:'Orna Cloud',google_drive:'Google Drive',evernote:'Evernote'};
@@ -19,8 +19,7 @@ async function get(url){
 }
 function failed(error,id){
   if(id!==sequence)return;
-  if(error.status===401){location.replace('/account/?view=admin');return;}
-  status(error.status===403?'Administrator access required.':error.status===404?'User not found.':'Unable to load users. Please try again.','error');
+  status([401,403].includes(error.status)?'Administrator access required.':error.status===404?'User not found.':'Unable to load users. Please try again.','error');
   $('admin-retry').hidden=error.status===403;
 }
 function cell(row,value){const el=row.insertCell();el.textContent=value;return el;}

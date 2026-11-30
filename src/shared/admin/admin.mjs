@@ -1,6 +1,22 @@
-// Admin authority is configured independently of user-controlled profile fields.
-export const adminAllowed=(env,user)=>!!user?.emailVerified &&
-  (env.ADMIN_USER_IDS||'').split(',').map(id=>id.trim()).filter(Boolean).includes(user.id);
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+
+// Bind verification to the intended Access application, not arbitrary JWT
+// issuers, a spoofable identity header or an ordinary SwordLab session.
+let verifier;
+export function accessConfig(env){
+  const issuer=env.ADMIN_ACCESS_TEAM_DOMAIN, audience=env.ADMIN_ACCESS_AUD;
+  if(typeof issuer!=='string'||!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer)||typeof audience!=='string'||!/^([a-f0-9]{64})$/.test(audience))return null;
+  return {issuer,audience};
+}
+export async function accessAllowed(request,config){
+  const token=request.headers.get('cf-access-jwt-assertion');
+  if(!token||token.length>16384)return false;
+  try{
+    if(verifier?.issuer!==config.issuer)verifier={issuer:config.issuer,keys:createRemoteJWKSet(new URL(config.issuer+'/cdn-cgi/access/certs'))};
+    await jwtVerify(token,verifier.keys,{issuer:config.issuer,audience:config.audience,algorithms:['RS256'],requiredClaims:['exp','iat','sub']});
+    return true;
+  }catch{return false;}
+}
 
 const columns=`u.id,u.name,u.email,u.emailVerified AS email_verified,
   u.createdAt AS created_at,u.updatedAt AS updated_at,
@@ -13,7 +29,7 @@ const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control
 const error=(status,code)=>json({error:code},status);
 export async function adminRequest(request,db){
   if(request.method!=='GET')return error(405,'method_not_allowed');
-  const url=new URL(request.url), path=url.pathname, base='/api/admin/orna/users';
+  const url=new URL(request.url), path=url.pathname, base='/admin/api/orna/users';
   if(path===base){
     const q=(url.searchParams.get('q')||'').trim();
     const limit=Number(url.searchParams.get('limit')??25),page=Number(url.searchParams.get('page')??1);
