@@ -370,10 +370,6 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 @media (max-width: 440px) { .nav nav > .nav-signup { padding: 6px 8px; } }
 
 
-.orna-direct-download { margin: 16px 0; }
-.availability-side .orna-direct-download a.primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 14px; border-radius: 9px; color: white; text-decoration: none; }
-.orna-direct-download details { font-size: 13px; color: var(--muted-strong); margin-bottom: 12px; }
-.orna-direct-download summary { cursor: pointer; }
 
 /* Orna product navigation and dedicated download page. */
 .nav nav > .nav-download { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border: 1px solid transparent; border-radius: 8px; background: var(--button); color: white; white-space: nowrap; }
