@@ -153,9 +153,14 @@ try {
       const controls = await page.locator('.nav .wordmark, .nav .menu-toggle, .nav .nav-account, .nav .nav-download, .nav .theme-toggle').evaluateAll(elements => elements.map(element => {
         const rect = element.getBoundingClientRect();
         const shell = element.closest('.nav').getBoundingClientRect();
-        return {label:element.textContent.trim() || element.getAttribute('aria-label'), fits:rect.left>=shell.left-1 && rect.right<=shell.right+1};
+        return {label:element.textContent.trim() || element.getAttribute('aria-label'), fits:rect.left>=shell.left-1 && rect.right<=shell.right+1 && rect.top>=shell.top-1 && rect.bottom<=shell.bottom+1, rect:{left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom}};
       }));
       for (const control of controls) assert.ok(control.fits, 'Navigation clipped at '+width+': '+control.label);
+      for (const [i,a] of controls.entries()) {
+        for (const b of controls.slice(i+1)) {
+          assert.ok(!(a.rect.left<b.rect.right-1 && a.rect.right>b.rect.left+1 && a.rect.top<b.rect.bottom-1 && a.rect.bottom>b.rect.top+1), 'Navigation overlap at '+width+': '+a.label+' / '+b.label);
+        }
+      }
       const layout=await page.locator('.site-header .nav').evaluate(shell=>{
         const brand=shell.querySelector('.wordmark').getBoundingClientRect();
         const menu=shell.querySelector('nav').getBoundingClientRect();

@@ -421,3 +421,9 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
   .nav:has(.nav-download) > nav { gap: 3px; }
   .nav nav > .nav-download, .nav:has(.nav-download) .nav-signup { padding-inline: 6px; }
 }
+/* Keep all four product/account links on one row on the smallest screens.
+   Place the theme control beside the studio mark rather than compressing it. */
+@media (max-width: 340px) {
+  .nav:has(.nav-download) > .wordmark { min-height: 32px; }
+  .nav:has(.nav-download) .theme-toggle { position: absolute; top: 12px; right: 0; }
+}
