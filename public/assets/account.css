@@ -96,7 +96,7 @@
 #sync-retry{margin-top:12px}
 @media(max-width:600px){.orna-settings-layout{grid-template-columns:132px minmax(0,1fr);width:calc(100% - 24px)}.orna-settings-sidebar{padding:24px 9px 24px 0}.orna-settings-main{padding:24px 0 48px 12px}.orna-settings-heading{gap:7px}.orna-settings-heading img{width:30px;height:30px}.orna-settings-heading strong{font-size:16px}.orna-settings-heading small{font-size:10px}.settings-nav-item{font-size:12px;gap:6px;padding:9px 6px}.settings-nav-item svg{width:15px}.settings-card{padding:12px}.sync-panel h1{font-size:25px}.sync-panel .sync-option{gap:7px;padding:9px;flex-wrap:wrap}.sync-option img,.sync-option svg{width:20px;height:20px}.sync-planned{margin-left:24px}.pdf-setting-icon{display:none}.pdf-setting{gap:8px}.pdf-setting strong{font-size:13px}}
 @media(max-width:360px){.orna-settings-layout{grid-template-columns:105px minmax(0,1fr)}.orna-settings-heading img{display:none}.settings-nav-item{font-size:11px}.settings-nav-item svg{display:none}.settings-card{padding:10px}}
-#account-products{display:block;margin:12px 0}
+
 
 /* Product console: separate from identity/account management. */
 .console-nav nav{display:flex;align-items:center;gap:24px;margin-left:auto;font-size:13px;color:var(--muted)}
@@ -134,3 +134,39 @@
 #sync-confirm-warning{color:var(--ink);font-weight:650}
 .sync-confirm-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px;flex-wrap:wrap}
 .sync-confirm-actions button{cursor:pointer;min-height:40px}
+
+/* Compact account-only profile; product settings and extension consent stay separate. */
+.profile-header-nav{display:flex;gap:20px;align-items:center;font-size:14px}
+.profile-page .account-main{place-items:start center;padding-top:48px}
+.profile-page .account-card{width:min(100%,520px);padding:30px;border-radius:14px;box-shadow:none}
+.profile-page .account-kicker,.profile-page .account-footnote{display:none}
+.profile-page .account-card h1{margin:0 0 5px;font-size:28px}
+.profile-page #account-intro{margin:0 0 20px;font-size:13px}
+.profile-page #profile-settings{font-size:14px}
+.profile-photo-row{display:flex;align-items:center;gap:16px;padding:18px 0;border-block:1px solid var(--line)}
+.profile-avatar{width:68px;height:68px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-size:24px;font-weight:650;overflow:hidden;border:1px solid var(--line-strong)}
+.profile-avatar img{width:100%;height:100%;object-fit:cover}
+.profile-photo-copy{min-width:0}
+.profile-photo-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:5px 0}
+.profile-page small{display:block;font-size:12px;color:var(--muted)}
+.profile-page #signed-in button{margin:0;min-height:30px;font-size:13px}
+.profile-page #signed-in .secondary,.profile-page #signed-in .primary{padding:5px 12px;line-height:1.5;border-radius:7px}
+.profile-text-button,.profile-icon-button{border:0;background:none;color:var(--accent);padding:3px 5px}
+.profile-icon-button{display:inline-grid;place-items:center;width:28px;flex:none}
+.profile-icon-button svg,.profile-email svg{width:15px;height:15px;flex:none}
+.profile-icon-button:hover,.profile-text-button:hover{background:var(--accent-soft);border-radius:5px}
+.profile-details{padding:12px 0;border-bottom:1px solid var(--line)}
+.profile-row{display:grid;grid-template-columns:100px minmax(0,1fr);align-items:center;min-height:34px;gap:10px}
+.profile-label{font-weight:600}
+.profile-value{display:flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere}
+.profile-email{color:var(--muted)}
+.profile-page .account-card .profile-inline-form{display:flex;align-items:center;gap:4px;margin:0;min-width:0}
+.profile-page .profile-inline-form input{max-width:180px;min-width:0;padding:5px 8px;height:32px;font-size:14px}
+.profile-password-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 0}
+.profile-page .account-card #profile-password-form{gap:10px;margin:0 0 16px}
+.profile-password-actions{display:flex;gap:10px;align-items:center}
+.profile-signout-icon{display:none}
+.profile-page #signed-in #signout{display:flex;align-items:center;gap:7px;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;color:var(--accent);text-align:left;padding:14px 0 0;width:100%}
+@media(max-width:480px){.profile-page .account-main{padding-top:24px}.profile-page .account-card{padding:22px 18px}.profile-row{grid-template-columns:80px minmax(0,1fr);gap:8px}.profile-password-row{gap:8px}.profile-page #signed-in .secondary{padding-inline:8px}.profile-page .profile-inline-form input{max-width:130px}}
+
+.profile-page .profile-signout-icon{display:block;width:16px;height:16px}

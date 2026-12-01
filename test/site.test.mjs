@@ -222,3 +222,15 @@ test('admin distinguishes synced reading records from PDF progress entries',asyn
   assert.match(js,/\['Local PDF records',count\(user.local_pdf_record_count\)\]/);
   assert.match(js,/\['PDF progress entries',count\(user.progress_record_count\)\]/);
 });
+
+test('profile has compact independent editing controls rather than a product list or global save form',async()=>{
+  const html=await read('account/index.html');
+  const profile=html.slice(html.indexOf('id="profile-settings"'),html.indexOf('id="signout"'));
+  assert.match(profile,/id="profile-name-display"/);
+  assert.match(profile,/id="profile-name-form"[^>]*hidden/);
+  assert.match(profile,/aria-label="Edit username"/);
+  assert.match(profile,/id="profile-email"/);
+  assert.match(profile,/id="profile-file"[^>]*type="file"/);
+  assert.match(profile,/id="profile-password-form" hidden/);
+  assert.doesNotMatch(profile,/Save changes|id="account-products"/);
+});

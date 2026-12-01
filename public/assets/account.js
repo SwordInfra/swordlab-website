@@ -1,3 +1,4 @@
+import {installProfile} from './profile.js';
 const $=id=>document.getElementById(id);
 const params=new URLSearchParams(location.search);
 const authorize=Object.fromEntries(['client_id','redirect_uri','state','code_challenge','code_challenge_method'].map(key=>[key,params.get(key)]));
@@ -47,7 +48,11 @@ fields.password.addEventListener('blur',()=>{
 });
 fields.password.addEventListener('invalid',()=>{passwordValidated=true;validatePassword();});
 fields.password.addEventListener('input',validatePassword);
+const profileEditor=installProfile({api,message,onExpired:()=>{show('login');message('Your session expired. Sign in again.');}});
 function show(next){
+  profileEditor.reset();
+  document.body.classList.remove('profile-page');
+  $('profile-console').hidden=true;
   document.body.classList.remove('account-consent');
   if(widget!==null){window.turnstile.remove(widget);widget=null;}
   challengeToken='';mode=next;message('');
@@ -82,10 +87,14 @@ function verify(email){
 function profile(user){
   if(returnToOrna){location.replace('/console/orna/');return;}
   if(!hasAuthorization&&!showProfile){location.replace('/console/');return;}
-  $('account-products').hidden=hasAuthorization;
+  document.body.classList.toggle('profile-page',!hasAuthorization);
+  $('profile-console').hidden=hasAuthorization;
+  $('profile-settings').hidden=hasAuthorization;
+  document.querySelector('.account-identity').hidden=!hasAuthorization;
   document.body.classList.toggle('account-consent',hasAuthorization);
-  message('');$('account-title').textContent='Your account';$('account-intro').hidden=false;$('account-intro').textContent=hasAuthorization?'Continue with SwordLab in Orna.':'One account for SwordLab products.';
+  message('');$('account-title').textContent=hasAuthorization?'Your account':'Profile';$('account-intro').hidden=false;$('account-intro').textContent=hasAuthorization?'Continue with SwordLab in Orna.':'Manage your personal information.';
   $('account-profile').textContent=user.name+' · '+user.email;
+  if(!hasAuthorization)profileEditor.render(user);
   form.hidden=true;$('account-links').hidden=true;$('verification-panel').hidden=true;$('signed-in').hidden=false;$('authorize-panel').hidden=!hasAuthorization;
 }
 $('mode-toggle').onclick=()=>{if(!busy)show(mode==='login'?'signup':'login');};
@@ -98,7 +107,7 @@ $('resend').onclick=async()=>{
   catch(error){message(error.status===429?'Too many attempts. Please try again later.':error.code==='email_unavailable'?'Email delivery is temporarily unavailable. Please try again later.':'Unable to resend the email. Please try again.');}
   finally{busy=false;$('resend').disabled=false;}
 };
-$('signout').onclick=async()=>{try{await api('/api/auth/sign-out',{});show('login');}catch{message('Unable to sign out. Try again.');}};
+$('signout').onclick=async()=>{if(profileEditor.busy)return;try{await api('/api/auth/sign-out',{});show('login');}catch{message('Unable to sign out. Try again.');}};
 $('authorize').onclick=async()=>{
   $('authorize').disabled=true;message('');
   try{

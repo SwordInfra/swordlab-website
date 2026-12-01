@@ -27,6 +27,20 @@ approved PNG, run `node scripts/build-brand-assets.mjs` and
 Verify the logo returns HTTP 200 and `image/png` without cookies before sending
 account mail. The build copies only the logo into the public assets directory.
 
+## Profile settings
+
+Verified users open `/account/?view=profile` to edit their display name (the
+Username row), upload or remove a profile photo, and change their password.
+The email is read-only. Name and photo changes save independently with no
+page-level Save changes button. Images are cropped and encoded in the browser
+as 256px JPEG thumbnails (maximum 64 KiB of encoded data), stored in the
+existing D1 user image field; original files and metadata are not uploaded.
+The API accepts only the authenticated user's name/image patch, rejects
+remote image URLs and oversized images, and validates the same-origin session.
+Password changes require the current password and revoke other sessions,
+including extension credentials tied to revoked sessions. No schema migration
+is necessary. Product settings remain in the Console.
+
 ## Browser extension authorization
 
 The Orna client (Chrome/Edge MV3) opens the hosted account page with
