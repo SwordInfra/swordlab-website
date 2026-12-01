@@ -203,7 +203,7 @@ try {
       assert.ok(await signup.isVisible());
       assert.equal(await signup.getAttribute('href'),'/account/?mode=signup');
       assert.equal(await page.locator('.site-header').getByRole('link',{name:'Contact'}).count(),0);
-      const controls = await page.locator('.nav .wordmark, .nav .menu-toggle, .nav .nav-account, .nav .nav-download, .nav .theme-toggle').evaluateAll(elements => elements.map(element => {
+      const controls = await page.locator('.nav .wordmark, .nav .menu-toggle, .nav .nav-account, .nav .nav-download, .nav .nav-docs, .nav .theme-toggle').evaluateAll(elements => elements.map(element => {
         const rect = element.getBoundingClientRect();
         const shell = element.closest('.nav').getBoundingClientRect();
         return {label:element.textContent.trim() || element.getAttribute('aria-label'), fits:rect.left>=shell.left-1 && rect.right<=shell.right+1 && rect.top>=shell.top-1 && rect.bottom<=shell.bottom+1, rect:{left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom}};
@@ -277,6 +277,25 @@ try {
     await page.getByText('Download temporarily unavailable. Please try again later.').waitFor();
     assert.ok(!await page.getByRole('link',{name:'Download for macOS',exact:false}).isVisible());
     await page.unroute('**/api/products/orna/download/macos');
+    await page.locator('.site-header').getByRole('link',{name:'Documentation',exact:true}).click();
+    assert.ok(page.url().endsWith('/products/orna/documentation/'));
+    await assertNavigationFits();
+    assert.ok(await page.getByRole('heading',{name:'Documentation',exact:true}).isVisible());
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'guide overflow '+width);
+    assert.equal(await page.locator('.guide-toc a').count(),9);
+    await page.locator('.guide-toc a[href="#cloud-sync"]').click();
+    await page.waitForFunction(()=>document.querySelector('.guide-toc a[aria-current]')?.hash==='#cloud-sync');
+    assert.ok(await page.locator('.guide-figure img').evaluateAll(images=>images.every(img=>img.complete&&img.naturalWidth>0)));
+    await page.locator('.guide-faq details').first().locator('summary').click();
+    assert.ok(await page.locator('.guide-faq details').first().getAttribute('open')!==null);
+    if(width===1440||width===375||width===320){
+      await page.goto(url+'/products/orna/documentation/');
+      await page.screenshot({path:'artifacts/orna-documentation-dark-'+width+'.png',fullPage:true});
+      await page.getByRole('button',{name:'Switch to light mode'}).click();
+      await assertNavigationFits();
+      await page.screenshot({path:'artifacts/orna-documentation-light-'+width+'.png',fullPage:true});
+      await page.getByRole('button',{name:'Switch to dark mode'}).click();
+    }
     await page.goto(url+'/');
     await toggle.click();
     await page.locator('#hero-title').click();
