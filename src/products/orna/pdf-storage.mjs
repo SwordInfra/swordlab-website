@@ -16,17 +16,18 @@ export function pdfFilename(title){
   return (name||'Untitled')+'.pdf';
 }
 async function access(db,user,key){
-  const row=await db.prepare(`SELECT s.sync_mode,s.store_online_pdfs,s.updated_at AS settings_version,l.payload,l.revision,l.mutation_id,COALESCE(NULLIF(l.pdf_generation,''),l.mutation_id) AS pdf_generation,
+  const row=await db.prepare(`SELECT s.sync_mode,s.store_online_pdfs,s.sync_local_pdfs,s.updated_at AS settings_version,l.payload,l.revision,l.mutation_id,COALESCE(NULLIF(l.pdf_generation,''),l.mutation_id) AS pdf_generation,
     p.object_key,p.filename FROM orna_settings s
     LEFT JOIN orna_library l ON l.user_id=s.user_id AND l.record_key=?
     LEFT JOIN orna_pdf_storage p ON p.user_id=l.user_id AND p.record_key=l.record_key
     WHERE s.user_id=?`).bind(key,user).first();
-  if(row?.sync_mode!=='orna_cloud'||row.store_online_pdfs!==1)return {failure:error(409,'pdf_storage_inactive')};
+  if(row?.sync_mode!=='orna_cloud'||(row.store_online_pdfs!==1&&row.sync_local_pdfs!==1))return {failure:error(409,'pdf_storage_inactive')};
   const consent=await db.prepare('SELECT consent_version FROM orna_library_state WHERE user_id=?').bind(user).first();
   if(!consent||row.payload===undefined)return {failure:error(403,'pdf_record_required')};
   if(!row.payload)return {failure:error(row.revision?404:403,'pdf_record_required')};
   const payload=JSON.parse(row.payload);
-  if(payload.kind!=='record'||payload.source!=='online_pdf')return {failure:error(403,'online_pdf_required')};
+  if(payload.kind!=='record'||!['online_pdf','local_pdf'].includes(payload.source))return {failure:error(403,'pdf_record_required')};
+  if((payload.source==='local_pdf'?row.sync_local_pdfs:row.store_online_pdfs)!==1)return {failure:error(409,'pdf_storage_inactive')};
   return {...row,desired:pdfFilename(payload.title)};
 }
 const candidateKey=(user,key,name)=>encodeURIComponent(user)+'/'+key+'/'+crypto.randomUUID()+'/'+name;
@@ -79,7 +80,8 @@ async function commitObject(db,bucket,user,key,row,candidate,size,generation=nul
         WHERE l.user_id=? AND l.record_key=?
         AND ((? IS NULL AND l.revision=? AND l.mutation_id=?) OR COALESCE(NULLIF(l.pdf_generation,''),l.mutation_id)=?)
         AND s.updated_at=? AND l.payload IS NOT NULL
-        AND s.sync_mode='orna_cloud' AND s.store_online_pdfs=1)
+        AND s.sync_mode='orna_cloud' AND ((json_extract(l.payload,'$.source')='online_pdf' AND s.store_online_pdfs=1)
+          OR (json_extract(l.payload,'$.source')='local_pdf' AND s.sync_local_pdfs=1)))
       AND EXISTS (SELECT 1 FROM orna_pdf_objects WHERE object_key=? AND user_id=? AND record_key=? AND committed=0)
       AND ((? IS NULL AND NOT EXISTS (SELECT 1 FROM orna_pdf_storage WHERE user_id=? AND record_key=?))
         OR EXISTS (SELECT 1 FROM orna_pdf_storage WHERE user_id=? AND record_key=? AND object_key=?))
@@ -188,7 +190,7 @@ export async function onPdfLibraryMutation(db,bucket,user,results){
     if(result.record?.payload===null){
       await db.prepare(`DELETE FROM orna_pdf_storage WHERE user_id=? AND record_key=?
         AND EXISTS (SELECT 1 FROM orna_library WHERE user_id=? AND record_key=? AND payload IS NULL)`).bind(user,result.key,user,result.key).run();
-    }else if(result.record?.payload?.source==='online_pdf'){
+    }else if(['online_pdf','local_pdf'].includes(result.record?.payload?.source)){
       await reconcile(db,bucket,user,result.key).catch(()=>{});
     }
   }
