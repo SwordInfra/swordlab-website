@@ -25,7 +25,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     return oldFetch(input,init);
   };
   try{
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0009_orna_pdf_generation.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(';').map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -159,7 +159,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     for(const id of [purgeUser,isolated]){
       await db.prepare('INSERT INTO orna_progress VALUES (?,?,?,?,?,?,?)').bind(id,'b'.repeat(43),7,1,crypto.randomUUID(),crypto.randomUUID(),123456).run();
       await db.prepare('INSERT INTO orna_library_state(user_id,consent_version,consented_at,sequence) VALUES (?,1,1,1)').bind(id).run();
-      await db.prepare('INSERT INTO orna_library VALUES (?,?,?,?,?,?,?)').bind(id,'b'.repeat(43),'{}',1,1,crypto.randomUUID(),123456).run();
+      await db.prepare('INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at) VALUES (?,?,?,?,?,?,?)').bind(id,'b'.repeat(43),'{}',1,1,crypto.randomUUID(),123456).run();
     }
     const countRows=async(id,table)=>(await db.prepare('SELECT COUNT(*) AS n FROM '+table+' WHERE user_id=?').bind(id).first()).n;
     const before=await (await request(webSettings,undefined,{cookie})).json();
@@ -227,7 +227,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
       {kind:'category',id:crypto.randomUUID(),name:'Private category'},null
     ];
     for(const [i,payload] of catalog.entries()){
-      await db.prepare('INSERT INTO orna_library VALUES (?,?,?,?,?,?,?)').bind(adminId,String(i).padStart(43,'0'),payload===null?null:JSON.stringify(payload),1,i+1,crypto.randomUUID(),200000+i).run();
+      await db.prepare('INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at) VALUES (?,?,?,?,?,?,?)').bind(adminId,String(i).padStart(43,'0'),payload===null?null:JSON.stringify(payload),1,i+1,crypto.randomUUID(),200000+i).run();
     }
     // A progress-only account must not inflate the reading library count.
     await db.prepare('INSERT INTO orna_progress VALUES (?,?,?,?,?,?,?)').bind(otherUser,'b'.repeat(43),3,1,crypto.randomUUID(),crypto.randomUUID(),300000).run();

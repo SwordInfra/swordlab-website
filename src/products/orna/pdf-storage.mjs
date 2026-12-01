@@ -16,7 +16,7 @@ export function pdfFilename(title){
   return (name||'Untitled')+'.pdf';
 }
 async function access(db,user,key){
-  const row=await db.prepare(`SELECT s.sync_mode,s.store_online_pdfs,s.updated_at AS settings_version,l.payload,l.revision,l.mutation_id,
+  const row=await db.prepare(`SELECT s.sync_mode,s.store_online_pdfs,s.updated_at AS settings_version,l.payload,l.revision,l.mutation_id,COALESCE(NULLIF(l.pdf_generation,''),l.mutation_id) AS pdf_generation,
     p.object_key,p.filename FROM orna_settings s
     LEFT JOIN orna_library l ON l.user_id=s.user_id AND l.record_key=?
     LEFT JOIN orna_pdf_storage p ON p.user_id=l.user_id AND p.record_key=l.record_key
@@ -69,18 +69,22 @@ async function replaceObject(db,bucket,user,key,row,bytes){
     throw error;
   }
 }
-async function commitObject(db,bucket,user,key,row,candidate){
-  // Compare both catalog revision and the previously observed pointer.
+async function commitObject(db,bucket,user,key,row,candidate,generation=null){
+  // Legacy copy/rename uses catalog revision; direct uploads use PDF generation.
+  // Both compare the prior pointer and current storage settings.
   // A stale upload or rename cannot replace a newer file or resurrect a deletion.
   const [write]=await db.batch([
     db.prepare(`INSERT INTO orna_pdf_storage(user_id,record_key,object_key,filename)
       SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM orna_library l JOIN orna_settings s ON s.user_id=l.user_id
-        WHERE l.user_id=? AND l.record_key=? AND l.revision=? AND l.mutation_id=? AND s.updated_at=? AND l.payload IS NOT NULL
+        WHERE l.user_id=? AND l.record_key=?
+        AND ((? IS NULL AND l.revision=? AND l.mutation_id=?) OR COALESCE(NULLIF(l.pdf_generation,''),l.mutation_id)=?)
+        AND s.updated_at=? AND l.payload IS NOT NULL
         AND s.sync_mode='orna_cloud' AND s.store_online_pdfs=1)
+      AND EXISTS (SELECT 1 FROM orna_pdf_objects WHERE object_key=? AND user_id=? AND record_key=? AND committed=0)
       AND ((? IS NULL AND NOT EXISTS (SELECT 1 FROM orna_pdf_storage WHERE user_id=? AND record_key=?))
         OR EXISTS (SELECT 1 FROM orna_pdf_storage WHERE user_id=? AND record_key=? AND object_key=?))
       ON CONFLICT(user_id,record_key) DO UPDATE SET object_key=excluded.object_key,filename=excluded.filename
-      WHERE orna_pdf_storage.object_key=?`).bind(user,key,candidate,row.desired,user,key,row.revision,row.mutation_id,row.settings_version,row.object_key??null,user,key,user,key,row.object_key??null,row.object_key??null),
+      WHERE orna_pdf_storage.object_key=?`).bind(user,key,candidate,row.desired,user,key,generation,row.revision,row.mutation_id,generation,row.settings_version,candidate,user,key,row.object_key??null,user,key,user,key,row.object_key??null,row.object_key??null),
     db.prepare('UPDATE orna_pdf_objects SET committed=1 WHERE object_key=? AND EXISTS (SELECT 1 FROM orna_pdf_storage WHERE object_key=?)').bind(candidate,candidate)
   ]);
   if(write.meta.changes!==1){await removeObject(db,bucket,candidate);return false;}
@@ -118,7 +122,7 @@ async function directUpload(env,request,user,key,token,op){
     await db.prepare('INSERT INTO orna_pdf_objects(object_key,user_id,record_key,created_at) VALUES (?,?,?,?)').bind(object,user,key,Date.now()).run();
     try{
       const upload=await bucket.createMultipartUpload(object,{httpMetadata:{contentType:'application/pdf',cacheControl:'private, no-store'}});
-      const session=await new SignJWT({key,object,uploadId:upload.uploadId,auth:await digest(token),revision:row.revision,mutation:row.mutation_id,settings:row.settings_version,previous:row.object_key??null})
+      const session=await new SignJWT({key,object,uploadId:upload.uploadId,auth:await digest(token),generation:row.pdf_generation,settings:row.settings_version,previous:row.object_key??null})
         .setProtectedHeader({alg:'HS256'}).setIssuer('swordlab-orna-upload').setAudience('orna-r2-upload').setSubject(user).setIssuedAt().setExpirationTime('45m').sign(uploadSecret(env.BETTER_AUTH_SECRET));
       return json({session,partSize:PART_SIZE,maxBytes:MAX_BYTES});
     }catch(e){await removeObject(db,bucket,object).catch(()=>{});throw e;}
@@ -133,8 +137,8 @@ async function directUpload(env,request,user,key,token,op){
     return json({status:'aborted'});
   }
   const row=await access(db,user,key);if(row.failure)return row.failure;
-  if(row.object_key===session.object&&await bucket.head(session.object))return json({status:'stored'});
-  if(row.revision!==session.revision||row.mutation_id!==session.mutation||row.settings_version!==session.settings||(row.object_key??null)!==session.previous)return error(409,'pdf_retry');
+  if(row.object_key&&row.filename===row.desired&&await bucket.head(row.object_key))return json({status:'stored'});
+  if(!session.generation||row.pdf_generation!==session.generation||row.settings_version!==session.settings||(row.object_key??null)!==session.previous)return error(409,'pdf_retry');
   const journal=await db.prepare('SELECT object_key FROM orna_pdf_objects WHERE object_key=? AND user_id=? AND record_key=? AND committed=0').bind(session.object,user,key).first();
   if(!journal)return error(409,'upload_expired');
   if(op==='upload-part'){
@@ -157,7 +161,7 @@ async function directUpload(env,request,user,key,token,op){
     const object=await upload.complete(parts.map(p=>({partNumber:p.partNumber,etag:p.etag.replace(/^"|"$/g,'')})));
     const prefix=object.size===size?await bucket.get(session.object,{range:{offset:0,length:5}}):null;
     if(!prefix||await prefix.text()!=='%PDF-'){await removeObject(db,bucket,session.object);return error(400,'invalid_pdf');}
-    if(!await commitObject(db,bucket,user,key,row,session.object))return error(409,'pdf_retry');
+    if(!await commitObject(db,bucket,user,key,row,session.object,session.generation))return error(409,'pdf_retry');
     return json({status:'stored'});
   }catch(e){
     // On an uncertain completion, keep the candidate for the journal/GC;
