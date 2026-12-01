@@ -22,7 +22,7 @@ test('internal links resolve and anchors exist', async () => {
   for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','privacy/index.html']) {
     const html = await read(page);
     for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
-      if (link === '/api/products/orna/download/macos') continue; // Covered by orna-download.test.mjs.
+      if (['/api/products/orna/download/macos','/api/products/orna/download/windows'].includes(link)) continue; // Covered by orna-download.test.mjs.
       if (link.startsWith('/')) {
         const file = link.endsWith('/') ? link+'index.html' : link;
         await access(new URL('../public'+file, import.meta.url));
@@ -197,8 +197,10 @@ test('download navigation is product-scoped and the download page offers a live 
     assert.doesNotMatch(logo, /<script\b|<foreignObject\b|https?:[^"']+\.(?:png|jpg|svg)/i);
   }
   assert.match(download, /href="\/api\/products\/orna\/download\/macos"/);
+  assert.match(download, /href="\/api\/products\/orna\/download\/windows"/);
+  assert.match(download, /Windows 10\/11 · x64/);
   assert.match(download, /Open the installer and follow the on-screen instructions\./);
-  assert.match(download, /Check for updates in the Orna Mac App\./);
+  assert.match(download, /Check for updates in the Orna app\./);
   assert.match(download, /href="\/products\/orna\/documentation\/#installation"[^>]*>Installation help/);
   assert.doesNotMatch(download, /download-steps|Developer mode|Load unpacked|not notarized|Run the new installer/);
   const doc = await read('products/orna/documentation/index.html');
