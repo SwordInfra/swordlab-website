@@ -457,6 +457,8 @@ try {
       await page.getByRole('button',{name:'Update password',exact:true}).click();
       await page.getByText('Password updated.',{exact:true}).waitFor();
       assert.deepEqual(passwordChanges.at(-1),{currentPassword:'old-password-123',newPassword:'new-password-123'});
+      await page.locator('#account-message').waitFor({state:'hidden',timeout:6000});
+      assert.equal(await page.locator('#account-message').textContent(),'');
       for(const theme of ['light','dark']){
         await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
