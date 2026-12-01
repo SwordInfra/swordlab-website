@@ -190,6 +190,12 @@ test('download navigation is product-scoped and the download page offers a live 
   assert.match(download, /id="orna-download-version"/);
   assert.match(download, /id="orna-download-status"[^>]*role="status"/);
   assert.match(download, /macOS 12\+ · Apple silicon &amp; Intel/);
+  for (const browser of ['edge','chrome']) {
+    assert.match(download, new RegExp('src="/assets/browser-'+browser+'\\.svg"'));
+    const logo = await read('assets/browser-'+browser+'.svg');
+    assert.match(logo, /<svg\b/);
+    assert.doesNotMatch(logo, /<script\b|<foreignObject\b|https?:[^"']+\.(?:png|jpg|svg)/i);
+  }
   assert.match(download, /href="\/api\/products\/orna\/download\/macos"/);
   assert.match(download, /Open the installer and follow the on-screen instructions\./);
   assert.match(download, /Check for updates in the Orna Mac App\./);

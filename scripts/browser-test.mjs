@@ -267,6 +267,8 @@ try {
     assert.ok(await page.getByText('Open the installer and follow the on-screen instructions.',{exact:true}).isVisible());
     assert.ok(await page.getByText('Check for updates in the Orna Mac App.',{exact:true}).isVisible());
     assert.equal(await page.locator('.download-steps').count(),0);
+    assert.equal(await page.locator('.download-browsers img').count(),2);
+    assert.ok(await page.locator('.download-browsers img').evaluateAll(images=>images.every(img=>img.complete&&img.naturalWidth>0)));
     assert.equal(await page.getByRole('link',{name:'Installation help',exact:false}).getAttribute('href'),'/products/orna/documentation/#installation');
     await assertNavigationFits();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'download page overflow '+width);

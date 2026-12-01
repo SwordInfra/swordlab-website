@@ -388,6 +388,9 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .download-platform-icon svg { width: 45px; height: 45px; fill: currentColor; }
 .download-platform h2 { margin: 0 0 5px; font-size: 25px; letter-spacing: -.025em; }
 .download-platform p, .download-card-action p { margin: 3px 0; font-size: 13px; color: var(--muted); }
+.download-platform .download-browsers { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 16px; margin-top: 10px; }
+.download-browsers span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.download-browsers img { width: 20px; height: 20px; object-fit: contain; flex: none; }
 .download-card-action { width: 100%; text-align: center; }
 .download-card-action .primary { width: 100%; justify-content: center; white-space: nowrap; }
 .download-card-action #orna-direct-download { margin: 0; }
