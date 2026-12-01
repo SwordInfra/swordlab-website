@@ -1,6 +1,6 @@
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
 import { downloadMacOS, extensionVersion } from './products/orna/download.mjs';
-import {getSettings,setSettings,validSettings} from './products/orna/settings.mjs';
+import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
@@ -22,6 +22,14 @@ async function readBody(request,maxBytes=16384) {
   const value=JSON.parse(new TextDecoder().decode(bytes));
   if(!value || typeof value!=='object' || Array.isArray(value))throw new Error('invalid_request');
   return value;
+}
+async function settingsRequest(request,env,userId,requireVersion=false){
+  if(request.method==='GET')return json(await getSettings(env.AUTH_DB,userId));
+  let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
+  if(!(requireVersion?validVersionedSettings(input):validSettings(input)))return error(400,'invalid_sync_mode');
+  const saved=await setSettings(env.AUTH_DB,userId,input);
+  if(saved?.sync_mode==='off'&&env.ORNA_STORAGE)await collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE,userId).catch(()=>{});
+  return saved?json(saved):error(409,'sync_mode_confirmation_required');
 }
 // A successful browser challenge is not sufficient: fail closed on any
 // verification error and retain only safe diagnostic categories (no tokens/IPs).
@@ -141,18 +149,12 @@ async function handle(request,env,ctx) {
     if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
     if(!session?.user.emailVerified)return error(401,'sign_in_required');
-    const userId=session.user.id;
-    if(request.method==='GET')return json(await getSettings(env.AUTH_DB,userId));
-    let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-    if(!validSettings(input))return error(400,'invalid_sync_mode');
-    const saved=await setSettings(env.AUTH_DB,userId,input);
-    if(saved?.sync_mode==='off'&&env.ORNA_STORAGE)await collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE,userId).catch(()=>{});
-    return saved?json(saved):error(409,'sync_mode_confirmation_required');
+    return settingsRequest(request,env,session.user.id);
   }
   if(path==='/api/orna/v1/settings'){
-    if(request.method!=='GET')return error(405,'method_not_allowed');
+    if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request));
-    return user?json(await getSettings(env.AUTH_DB,user.id)):error(401,'sign_in_required');
+    return user?settingsRequest(request,env,user.id,true):error(401,'sign_in_required');
   }
   const pdfPath=/^\/api\/orna\/v1\/pdf\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(pdfPath){
