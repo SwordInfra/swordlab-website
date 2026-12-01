@@ -13,12 +13,13 @@ function say(text,tone='info'){
     messageTimer=setTimeout(()=>{messageTimer=null;say('');},3000);
   }
 }
-const preferences=value=>({sync_mode:value.sync_mode,sync_local_pdfs:value.sync_local_pdfs,store_online_pdfs:value.store_online_pdfs});
+const preferences=value=>({sync_mode:value.sync_mode,sync_local_pdfs:value.sync_local_pdfs,store_online_pdfs:value.store_online_pdfs,online_pdf_preference:value.online_pdf_preference||'source'});
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-function selection(){return preferences({sync_mode:form.elements.sync_mode.value,sync_local_pdfs:form.elements.sync_local_pdfs.checked,store_online_pdfs:form.elements.store_online_pdfs.checked});}
+function selection(){return preferences({sync_mode:form.elements.sync_mode.value,sync_local_pdfs:form.elements.sync_local_pdfs.checked,store_online_pdfs:form.elements.store_online_pdfs.checked,online_pdf_preference:form.elements.online_pdf_preference.value});}
 function refresh(){
   const off=selection().sync_mode==='off';
   options.disabled=loading||saving||uncertain||!current;storage.disabled=loading||stale||!current||off;
+  $('online-pdf-preference').hidden=off||!selection().store_online_pdfs;
   $('pdf-privacy').textContent=off?'Enable cloud sync to use PDF storage.':'Your files are private and uploaded only with your consent.';
 }
 async function request(body){
@@ -26,7 +27,7 @@ async function request(body){
   if(response.status===401){signIn();return null;}
   if(!response.ok){const error=Error('Settings unavailable');error.status=response.status;throw error;}
   const value=await response.json();
-  if(!validMode(value.sync_mode)||typeof value.sync_local_pdfs!=='boolean'||typeof value.store_online_pdfs!=='boolean')throw Error('Unsupported settings');
+  if(!['source','cloud',undefined].includes(value.online_pdf_preference)||!validMode(value.sync_mode)||typeof value.sync_local_pdfs!=='boolean'||typeof value.store_online_pdfs!=='boolean')throw Error('Unsupported settings');
   return value;
 }
 function render(value){
@@ -37,6 +38,7 @@ function render(value){
   }
   form.elements.sync_local_pdfs.checked=current.sync_local_pdfs;
   form.elements.store_online_pdfs.checked=current.store_online_pdfs;
+  form.elements.online_pdf_preference.value=current.online_pdf_preference;
   $('sync-panel').hidden=false;
 }
 async function load(){
@@ -75,7 +77,7 @@ function confirmMode(mode){
   const disabling=mode==='off';
   $('sync-confirm-title').textContent=disabling?'Disable Cloud Sync?':'Enable Orna Cloud?';
   $('sync-confirm-copy').textContent=disabling?'Cloud synchronization will stop across all your devices.':'Your reading progress and authorized library data will be synchronized with Orna Cloud across your devices.';
-  $('sync-confirm-warning').textContent=disabling?'All reading progress, library records and categories stored in Orna Cloud will be permanently deleted. Your local data will remain intact. This action cannot be undone.':'Your local records will be preserved.';
+  $('sync-confirm-warning').textContent=disabling?'All reading progress, library records, categories and stored PDFs in Orna Cloud will be permanently deleted. Your local data will remain intact. This action cannot be undone.':'Your local records will be preserved.';
   const extra=$('sync-confirm-extra'),flags=selection();
   extra.hidden=disabling||!flags.sync_local_pdfs&&!flags.store_online_pdfs;
   extra.textContent='Your previously enabled PDF storage preferences will also apply when supported.';

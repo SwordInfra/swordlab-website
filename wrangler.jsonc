@@ -42,7 +42,9 @@
     "AUTH_ORIGIN": "https://swordlab.dev",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAGYYXbKGLvK1wvcE"
   },
+  "triggers": {"crons":["0 * * * *"]},
   "r2_buckets": [
+    {"binding":"ORNA_STORAGE","bucket_name":"orna-storage"},
     {
       "binding": "DOWNLOADS",
       "bucket_name": "swordlab-downloads"

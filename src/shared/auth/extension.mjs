@@ -51,9 +51,13 @@ export async function exchangeCode(db, input, now=Date.now()) {
 }
 export async function extensionPrincipal(db, token, now=Date.now()) {
   if (!tokenPattern.test(token || '')) return null;
+  return extensionPrincipalByHash(db,await digest(token),now);
+}
+export async function extensionPrincipalByHash(db,hash,now=Date.now()){
+  if(typeof hash!=='string')return null;
   const row = await db.prepare(`SELECT u.id,u.name,u.email,s.expiresAt,e.client_id FROM extension_session e
     JOIN session s ON s.id=e.session_id JOIN user u ON u.id=s.userId
-    WHERE e.token_hash=? AND e.expires_at>? AND u.emailVerified=1`).bind(await digest(token),now).first();
+    WHERE e.token_hash=? AND e.expires_at>? AND u.emailVerified=1`).bind(hash,now).first();
   if (!row || !validClientId(row.client_id) || !(new Date(row.expiresAt).getTime()>now)) return null;
   return {id:row.id,name:row.name,email:row.email};
 }

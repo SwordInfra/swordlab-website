@@ -170,3 +170,6 @@
 @media(max-width:480px){.profile-page .account-main{padding-top:24px}.profile-page .account-card{padding:22px 18px}.profile-row{grid-template-columns:80px minmax(0,1fr);gap:8px}.profile-password-row{gap:8px}.profile-page #signed-in .secondary{padding-inline:8px}.profile-page .profile-inline-form input{max-width:130px}}
 
 .profile-page .profile-signout-icon{display:block;width:16px;height:16px}
+
+.online-pdf-preference[hidden]{display:none}.online-pdf-preference{align-items:center;padding-left:48px}.online-pdf-preference select{font:inherit;color:var(--ink);background:var(--accent-soft);border:1px solid var(--line);border-radius:8px;padding:8px;max-width:45%}
+@media(max-width:600px){.online-pdf-preference{padding-left:0;display:block}.online-pdf-preference select{width:100%;max-width:none;margin-top:8px}}
