@@ -21,6 +21,7 @@ export async function accessAllowed(request,config){
 const columns=`u.id,u.name,u.email,u.emailVerified AS email_verified,
   u.createdAt AS created_at,
   COALESCE(s.sync_mode,'off') AS sync_mode,
+  u.orna_storage_bytes AS cloud_storage_bytes,
   (SELECT COUNT(*) FROM orna_library l WHERE l.user_id=u.id AND json_extract(l.payload,'$.kind')='record') AS cloud_record_count,
   (SELECT COUNT(*) FROM orna_library l WHERE l.user_id=u.id AND json_extract(l.payload,'$.kind')='record' AND json_extract(l.payload,'$.source')='web') AS web_record_count,
   (SELECT COUNT(*) FROM orna_library l WHERE l.user_id=u.id AND json_extract(l.payload,'$.kind')='record' AND json_extract(l.payload,'$.source')='online_pdf') AS online_pdf_record_count,

@@ -25,9 +25,9 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     return oldFetch(input,init);
   };
   try{
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0009_orna_pdf_generation.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
-      for(const stmt of sql.split(';').map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
+      for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
     const request=(path,body,headers={})=>worker.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{origin,'cf-connecting-ip':'198.51.100.10',...(body===undefined?{}:{'content-type':'application/json'}),...headers},body:body===undefined?undefined:JSON.stringify(body)}),env,ctx);
     const credentials={email:'reader@example.test',password:'a-test-password-123'};
@@ -229,6 +229,10 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     for(const [i,payload] of catalog.entries()){
       await db.prepare('INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at) VALUES (?,?,?,?,?,?,?)').bind(adminId,String(i).padStart(43,'0'),payload===null?null:JSON.stringify(payload),1,i+1,crypto.randomUUID(),200000+i).run();
     }
+    await db.prepare('INSERT INTO orna_pdf_objects(object_key,user_id,record_key,created_at,committed) VALUES (?,?,?,?,0)').bind('private-object',adminId,String(4).padStart(43,'0'),123).run();
+    await db.prepare('INSERT INTO orna_pdf_storage(user_id,record_key,object_key,filename) VALUES (?,?,?,?)').bind(adminId,String(4).padStart(43,'0'),'private-object','Private PDF.pdf').run();
+    await db.prepare('UPDATE orna_pdf_objects SET committed=1,size_bytes=? WHERE object_key=?').bind(1572864,'private-object').run();
+    await db.prepare('INSERT INTO orna_pdf_objects(object_key,user_id,record_key,created_at,committed) VALUES (?,?,?,?,0)').bind('pending-object',adminId,String(4).padStart(43,'0'),123).run();
     // A progress-only account must not inflate the reading library count.
     await db.prepare('INSERT INTO orna_progress VALUES (?,?,?,?,?,?,?)').bind(otherUser,'b'.repeat(43),3,1,crypto.randomUUID(),crypto.randomUUID(),300000).run();
     const listResponse=await request(adminPath,undefined,access);
@@ -243,6 +247,8 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal(stats.online_pdf_record_count,1);
     assert.equal(stats.local_pdf_record_count,1);
     assert.equal(stats.progress_record_count,1);
+    assert.equal(stats.cloud_storage_bytes,1572864);
+    assert.equal(list.users.find(u=>u.id===otherUser).cloud_storage_bytes,0);
     assert.equal(stats.last_cloud_sync_at,200007);
     assert.equal(list.users.find(u=>u.id===otherUser).progress_record_count,1);
     assert.equal(list.users.find(u=>u.id===otherUser).last_cloud_sync_at,300000);
@@ -259,7 +265,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.deepEqual(detail.user,stats);
     assert.ok(!JSON.stringify(detail).includes('Private'));
     assert.ok(!JSON.stringify(detail).includes('https://example.test'));
-    assert.deepEqual(Object.keys(detail.user).sort(),['id','name','email','email_verified','created_at','sync_mode','cloud_record_count','web_record_count','online_pdf_record_count','local_pdf_record_count','progress_record_count','last_cloud_sync_at'].sort());
+    assert.deepEqual(Object.keys(detail.user).sort(),['id','name','email','email_verified','created_at','sync_mode','cloud_record_count','web_record_count','online_pdf_record_count','local_pdf_record_count','progress_record_count','last_cloud_sync_at','cloud_storage_bytes'].sort());
     assert.equal((await request(adminPath+'/missing',undefined,access)).status,404);
     assert.equal((await request(adminPath+'/missing')).status,403);
     await db.prepare('DELETE FROM user WHERE id=?').bind(otherUser).run();
