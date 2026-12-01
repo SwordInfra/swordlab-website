@@ -61,15 +61,15 @@ async function replaceObject(db,bucket,user,key,row,bytes){
   const candidate=candidateKey(user,key,row.desired);
   await db.prepare('INSERT INTO orna_pdf_objects(object_key,user_id,record_key,created_at) VALUES (?,?,?,?)').bind(candidate,user,key,Date.now()).run();
   try{
-    await bucket.put(candidate,bytes,{httpMetadata:{contentType:'application/pdf',cacheControl:'private, no-store'}});
-    return await commitObject(db,bucket,user,key,row,candidate);
+    const object=await bucket.put(candidate,bytes,{httpMetadata:{contentType:'application/pdf',cacheControl:'private, no-store'}});
+    return await commitObject(db,bucket,user,key,row,candidate,object.size);
   }catch(error){
     // A lost D1 response may have committed; never delete a live pointer.
     await removeObject(db,bucket,candidate).catch(()=>{});
     throw error;
   }
 }
-async function commitObject(db,bucket,user,key,row,candidate,generation=null){
+async function commitObject(db,bucket,user,key,row,candidate,size,generation=null){
   // Legacy copy/rename uses catalog revision; direct uploads use PDF generation.
   // Both compare the prior pointer and current storage settings.
   // A stale upload or rename cannot replace a newer file or resurrect a deletion.
@@ -85,7 +85,7 @@ async function commitObject(db,bucket,user,key,row,candidate,generation=null){
         OR EXISTS (SELECT 1 FROM orna_pdf_storage WHERE user_id=? AND record_key=? AND object_key=?))
       ON CONFLICT(user_id,record_key) DO UPDATE SET object_key=excluded.object_key,filename=excluded.filename
       WHERE orna_pdf_storage.object_key=?`).bind(user,key,candidate,row.desired,user,key,generation,row.revision,row.mutation_id,generation,row.settings_version,candidate,user,key,row.object_key??null,user,key,user,key,row.object_key??null,row.object_key??null),
-    db.prepare('UPDATE orna_pdf_objects SET committed=1 WHERE object_key=? AND EXISTS (SELECT 1 FROM orna_pdf_storage WHERE object_key=?)').bind(candidate,candidate)
+    db.prepare('UPDATE orna_pdf_objects SET committed=1,size_bytes=? WHERE object_key=? AND EXISTS (SELECT 1 FROM orna_pdf_storage WHERE object_key=?)').bind(size,candidate,candidate)
   ]);
   if(write.meta.changes!==1){await removeObject(db,bucket,candidate);return false;}
   if(row.object_key)await removeObject(db,bucket,row.object_key).catch(()=>{});
@@ -161,7 +161,7 @@ async function directUpload(env,request,user,key,token,op){
     const object=await upload.complete(parts.map(p=>({partNumber:p.partNumber,etag:p.etag.replace(/^"|"$/g,'')})));
     const prefix=object.size===size?await bucket.get(session.object,{range:{offset:0,length:5}}):null;
     if(!prefix||await prefix.text()!=='%PDF-'){await removeObject(db,bucket,session.object);return error(400,'invalid_pdf');}
-    if(!await commitObject(db,bucket,user,key,row,session.object,session.generation))return error(409,'pdf_retry');
+    if(!await commitObject(db,bucket,user,key,row,session.object,object.size,session.generation))return error(409,'pdf_retry');
     return json({status:'stored'});
   }catch(e){
     // On an uncertain completion, keep the candidate for the journal/GC;

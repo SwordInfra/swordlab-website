@@ -10,9 +10,9 @@ test('private online PDF archive: consent, ownership, original bytes, rename, ra
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},r2Buckets:['ORNA_STORAGE'],compatibilityDate:'2026-10-26'}));
   try{
     const db=await mf.getD1Database('AUTH_DB'),bucket=await mf.getR2Bucket('ORNA_STORAGE');
-    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation']){
+    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage']){
       const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
-      for(const stmt of sql.split(';').map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
+      for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
     const env={AUTH_DB:db,ORNA_STORAGE:bucket,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),ORNA_R2_ACCOUNT_ID:'a'.repeat(32),ORNA_R2_ACCESS_KEY_ID:'b'.repeat(32),ORNA_R2_SECRET_ACCESS_KEY:'c'.repeat(64)};
     const now=Date.now(),expires=new Date(now+3600000).toISOString();
@@ -60,6 +60,8 @@ test('private online PDF archive: consent, ownership, original bytes, rename, ra
     assert.equal((await lib('push',{changes:[mutation({...p,reading_status:'reading'},2)]})).status,200);
     const completed=await control('upload-complete',{session,parts:[part],size:pdf.length});assert.equal(completed.status,200,JSON.stringify({part,result:await completed.text()}));
     assert.deepEqual(await (await request(path)).json(),{status:'stored'});
+    const usage=()=>db.prepare('SELECT orna_storage_bytes AS storage_bytes FROM user WHERE id=?').bind('a').first();
+    assert.deepEqual(await usage(),{storage_bytes:Buffer.byteLength(pdf)});
     assert.equal((await control('upload-abort',{session})).status,200);
     assert.equal(await (await request(path+'/content')).text(),pdf);
 
@@ -81,6 +83,7 @@ test('private online PDF archive: consent, ownership, original bytes, rename, ra
     assert.equal((await lib('push',{changes:[mutation({...p,title:'Renamed'},3)]})).status,200);
     assert.deepEqual(await (await request(path)).json(),{status:'stored'});
     const renamed=await bucket.list({prefix:'a/'});
+    assert.deepEqual(await usage(),{storage_bytes:Buffer.byteLength(pdf)});
     assert.equal(renamed.objects.length,1);assert.ok(renamed.objects[0].key.endsWith('/Renamed.pdf'));
     assert.equal(await (await request(path+'/content')).text(),pdf);
     await db.prepare("UPDATE orna_settings SET store_online_pdfs=0 WHERE user_id='a'").run();
@@ -89,6 +92,7 @@ test('private online PDF archive: consent, ownership, original bytes, rename, ra
     assert.equal((await lib('push',{changes:[mutation(null,4)]})).status,200);
     assert.equal((await request(path+'/content')).status,404);
     assert.equal((await bucket.list({prefix:'a/'})).objects.length,0);
+    assert.deepEqual(await usage(),{storage_bytes:0});
     assert.equal((await lib('push',{changes:[mutation(p,5)]})).status,200);
     const stale=(await (await control('upload-start')).json()).session;
     assert.equal((await lib('push',{changes:[mutation(null,6)]})).status,200);
@@ -97,6 +101,9 @@ test('private online PDF archive: consent, ownership, original bytes, rename, ra
     const fresh=(await (await control('upload-start')).json()).session;
     assert.equal((await lib('push',{changes:[mutation({...p,title:'New filename'},8)]})).status,200);
     assert.equal((await control('upload-part',{session:fresh,partNumber:1,size:pdf.length})).status,409);
+    // Legacy Worker upload publishes the actual R2 size through the same CAS.
+    assert.equal((await put(pdf)).status,200);
+    assert.deepEqual(await usage(),{storage_bytes:Buffer.byteLength(pdf)});
 
   }finally{await mf.dispose();}
 });

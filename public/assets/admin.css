@@ -25,10 +25,11 @@
 #admin-search {display:flex;gap:8px;max-width:100%}
 #admin-search button {background:var(--button);color:white}
 .admin-table-wrap {overflow-x:auto}
-.admin-page table {border-collapse:collapse;width:100%;min-width:730px;text-align:left}
+.admin-page table {border-collapse:collapse;width:100%;min-width:840px;text-align:left}
 .admin-page th,.admin-page td {padding:13px 16px;border-top:1px solid var(--line);vertical-align:middle}
 .admin-page th {font-size:12px;color:var(--muted);background:var(--surface-raised);white-space:nowrap;font-weight:650}
 .admin-page td {font-size:13px}
+.admin-storage {white-space:nowrap;font-variant-numeric:tabular-nums}
 .admin-page td:first-child {max-width:290px;overflow-wrap:anywhere}
 .admin-page td a {font-weight:700;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 .admin-page td small {display:block;color:var(--muted)}

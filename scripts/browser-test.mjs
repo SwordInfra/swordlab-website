@@ -17,7 +17,7 @@ try {
   browser = await chromium.launch({headless:true});
   for(const width of [1440,375]){
     const page=await browser.newPage({viewport:{width,height:900}});
-    const users=Array.from({length:26},(_,i)=>({id:'user-'+i,name:i===0?'<script>Reader</script>':'Reader '+i,email:'reader'+i+'@example.test',email_verified:i%2===0,created_at:1796000000000,sync_mode:i===0?'orna_cloud':'off',cloud_record_count:i===0?6:0,web_record_count:i===0?4:0,online_pdf_record_count:i===0?2:0,local_pdf_record_count:0,progress_record_count:i===0?2:0,last_cloud_sync_at:i===0?1796000000000:null}));
+    const users=Array.from({length:26},(_,i)=>({id:'user-'+i,name:i===0?'<script>Reader</script>':'Reader '+i,email:'reader'+i+'@example.test',email_verified:i%2===0,created_at:1796000000000,sync_mode:i===0?'orna_cloud':'off',cloud_record_count:i===0?6:0,web_record_count:i===0?4:0,online_pdf_record_count:i===0?2:0,local_pdf_record_count:0,progress_record_count:i===0?2:0,cloud_storage_bytes:i===0?1572864:i===2?1024:0,last_cloud_sync_at:i===0?1796000000000:null}));
     let forbidden=false;
     await page.route('**/admin/api/orna/users**',route=>{
       const request=new URL(route.request().url());
@@ -34,6 +34,7 @@ try {
     assert.equal(await page.locator('#admin-rows tr').count(),25);
     assert.equal(await page.locator('#admin-rows script').count(),0);
     assert.equal(await page.locator('#admin-rows tr').first().locator('td').nth(4).innerText(),'6');
+    assert.deepEqual(await page.locator('#admin-rows tr td.admin-storage').allTextContents().then(v=>v.slice(0,4)),['1.5 MiB','0 B','1 KiB','0 B']);
     await page.getByRole('button',{name:'Next'}).click();
     await page.getByText('Page 2 of 2').waitFor();
     assert.equal(await page.locator('#admin-rows tr').count(),1);
@@ -52,10 +53,10 @@ try {
     await page.locator('#detail-title').waitFor();
     assert.equal(await page.locator('#detail-title').innerText(),'<script>Reader</script>');
     assert.deepEqual(await page.locator('#detail-account dt').allTextContents(),['User ID','Email status','Registered']);
-    assert.deepEqual(await page.locator('#detail-cloud dt').allTextContents(),['Sync mode','Cloud records','Web records','Online PDF records','Local PDF records','PDF progress entries','Last cloud update']);
+    assert.deepEqual(await page.locator('#detail-cloud dt').allTextContents(),['Sync mode','Cloud records','Cloud storage','Web records','Online PDF records','Local PDF records','PDF progress entries','Last cloud update']);
     const cloudValues=await page.locator('#detail-cloud dd').allTextContents();
-    assert.deepEqual(cloudValues.slice(0,6),['Orna Cloud','6','4','2','0','2']);
-    assert.ok(cloudValues[6]&&cloudValues[6]!=='—');
+    assert.deepEqual(cloudValues.slice(0,7),['Orna Cloud','6','1.5 MiB','4','2','0','2']);
+    assert.ok(cloudValues[7]&&cloudValues[7]!=='—');
     assert.ok(!await page.locator('#detail-cloud').getByText('NaN',{exact:true}).count());
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.screenshot({path:'artifacts/admin-user-detail-'+width+'.png',fullPage:true});
