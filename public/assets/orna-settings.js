@@ -20,7 +20,7 @@ function refresh(){
   const off=selection().sync_mode==='off';
   options.disabled=loading||saving||uncertain||!current;storage.disabled=loading||stale||!current||off;
   $('online-pdf-preference').hidden=off||!selection().store_online_pdfs;
-  $('pdf-privacy').textContent=off?'Enable cloud sync to use PDF storage.':'Your files are private and uploaded only with your consent.';
+  $('pdf-privacy').textContent=off?'Enable cloud sync to use PDF storage.':'Saved source URLs, including local PDF paths, are private catalog metadata. PDF files are uploaded only with your consent.';
 }
 async function request(body){
   const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});

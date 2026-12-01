@@ -38,7 +38,7 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
     assert.deepEqual(await read('consent',{version:1}),{version:1});
     await read('consent',{version:1},'b');
     const cat=category(), pdf={...record(),category_id:cat.id}, web=record('https://example.test/article#part','web');
-    const local={...record(null,'local_pdf'),local_id:crypto.randomUUID(),content_hash:Buffer.alloc(32,5).toString('base64url')};
+    const local={...record('file:///Users/example/%E4%B8%AD%E6%96%87%20book.pdf','local_pdf'),local_id:crypto.randomUUID(),content_hash:Buffer.alloc(32,5).toString('base64url')};
     const change=mutation(pdf);
     assert.deepEqual((await read('list',{after:0})).records,[]);
     const first=(await read('push',{changes:[change]})).results[0];
@@ -82,7 +82,10 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
       {...change,payload:{...pdf,title:'x'.repeat(1025)}},
       {...change,payload:{...pdf,progress:{page:1}}},
       {...change,payload:{...pdf,url:'https://user:password@example.test/a.pdf'}},
-      {...mutation(local),payload:{...local,url:'file:///private/book.pdf'}},
+      {...mutation(local),payload:{...local,url:'https://example.test/private.pdf'}},
+      {...mutation(local),payload:{...local,url:'file://remote-host/private.pdf'}},
+      {...mutation(local),payload:{...local,url:'file:///private/book.pdf#page=2'}},
+      {...mutation(local),payload:{...local,url:'file:///private/not-pdf.txt'}},
       {...change,payload:{...pdf,reading_status:'invalid'}}
     ])assert.equal((await req('push',{changes:[bad]})).status,400);
     assert.equal((await req('push',{changes:[change,change]})).status,400);

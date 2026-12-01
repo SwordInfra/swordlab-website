@@ -23,7 +23,7 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
       await db.prepare('INSERT INTO extension_session VALUES (?,?,?,?)').bind(await digest(user.repeat(43)),'a'.repeat(32),user,now+3600000).run();
       await db.prepare(`INSERT INTO orna_settings(user_id,sync_mode,updated_at,${flag}) VALUES (?,'orna_cloud',?,1)`).bind(user,now).run();
     }
-    const p={kind:'record',source,url:local?null:'https://example.test/a.pdf',local_id:local?crypto.randomUUID():null,content_hash:null,title:'我的 PDF',category_id:null,reading_status:'reading',created_at:100};
+    const p={kind:'record',source,url:local?'file:///private/example.pdf':'https://example.test/a.pdf',local_id:local?crypto.randomUUID():null,content_hash:null,title:'我的 PDF',category_id:null,reading_status:'reading',created_at:100};
     const key=createHash('sha256').update(JSON.stringify(['orna-library-v1','a',p.source,local?p.local_id:p.url])).digest('base64url');
     const request=(path,method='GET',body,who='a',headers={})=>worker.fetch(new Request('https://swordlab.dev/api/orna/v1/'+path,{method,headers:{...(who?{authorization:'Bearer '+who.repeat(43)}:{}),...headers},body}),env,{});
     const lib=(op,body)=>request('library/'+op,'POST',JSON.stringify(body),'a',{'content-type':'application/json'});

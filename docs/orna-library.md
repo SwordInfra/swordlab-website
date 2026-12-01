@@ -2,8 +2,7 @@
 
 The catalog is separate from the existing [PDF progress protocol](orna-cloud.md).
 It stores explicitly saved online PDFs, ordinary webpages, local PDF record
-descriptors and user categories. It does not store PDF bytes, local absolute
-paths, cover images, browser history, credentials or native database contents.
+descriptors (including their source file URLs) and user categories. The catalog itself does not store PDF bytes, cover images, browser history, credentials or native database contents.
 Reading-duration/open-count statistics remain local. Local PDF bytes and page progress can be synchronized through the separate Sync local PDFs preference and the existing storage/progress APIs.
 
 ## Privacy and deployment
@@ -106,8 +105,8 @@ Record example:
 All fields are required. Source is online_pdf, web or local_pdf. For online
 PDFs and webpages, use canonical HTTP(S) URL (no credentials, no PDF fragment,
 max 4,096 characters), local_id/content_hash null. A web URL may include a
-fragment. For local_pdf, url must be null, local_id is a stable UUID v4,
-content_hash is a SHA-256 base64url value or null. Never upload the local path.
+fragment. For local_pdf, url is a canonical absolute file:// PDF source URL (or null for legacy/unlinked records), local_id is a stable UUID v4,
+content_hash is a SHA-256 base64url value or null. The source path is private account-scoped catalog metadata; the server never opens it.
 The client retains a device-local file mapping and must relink unavailable
 files; this API does not promise that a local file is available on another
 device. Title is 1–1,024 trimmed characters, category_id is category UUID or
