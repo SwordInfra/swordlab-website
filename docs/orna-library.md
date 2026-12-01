@@ -107,9 +107,9 @@ PDFs and webpages, use canonical HTTP(S) URL (no credentials, no PDF fragment,
 max 4,096 characters), local_id/content_hash null. A web URL may include a
 fragment. For local_pdf, url is a canonical absolute file:// PDF source URL (or null for legacy/unlinked records), local_id is a stable UUID v4,
 content_hash is a SHA-256 base64url value or null. The source path is private account-scoped catalog metadata; the server never opens it.
-The client retains a device-local file mapping and must relink unavailable
-files; this API does not promise that a local file is available on another
-device. Title is 1–1,024 trimmed characters, category_id is category UUID or
+The client restores the source path and can use a stored cloud copy when the
+local source is unavailable. This API does not promise that the original file
+is accessible on another device. Title is 1–1,024 trimmed characters, category_id is category UUID or
 null (Uncategorized), reading_status is unread/reading/finished, created_at
 is a nonnegative integer Unix milliseconds. Category payload:
 
