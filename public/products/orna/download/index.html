@@ -47,28 +47,25 @@
     </div>
     <section class="download-card" aria-labelledby="macos-title">
       <div class="download-platform">
-        <div class="download-platform-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="13" rx="2"/><path d="M1 21h22m-11-5v5"/></svg></div>
-        <div><h2 id="macos-title">macOS</h2><p>macOS 12+ · Apple silicon &amp; Intel</p><p>Microsoft Edge &amp; Google Chrome</p></div>
+        <div class="download-platform-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.1 12.5c0-2 1.6-3 1.7-3.1-1-1.5-2.5-1.7-3.1-1.7-1.3-.2-2.6.8-3.3.8-.7 0-1.8-.8-2.9-.7-1.5 0-2.9.9-3.6 2.2-1.6 2.7-.4 6.8 1.1 9 .7 1.1 1.6 2.3 2.8 2.2 1.1 0 1.5-.7 2.9-.7s1.8.7 2.9.7c1.2 0 2-1.1 2.7-2.1.8-1.3 1.2-2.5 1.2-2.6-.1 0-2.4-.9-2.4-4zM14.9 6.2c.6-.8 1-1.8.9-2.9-.9 0-2.1.6-2.8 1.4-.6.7-1.1 1.7-1 2.8 1 .1 2.1-.5 2.9-1.3z"/></svg></div>
+        <div><h2 id="macos-title">macOS</h2><p>macOS 12+ · Apple silicon &amp; Intel</p><p class="download-browsers"><span><img src="/assets/browser-edge.svg" width="20" height="20" alt="">Microsoft Edge</span><span><img src="/assets/browser-chrome.svg" width="20" height="20" alt="">Google Chrome</span></p></div>
       </div>
       <div class="download-card-action">
         <p id="orna-download-status" role="status">Checking availability…</p>
         <div id="orna-direct-download" hidden>
           <a class="primary" href="/api/products/orna/download/macos">Download for macOS <span aria-hidden="true">↓</span></a>
           <p id="orna-download-version" class="download-version"></p>
+          <p class="download-hint">Open the installer and follow the on-screen instructions.</p>
         </div>
       </div>
     </section>
-    <section class="download-instructions" aria-labelledby="installation-title">
-      <h2 id="installation-title">Installation</h2>
-      <ol class="download-steps">
-        <li><h3>Open the installer</h3><p>Open the downloaded DMG and run Orna Installer. It copies the extension into a permanent folder.</p></li>
-        <li><h3>Open your browser extensions</h3><p>In Edge, open <code>edge://extensions</code>, or in Chrome, open <code>chrome://extensions</code>. Enable Developer mode.</p></li>
-        <li><h3>Load Orna</h3><p>Select Load unpacked and choose the folder provided by Orna Installer. You can then delete the DMG.</p></li>
-      </ol>
-      <p class="download-note">Some releases are not notarized by Apple. macOS may display a security warning. Only install files you trust.</p>
-      <p class="download-note"><strong>Updating?</strong> Run the new installer and reload Orna in your browser. Do not uninstall the extension, so your existing reading records are preserved.</p>
-      <p class="download-note">Browser store links and installers for other platforms will be added when available.</p>
-    </section>
+    <div class="download-support">
+      <div class="download-update">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.5 8a7 7 0 0 1 11.8-1.5L20 12M4 12l2.7 5.5A7 7 0 0 0 18.5 16"/></svg>
+        <div><strong>Already installed?</strong><p>Check for updates in the Orna Mac App.</p></div>
+      </div>
+      <a class="download-help" href="/products/orna/documentation/#installation">Installation help <span aria-hidden="true">↗</span></a>
+    </div>
   </main>
   <footer class="shell footer"><div><a class="wordmark" href="/"><img src="/assets/swordlab.svg" width="26" height="26" alt=""><span class="brand-sword">Sword</span>Lab</a><p>Software, designed with humanity.</p></div><div class="footer-links"><a href="/products/orna/">Orna</a><a href="/privacy/">Privacy</a><a href="mailto:dj@swordlab.dev">Contact</a></div><small>© 2026 SwordLab</small></footer>
 </body>

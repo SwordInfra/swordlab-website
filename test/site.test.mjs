@@ -168,7 +168,7 @@ test('macOS installer is available only on the dedicated download page', async (
   const download=await read('products/orna/download/index.html');
   assert.match(download,/id="orna-direct-download" hidden/);
   assert.match(download,/href="\/api\/products\/orna\/download\/macos">Download for macOS/);
-  assert.match(download,/Developer mode/);
+  assert.match(download,/Open the installer and follow the on-screen instructions\./);
   const js=await read('assets/site.js');
   assert.match(js,/method: 'HEAD'/);
   assert.match(js,/response\.ok && response\.headers\.get\('content-type'\) === 'application\/x-apple-diskimage'/);
@@ -190,11 +190,24 @@ test('download navigation is product-scoped and the download page offers a live 
   assert.match(download, /id="orna-download-version"/);
   assert.match(download, /id="orna-download-status"[^>]*role="status"/);
   assert.match(download, /macOS 12\+ · Apple silicon &amp; Intel/);
+  for (const browser of ['edge','chrome']) {
+    assert.match(download, new RegExp('src="/assets/browser-'+browser+'\\.svg"'));
+    const logo = await read('assets/browser-'+browser+'.svg');
+    assert.match(logo, /<svg\b/);
+    assert.doesNotMatch(logo, /<script\b|<foreignObject\b|https?:[^"']+\.(?:png|jpg|svg)/i);
+  }
   assert.match(download, /href="\/api\/products\/orna\/download\/macos"/);
-  assert.match(download, /Developer mode/);
-  assert.match(download, /Load unpacked/);
-  assert.match(download, /Do not uninstall/);
-  assert.match(download, /not notarized/);
+  assert.match(download, /Open the installer and follow the on-screen instructions\./);
+  assert.match(download, /Check for updates in the Orna Mac App\./);
+  assert.match(download, /href="\/products\/orna\/documentation\/#installation"[^>]*>Installation help/);
+  assert.doesNotMatch(download, /download-steps|Developer mode|Load unpacked|not notarized|Run the new installer/);
+  const doc = await read('products/orna/documentation/index.html');
+  assert.match(doc, /id="installation"/);
+  assert.match(doc, /Developer mode/);
+  assert.match(doc, /Load unpacked/);
+  assert.match(doc, /not notarized/);
+  assert.match(doc, /Do not uninstall/);
+  assert.match(doc, /Check for updates/);
 });
 
 test('admin page is routed through the Worker and excluded from indexing', async () => {

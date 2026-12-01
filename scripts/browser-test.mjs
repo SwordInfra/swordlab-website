@@ -264,6 +264,12 @@ try {
     await page.waitForFunction(()=>document.querySelector('#orna-download-version')?.textContent==='Version 0.0.9 · DMG');
     assert.equal(await page.locator('#orna-download-version').innerText(),'Version 0.0.9 · DMG');
     assert.ok(!await page.locator('#orna-download-status').isVisible());
+    assert.ok(await page.getByText('Open the installer and follow the on-screen instructions.',{exact:true}).isVisible());
+    assert.ok(await page.getByText('Check for updates in the Orna Mac App.',{exact:true}).isVisible());
+    assert.equal(await page.locator('.download-steps').count(),0);
+    assert.equal(await page.locator('.download-browsers img').count(),2);
+    assert.ok(await page.locator('.download-browsers img').evaluateAll(images=>images.every(img=>img.complete&&img.naturalWidth>0)));
+    assert.equal(await page.getByRole('link',{name:'Installation help',exact:false}).getAttribute('href'),'/products/orna/documentation/#installation');
     await assertNavigationFits();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'download page overflow '+width);
     if (width===1440 || width===375 || width===320) {
@@ -281,8 +287,10 @@ try {
     await page.getByText('Download temporarily unavailable. Please try again later.').waitFor();
     assert.ok(!await page.getByRole('link',{name:'Download for macOS',exact:false}).isVisible());
     await page.unroute('**/api/products/orna/download/macos');
-    await page.locator('.site-header').getByRole('link',{name:'Documentation',exact:true}).click();
-    assert.ok(page.url().endsWith('/products/orna/documentation/'));
+    await page.getByRole('link',{name:'Installation help',exact:false}).click();
+    assert.ok(page.url().endsWith('/products/orna/documentation/#installation'));
+    assert.ok(await page.locator('#installation').isVisible());
+    assert.ok(await page.getByText('Some releases are not notarized by Apple.',{exact:false}).isVisible());
     await assertNavigationFits();
     assert.ok(await page.getByRole('heading',{name:'Documentation',exact:true}).isVisible());
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'guide overflow '+width);
