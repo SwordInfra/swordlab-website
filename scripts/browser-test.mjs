@@ -225,6 +225,10 @@ try {
     await assertNavigationFits();
     assert.equal(await page.locator('.site-header').getByRole('link',{name:'Download',exact:true}).count(),0);
     assert.equal(await page.getByRole('link',{name:'Download Orna',exact:false}).getAttribute('href'),'/products/orna/download/');
+    await page.getByRole('link',{name:'Explore Orna',exact:false}).click();
+    assert.equal(new URL(page.url()).pathname,'/products/orna/');
+    assert.ok(await page.locator('.site-header').getByRole('link',{name:'Documentation',exact:true}).isVisible());
+    await page.goto(url+'/');
     await page.getByRole('button',{name:'Switch to light mode'}).click();
     await assertNavigationFits();
     await page.getByRole('button',{name:'Switch to dark mode'}).click();
