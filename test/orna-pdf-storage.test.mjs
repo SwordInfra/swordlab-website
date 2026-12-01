@@ -14,7 +14,7 @@ test('private online PDF archive: consent, ownership, original bytes, rename, ra
       const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(';').map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
-    const env={AUTH_DB:db,ORNA_STORAGE:bucket,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()};
+    const env={AUTH_DB:db,ORNA_STORAGE:bucket,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),ORNA_R2_ACCOUNT_ID:'a'.repeat(32),ORNA_R2_ACCESS_KEY_ID:'b'.repeat(32),ORNA_R2_SECRET_ACCESS_KEY:'c'.repeat(64)};
     const now=Date.now(),expires=new Date(now+3600000).toISOString();
     for(const user of ['a','b']){
       await db.prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();
@@ -35,6 +35,31 @@ test('private online PDF archive: consent, ownership, original bytes, rename, ra
     assert.equal((await put(pdf,'b')).status,403);
     assert.equal((await put('not PDF')).status,400);
     assert.deepEqual(await (await request(path)).json(),{status:'missing'});
+    const control=(op,body={},who='a')=>request(path+'/'+op,'POST',JSON.stringify(body),who,{'content-type':'application/json'});
+    assert.equal((await control('upload-start',{},'b')).status,403);
+    const start=await control('upload-start');
+    assert.equal(start.status,200);
+    const {session,partSize,maxBytes}=await start.json();
+    assert.equal(partSize,8*1024*1024);assert.equal(maxBytes,1024**3);
+    assert.equal((await control('upload-part',{session,partNumber:129,size:1})).status,400);
+    assert.equal((await control('upload-part',{session,partNumber:128,size:partSize})).status,200);
+    assert.equal((await control('upload-complete',{session,parts:[],size:1024**3+1})).status,400);
+    assert.equal((await control('upload-part',{session,partNumber:1,size:partSize+1})).status,400);
+    assert.equal((await control('upload-part',{session,partNumber:1,size:pdf.length},'b')).status,403);
+    const signed=await control('upload-part',{session,partNumber:1,size:pdf.length});
+    assert.equal(signed.status,200);
+    const {url:direct}=await signed.json(),target=new URL(direct);
+    assert.equal(target.hostname,'a'.repeat(32)+'.r2.cloudflarestorage.com');
+    assert.ok(target.searchParams.get('X-Amz-Signature'));
+    assert.ok(target.searchParams.get('X-Amz-SignedHeaders').split(';').includes('content-length'));
+    const objectKey=decodeURIComponent(target.pathname.slice('/orna-storage/'.length));
+    const upload=bucket.resumeMultipartUpload(objectKey,target.searchParams.get('uploadId'));
+    const part=await upload.uploadPart(1,pdf);
+    const completed=await control('upload-complete',{session,parts:[part],size:pdf.length});assert.equal(completed.status,200,JSON.stringify({part,result:await completed.text()}));
+    assert.deepEqual(await (await request(path)).json(),{status:'stored'});
+    assert.equal((await control('upload-abort',{session})).status,200);
+    assert.equal(await (await request(path+'/content')).text(),pdf);
+
     assert.deepEqual(await (await put(pdf)).json(),{status:'stored'});
     assert.deepEqual(await (await put(pdf)).json(),{status:'stored'});
     assert.equal((await request(path+'/content','GET',undefined,null)).status,401);
@@ -44,6 +69,8 @@ test('private online PDF archive: consent, ownership, original bytes, rename, ra
     assert.ok(objects.objects[0].key.endsWith('/我的 PDF.pdf'));
     const range=await request(path+'/content','GET',undefined,'a',{Range:'bytes=0-4'});
     assert.equal(range.status,206);assert.equal(await range.text(),'%PDF-');
+    const directOpen=await request(path+'/open-direct','POST');assert.equal(directOpen.status,200);assert.equal((await request(path+'/open-direct','POST',undefined,'b')).status,403);
+    const directRead=new URL((await directOpen.json()).url);assert.equal(directRead.hostname,target.hostname);assert.equal(directRead.pathname,target.pathname);assert.ok(directRead.searchParams.get('X-Amz-Signature'));assert.equal(directRead.searchParams.get('X-Amz-Expires'),'7200');
     const open=await request(path+'/open','POST');assert.equal(open.status,200);
     const {url}=await open.json();
     assert.equal(new URL(url).origin,'https://swordlab.dev');assert.ok(!url.includes('a'.repeat(43)));
