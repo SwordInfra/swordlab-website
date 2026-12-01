@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const read=path=>readFile(new URL('../public/'+path,import.meta.url),'utf8');
-const base={sync_mode:'off',sync_local_pdfs:false,store_online_pdfs:false};
+const base={sync_mode:'off',sync_local_pdfs:false,store_online_pdfs:false,online_pdf_preference:'source'};
 const providers=['off','orna_cloud','google_drive','evernote'].map(mode=>({mode,available:['off','orna_cloud'].includes(mode)}));
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 async function setup(){
   const radios=providers.map(({mode})=>({value:mode,checked:false}));
   const mode={get value(){return radios.find(r=>r.checked)?.value||'';}};
-  const local={checked:false},online={checked:false};
-  const form={elements:{sync_mode:mode,sync_local_pdfs:local,store_online_pdfs:online},querySelectorAll:()=>radios};
-  const nodes=Object.fromEntries(['sync-options','pdf-storage-options','sync-save','sync-retry','sync-message','pdf-privacy','sync-panel','sync-confirm','sync-confirm-title','sync-confirm-copy','sync-confirm-warning','sync-confirm-extra','sync-confirm-action','sync-confirm-cancel'].map(id=>[id,{dataset:{}}]));
+  const local={checked:false},online={checked:false},preference={value:'source'};
+  const form={elements:{sync_mode:mode,sync_local_pdfs:local,store_online_pdfs:online,online_pdf_preference:preference},querySelectorAll:()=>radios};
+  const nodes=Object.fromEntries(['online-pdf-preference','sync-options','pdf-storage-options','sync-save','sync-retry','sync-message','pdf-privacy','sync-panel','sync-confirm','sync-confirm-title','sync-confirm-copy','sync-confirm-warning','sync-confirm-extra','sync-confirm-action','sync-confirm-cancel'].map(id=>[id,{dataset:{}}]));
   nodes['sync-form']=form;
   const dialog=nodes['sync-confirm'];
   dialog.showModal=()=>{dialog.open=true;};dialog.close=()=>{dialog.open=false;};
@@ -27,7 +27,7 @@ async function setup(){
   const run=new Function('document','fetch','location','setTimeout','clearTimeout','return (async()=>{'+await read('assets/orna-settings.js')+'})()');
   await run({getElementById:id=>nodes[id]},fetch,{replace(){throw Error('unexpected redirect');}},setTimer,clearTimer);
   const change=()=>form.onchange();
-  return {nodes,posts,local,online,change,timers,select(value){for(const r of radios)r.checked=r.value===value;change();}};
+  return {nodes,posts,local,online,preference,change,timers,select(value){for(const r of radios)r.checked=r.value===value;change();}};
 }
 test('Orna settings contain no manual save, compatibility disclaimer or redundant navigation label',async()=>{
   const html=await read('console/orna/index.html');
@@ -50,7 +50,7 @@ test('settings autosave serializes rapid edits and retries failed writes without
   assert.equal(ui.posts.length,1);
   ui.posts[0].complete();await tick();
   assert.equal(ui.posts.length,2);
-  assert.deepEqual(ui.posts[1].data,{sync_mode:'orna_cloud',sync_local_pdfs:true,store_online_pdfs:true,expected_updated_at:1});
+  assert.deepEqual(ui.posts[1].data,{sync_mode:'orna_cloud',sync_local_pdfs:true,store_online_pdfs:true,online_pdf_preference:'source',expected_updated_at:1});
   ui.posts[1].complete();await tick();
   assert.equal(ui.nodes['sync-message'].textContent,'Changes saved.');
   ui.online.checked=false;ui.change();
@@ -71,7 +71,7 @@ test('settings autosave serializes rapid edits and retries failed writes without
   ui.select('off');
   ui.nodes['sync-confirm-action'].onclick();
   assert.equal(ui.nodes['pdf-storage-options'].disabled,true);
-  assert.deepEqual(ui.posts[4].data,{sync_mode:'off',sync_local_pdfs:true,store_online_pdfs:false,confirm_disable:true,expected_updated_at:3});
+  assert.deepEqual(ui.posts[4].data,{sync_mode:'off',sync_local_pdfs:true,store_online_pdfs:false,online_pdf_preference:'source',confirm_disable:true,expected_updated_at:3});
   ui.posts[4].complete();await tick();
   assert.equal(ui.posts.length,5);
 });
@@ -100,4 +100,19 @@ test('successful saves dismiss after three seconds without hiding later errors o
   ui.timers.delete(id);timer.fn();
   assert.equal(message.hidden,true);
   assert.equal(message.textContent,'');
+});
+
+test('online PDF preference is hidden while disabled and autosaves source or cloud',async()=>{
+  const ui=await setup();
+  assert.equal(ui.nodes['online-pdf-preference'].hidden,true);
+  ui.select('orna_cloud');ui.nodes['sync-confirm-action'].onclick();
+  ui.posts[0].complete();await tick();
+  ui.online.checked=true;ui.change();
+  assert.equal(ui.nodes['online-pdf-preference'].hidden,false);
+  ui.posts[1].complete();await tick();
+  ui.preference.value='cloud';ui.change();
+  assert.equal(ui.posts[2].data.online_pdf_preference,'cloud');
+  ui.posts[2].complete();await tick();
+  ui.online.checked=false;ui.change();
+  assert.equal(ui.nodes['online-pdf-preference'].hidden,true);
 });

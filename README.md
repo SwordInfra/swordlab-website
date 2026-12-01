@@ -66,6 +66,7 @@ All changes must use a dedicated branch and a pull request targeting `main`. Nev
 
 - [Orna Cloud progress sync protocol and D1 schema](docs/orna-cloud.md)
 - [Orna Cloud library synchronization API and D1 schema](docs/orna-library.md)
+- [Orna online PDF storage API, private R2 and deployment](docs/orna-pdf-storage.md)
 
 ## Orna macOS downloads
 

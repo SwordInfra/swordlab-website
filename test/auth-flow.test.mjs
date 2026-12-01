@@ -25,7 +25,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     return oldFetch(input,init);
   };
   try{
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(';').map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -147,6 +147,11 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.deepEqual(flags(await (await request(pluginSettings,undefined,header)).json()),{sync_local_pdfs:true,store_online_pdfs:false});
     assert.equal((await request(webSettings,{sync_mode:'orna_cloud',sync_local_pdfs:false,store_online_pdfs:true},{cookie})).status,200);
     assert.deepEqual(flags(await (await request(pluginSettings,undefined,header)).json()),{sync_local_pdfs:false,store_online_pdfs:true});
+    const prefs=await (await request(pluginSettings,undefined,header)).json();
+    assert.equal(prefs.online_pdf_preference,'source');
+    assert.equal((await request(webSettings,{sync_mode:'orna_cloud',sync_local_pdfs:false,store_online_pdfs:true,online_pdf_preference:'bad',expected_updated_at:prefs.updated_at},{cookie})).status,400);
+    assert.equal((await request(webSettings,{sync_mode:'orna_cloud',sync_local_pdfs:false,store_online_pdfs:true,online_pdf_preference:'cloud',expected_updated_at:prefs.updated_at},{cookie})).status,200);
+    assert.equal((await (await request(pluginSettings,undefined,header)).json()).online_pdf_preference,'cloud');
 
     const purgeUser=(await db.prepare('SELECT id FROM user WHERE email=?').bind(credentials.email).first()).id;
     const isolated='purge-isolation-user';

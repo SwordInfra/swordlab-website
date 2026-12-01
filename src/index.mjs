@@ -2,6 +2,7 @@ import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.
 import { downloadMacOS, extensionVersion } from './products/orna/download.mjs';
 import {getSettings,setSettings,validSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
+import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension } from './shared/auth/extension.mjs';
@@ -145,12 +146,18 @@ async function handle(request,env,ctx) {
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
     if(!validSettings(input))return error(400,'invalid_sync_mode');
     const saved=await setSettings(env.AUTH_DB,userId,input);
+    if(saved?.sync_mode==='off'&&env.ORNA_PDFS)await collectPdfGarbage(env.AUTH_DB,env.ORNA_PDFS,userId).catch(()=>{});
     return saved?json(saved):error(409,'sync_mode_confirmation_required');
   }
   if(path==='/api/orna/v1/settings'){
     if(request.method!=='GET')return error(405,'method_not_allowed');
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request));
     return user?json(await getSettings(env.AUTH_DB,user.id)):error(401,'sign_in_required');
+  }
+  const pdfPath=/^\/api\/orna\/v1\/pdf\/([^/]+)(?:\/([^/]+))?$/.exec(path);
+  if(pdfPath){
+    const token=bearer(request),user=await extensionPrincipal(env.AUTH_DB,token);
+    try{return await pdfRequest(env,request,pdfPath[1],pdfPath[2],user,token);}catch{return error(503,'pdf_storage_unavailable');}
   }
   if(path.startsWith('/api/orna/v1/library/')){
     const op=path.slice('/api/orna/v1/library/'.length);
@@ -159,7 +166,14 @@ async function handle(request,env,ctx) {
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request));
     if(!user)return error(401,'sign_in_required');
     let input;try{input=await readBody(request,op==='push'?192*1024:16384);}catch{return error(400,'invalid_request');}
-    try{return await libraryRequest(env.AUTH_DB,user.id,op,input);}catch{return error(503,'library_unavailable');}
+    try{
+      const response=await libraryRequest(env.AUTH_DB,user.id,op,input);
+      if(op==='push'&&response.ok&&env.ORNA_PDFS){
+        const {results}=await response.clone().json();
+        await onPdfLibraryMutation(env.AUTH_DB,env.ORNA_PDFS,user.id,results).catch(()=>{});
+      }
+      return response;
+    }catch{return error(503,'library_unavailable');}
   }
   if(path.startsWith('/api/orna/v1/progress/')){
     const op=path.slice('/api/orna/v1/progress/'.length);
@@ -175,6 +189,6 @@ async function handle(request,env,ctx) {
   }
   return error(404,'not_found');
 }
-export default {async fetch(request,env,ctx){
+export default {async scheduled(_event,env,ctx){if(env.ORNA_PDFS)ctx.waitUntil(collectPdfGarbage(env.AUTH_DB,env.ORNA_PDFS));},async fetch(request,env,ctx){
   try{return await handle(request,env,ctx);}catch{return error(503,'account_unavailable');}
 }};
