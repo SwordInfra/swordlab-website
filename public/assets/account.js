@@ -1,4 +1,4 @@
-import {installProfile} from './profile.js';
+import {installProfile,createAccountMessage} from './profile.js';
 const $=id=>document.getElementById(id);
 const params=new URLSearchParams(location.search);
 const authorize=Object.fromEntries(['client_id','redirect_uri','state','code_challenge','code_challenge_method'].map(key=>[key,params.get(key)]));
@@ -10,7 +10,7 @@ const form=$('account-form');
 const fields=form.elements;
 const submit=form.querySelector('button[type=submit]');
 let mode='login', config={}, widget=null, busy=false, challengeLoading=null, verificationEmail='', challengeToken='', passwordValidated=false;
-const message=(text,tone='error')=>{const el=$('account-message');el.textContent=text;el.hidden=!text;el.dataset.tone=text?tone:'info';};
+const message=createAccountMessage($('account-message'),()=>document.body.classList.contains('profile-page'));
 async function api(path,body){
   const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
   const data=await response.json();
