@@ -5,7 +5,7 @@ const read = path => readFile(new URL('../public/'+path, import.meta.url), 'utf8
 test('home and permanent product route share the current landing design', async () => {
   const home = await read('index.html');
   const product = await read('products/orna/index.html');
-  assert.equal(product.replace(/^.*class="nav-(?:download|docs)".*\n/gm, ''), home.replace('https://swordlab.dev/"', 'https://swordlab.dev/products/orna/"').replace('SwordLab - Software, designed with humanity', 'Orna - SwordLab').replace('SwordLab creates software designed with humanity. Discover our products, starting with Orna.', 'Orna by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
+  assert.equal(product.replace(/^.*class="nav-(?:download|docs)".*\n/gm, ''), home.replace('class="primary" href="/products/orna/">Explore Orna', 'class="primary" href="#features">Explore Orna').replace('https://swordlab.dev/"', 'https://swordlab.dev/products/orna/"').replace('SwordLab - Software, designed with humanity', 'Orna - SwordLab').replace('SwordLab creates software designed with humanity. Discover our products, starting with Orna.', 'Orna by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
   assert.match(home, /<title>SwordLab - Software, designed with humanity<\/title>/);
   assert.match(product, /<title>Orna - SwordLab<\/title>/);
   await assert.rejects(access(new URL('../public/products/weblibrary/', import.meta.url)), {code:'ENOENT'});

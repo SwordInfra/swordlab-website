@@ -30,3 +30,11 @@ test('guide illustrations exist, are accessible and reflect released controls',a
   }
   assert.match(await read('assets/orna-guide/cloud-states.svg'),/M17\.5 19H9a7 7 0 1 1 6\.71-9/);
 });
+
+test('studio Explore Orna opens the product page with Documentation navigation',async()=>{
+  const home=await read('index.html');
+  const product=await read('products/orna/index.html');
+  assert.match(home,/<a class="primary" href="\/products\/orna\/">Explore Orna/);
+  assert.match(product,/<a class="primary" href="#features">Explore Orna/);
+  assert.match(product,/<a class="nav-docs" href="\/products\/orna\/documentation\/">Documentation/);
+});
