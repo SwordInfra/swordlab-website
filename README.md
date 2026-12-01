@@ -21,7 +21,7 @@ The shared website violet palette lives in `public/assets/site.css`: the wordmar
 | --- | --- | --- | --- |
 | Orna | [Browser extension](https://github.com/SwordInfra/Orna) | `/products/orna/` | Shared account API |
 
-Orna is the first product on the platform, not the platform itself. Its slogan is **A simple yet powerful browser-native reader.** Its name is inspired by the legendary sword Orna in [The Second Battle of Mag Tuired](https://celt.ucc.ie/published/T300010.html), a symbol of remembering past experiences. The landing hero presents the name and its reading-memory philosophy before the feature sections. Its landing page highlights native browser reading, privacy by design and planned cross-device continuity; optional Orna Cloud and third-party synchronization are explicitly identified as roadmap items. While it is the only product, the home page features it; additional products can be introduced without changing existing product URLs.
+Orna is the first product on the platform, not the platform itself. Its slogan is **A simple yet powerful browser-native reader.** Its name is inspired by the legendary sword Orna in [The Second Battle of Mag Tuired](https://celt.ucc.ie/published/T300010.html), a symbol of remembering past experiences. The landing hero presents the name and its reading-memory philosophy before the feature sections. Its landing page highlights native browser reading, privacy by design and cross-device continuity with optional Orna Cloud; third-party synchronization is identified as planned. While it is the only product, the home page features it; additional products can be introduced without changing existing product URLs.
 
 ## Architecture
 
@@ -29,9 +29,11 @@ One Cloudflare Workers deployment serves static assets and, as product services 
 
 See [platform architecture](docs/architecture.md) for the intended module boundaries, routes and deployment model.
 
-The current implementation contains the public website, product navigation, Orna landing page and its bilingual privacy policy. Shared account authentication is implemented with Better Auth and a dedicated D1 schema. Production account bindings are declared in Wrangler; independent Worker secrets must be configured before account services are available. Product sync and R2 remain planned. See [shared account setup](docs/account.md).
+The current implementation contains the public website, product navigation, Orna landing page and its bilingual privacy policy. Shared account authentication is implemented with Better Auth and a dedicated D1 schema. Production account bindings are declared in Wrangler; independent Worker secrets must be configured before account services are available. Orna Cloud record and progress sync and optional online PDF storage are available. See [shared account setup](docs/account.md).
 
 The Evernote mark used to illustrate the planned integration is the unmodified icon from the [official Evernote website](https://evernote.com/images/evernote-logo-icon.svg).
+
+The public [Orna Documentation](https://swordlab.dev/products/orna/documentation/) is a task-based user guide. Its illustrative UI figures use example records and the current extension interface; keep them and the capability descriptions aligned with released features.
 
 ## Development
 

@@ -435,3 +435,16 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
   .nav-profile { max-width: 92px; gap: 4px; }
   .nav-profile svg { width: 16px; height: 16px; padding: 2px; }
 }
+
+/* Documentation belongs to Orna product navigation, not studio navigation. */
+.nav-docs { white-space:nowrap; }
+.nav-docs[aria-current="page"] { color:var(--accent); }
+@media(max-width:800px) {
+  .nav:has(.nav-docs) > nav { gap:12px; flex-wrap:wrap; }
+}
+@media(max-width:600px) {
+  .nav:has(.nav-docs) > nav { justify-content:flex-start; gap:8px 12px; }
+}
+@media(max-width:440px) {
+  .nav:has(.nav-docs) > nav { gap:6px 9px; font-size:12px; }
+}

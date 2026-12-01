@@ -5,13 +5,13 @@ const read = path => readFile(new URL('../public/'+path, import.meta.url), 'utf8
 test('home and permanent product route share the current landing design', async () => {
   const home = await read('index.html');
   const product = await read('products/orna/index.html');
-  assert.equal(product.replace(/^.*class="nav-download".*\n/m, ''), home.replace('https://swordlab.dev/"', 'https://swordlab.dev/products/orna/"').replace('SwordLab - Software, designed with humanity', 'Orna - SwordLab').replace('SwordLab creates software designed with humanity. Discover our products, starting with Orna.', 'Orna by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
+  assert.equal(product.replace(/^.*class="nav-(?:download|docs)".*\n/gm, ''), home.replace('https://swordlab.dev/"', 'https://swordlab.dev/products/orna/"').replace('SwordLab - Software, designed with humanity', 'Orna - SwordLab').replace('SwordLab creates software designed with humanity. Discover our products, starting with Orna.', 'Orna by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
   assert.match(home, /<title>SwordLab - Software, designed with humanity<\/title>/);
   assert.match(product, /<title>Orna - SwordLab<\/title>/);
   await assert.rejects(access(new URL('../public/products/weblibrary/', import.meta.url)), {code:'ENOENT'});
   assert.match(home, /aria-controls="product-list"/);
   assert.match(home, /href="\/products\/orna\/"/);
-  assert.match(home, /Cloud sync is planned, not yet available/);
+  assert.match(home, /opt in to Orna Cloud/);
   assert.match(home, /Store links will be added when available/);
   assert.doesNotMatch(home, /WebLibrary|WebReader/);
   assert.match(home, /<h1 id="hero-title">A simple yet powerful <em>browser-native reader\.<\/em><\/h1>/);
@@ -19,7 +19,7 @@ test('home and permanent product route share the current landing design', async 
   assert.doesNotMatch(product, /WebLibrary|WebReader/);
 });
 test('internal links resolve and anchors exist', async () => {
-  for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','privacy/index.html']) {
+  for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','privacy/index.html']) {
     const html = await read(page);
     for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
       if (link === '/api/products/orna/download/macos') continue; // Covered by orna-download.test.mjs.
@@ -43,7 +43,7 @@ test('published privacy content states opt-in progress sync and privacy boundari
 });
 
 test('both landing and policy pages load the shared theme initializer', async () => {
-  for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','privacy/index.html']) {
+  for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','privacy/index.html']) {
     const html=await read(page);
     assert.match(html, /<script src="\/assets\/theme.js"><\/script>/);
     assert.match(html, /class="theme-toggle"/);
@@ -69,15 +69,15 @@ test('product landing presents three pillars with three benefits each and explic
     if (id === 'privacy-first') {
       assert.match(section, /Google Drive/);
       assert.match(section, /<img src="\/assets\/evernote.svg" width="24" height="24" alt=""><b>Evernote<\/b>/);
-      assert.match(section, /Planned/);
-      assert.match(section, /Planned · cloud sync/);
+      assert.match(section, /planned/i);
+      assert.match(section, /Orna Cloud available/);
       assert.match(section, /Orna Cloud/);
       assert.match(section, /Your cloud\. Your choice\./);
       assert.match(section, /local by default|stays in your browser by default/i);
       assert.doesNotMatch(section, /never stored on SwordLab servers/);
     }
     if (id === 'cross-device') {
-      assert.match(section, /Planned/);
+      assert.match(section, /planned/i);
       assert.match(section, /All devices\. <em>Same page\.<\/em>/);
       assert.doesNotMatch(section, /New device/);
     }
@@ -117,7 +117,7 @@ test('SwordLab uses the approved purple folded sword mark on every page', async 
   assert.match(svg, /id="swordRight"/);
   assert.match(svg, /id="upperFold"/);
   assert.doesNotMatch(svg, /<rect|<image/);
-  for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','privacy/index.html','account/index.html']) {
+  for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','privacy/index.html','account/index.html']) {
     const html = await read(page);
     assert.match(html, /rel="icon" href="\/assets\/swordlab.svg"/);
     assert.match(html, /class="wordmark"[^>]*><img src="\/assets\/swordlab.svg"/);
