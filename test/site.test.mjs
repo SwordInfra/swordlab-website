@@ -171,7 +171,9 @@ test('macOS installer is available only on the dedicated download page', async (
   assert.match(download,/Open the installer and follow the on-screen instructions\./);
   const js=await read('assets/site.js');
   assert.match(js,/method: 'HEAD'/);
-  assert.match(js,/response\.ok && response\.headers\.get\('content-type'\) === 'application\/x-apple-diskimage'/);
+  assert.match(js,/response\.headers\.get\('content-type'\) !== config\.type/);
+  assert.match(js,/type: 'application\/x-apple-diskimage'/);
+  assert.match(js,/type: 'application\/octet-stream'/);
 });
 
 test('download navigation is product-scoped and the download page offers a live release and installation guidance', async () => {
