@@ -4,10 +4,9 @@
 
 Reuse the SwordLab Worker and verified extension bearer credentials.
 Local-first, explicit opt-in through the Orna product-specific Cloud Sync setting. Only
-explicitly saved online PDFs with identical normalized URLs can be matched.
+explicitly saved online PDFs with identical normalized URLs can be matched. With catalog consent and Sync local PDFs enabled, the client also matches local PDF progress through the stable account-scoped local UUID.
 Do not upload URLs (including file paths), titles, covers, content, categories,
-browser history, credentials or reading duration. Local PDFs and webpages are
-not supported in v1. The server stores the last page, not the furthest page.
+browser history, credentials or reading duration. Webpages have no PDF progress. The server stores the last page, not the furthest page.
 An account-scoped SHA-256 key is a pseudonym, not encryption or anonymity:
 the service could guess known URLs. Do not describe this as end-to-end encrypted.
 

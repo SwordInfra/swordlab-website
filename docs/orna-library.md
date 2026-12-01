@@ -4,8 +4,7 @@ The catalog is separate from the existing [PDF progress protocol](orna-cloud.md)
 It stores explicitly saved online PDFs, ordinary webpages, local PDF record
 descriptors and user categories. It does not store PDF bytes, local absolute
 paths, cover images, browser history, credentials or native database contents.
-The current scope excludes reading-duration/open-count statistics and local PDF
-progress; local file association and progress are Phase 4 work.
+Reading-duration/open-count statistics remain local. Local PDF bytes and page progress can be synchronized through the separate Sync local PDFs preference and the existing storage/progress APIs.
 
 ## Privacy and deployment
 

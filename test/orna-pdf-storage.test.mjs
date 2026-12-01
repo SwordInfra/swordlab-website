@@ -6,7 +6,8 @@ import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import worker from '../src/index.mjs';
 import {digest} from '../src/shared/auth/extension.mjs';
 
-test('private online PDF archive: consent, ownership, original bytes, rename, range, delete',async()=>{
+for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive: consent, ownership, original bytes, rename, range, delete',async()=>{
+  const local=source==='local_pdf',flag=local?'sync_local_pdfs':'store_online_pdfs',otherFlag=local?'store_online_pdfs':'sync_local_pdfs';
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},r2Buckets:['ORNA_STORAGE'],compatibilityDate:'2026-10-26'}));
   try{
     const db=await mf.getD1Database('AUTH_DB'),bucket=await mf.getR2Bucket('ORNA_STORAGE');
@@ -20,10 +21,10 @@ test('private online PDF archive: consent, ownership, original bytes, rename, ra
       await db.prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();
       await db.prepare('INSERT INTO session (id,expiresAt,token,createdAt,updatedAt,userId) VALUES (?,?,?,?,?,?)').bind(user,expires,user,expires,expires,user).run();
       await db.prepare('INSERT INTO extension_session VALUES (?,?,?,?)').bind(await digest(user.repeat(43)),'a'.repeat(32),user,now+3600000).run();
-      await db.prepare("INSERT INTO orna_settings(user_id,sync_mode,updated_at,store_online_pdfs) VALUES (?,'orna_cloud',?,1)").bind(user,now).run();
+      await db.prepare(`INSERT INTO orna_settings(user_id,sync_mode,updated_at,${flag}) VALUES (?,'orna_cloud',?,1)`).bind(user,now).run();
     }
-    const p={kind:'record',source:'online_pdf',url:'https://example.test/a.pdf',local_id:null,content_hash:null,title:'我的 PDF',category_id:null,reading_status:'reading',created_at:100};
-    const key=createHash('sha256').update(JSON.stringify(['orna-library-v1','a',p.source,p.url])).digest('base64url');
+    const p={kind:'record',source,url:local?null:'https://example.test/a.pdf',local_id:local?crypto.randomUUID():null,content_hash:null,title:'我的 PDF',category_id:null,reading_status:'reading',created_at:100};
+    const key=createHash('sha256').update(JSON.stringify(['orna-library-v1','a',p.source,local?p.local_id:p.url])).digest('base64url');
     const request=(path,method='GET',body,who='a',headers={})=>worker.fetch(new Request('https://swordlab.dev/api/orna/v1/'+path,{method,headers:{...(who?{authorization:'Bearer '+who.repeat(43)}:{}),...headers},body}),env,{});
     const lib=(op,body)=>request('library/'+op,'POST',JSON.stringify(body),'a',{'content-type':'application/json'});
     const mutation=(payload,base_revision)=>({key,payload,base_revision,mutation_id:crypto.randomUUID()});
@@ -86,9 +87,9 @@ test('private online PDF archive: consent, ownership, original bytes, rename, ra
     assert.deepEqual(await usage(),{storage_bytes:Buffer.byteLength(pdf)});
     assert.equal(renamed.objects.length,1);assert.ok(renamed.objects[0].key.endsWith('/Renamed.pdf'));
     assert.equal(await (await request(path+'/content')).text(),pdf);
-    await db.prepare("UPDATE orna_settings SET store_online_pdfs=0 WHERE user_id='a'").run();
+    await db.prepare(`UPDATE orna_settings SET ${flag}=0,${otherFlag}=1 WHERE user_id='a'`).run();
     assert.equal((await request(path+'/content')).status,409);
-    await db.prepare("UPDATE orna_settings SET store_online_pdfs=1 WHERE user_id='a'").run();
+    await db.prepare(`UPDATE orna_settings SET ${flag}=1 WHERE user_id='a'`).run();
     assert.equal((await lib('push',{changes:[mutation(null,4)]})).status,200);
     assert.equal((await request(path+'/content')).status,404);
     assert.equal((await bucket.list({prefix:'a/'})).objects.length,0);
