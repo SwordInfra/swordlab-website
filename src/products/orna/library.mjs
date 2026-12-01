@@ -90,18 +90,22 @@ export async function libraryRequest(db,userId,op,body,now=Date.now()){
       WHERE user_id=? AND sequence<?
       AND EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')`)
       .bind(userId,MAX_REVISION,userId),
-    db.prepare(`INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at)
-      SELECT ?,?,?,1,sequence,?,? FROM orna_library_state
+    db.prepare(`INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at,pdf_generation)
+      SELECT ?,?,?,1,sequence,?,?,? FROM orna_library_state
       WHERE user_id=? AND sequence<?
         AND EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
         AND (EXISTS (SELECT 1 FROM orna_library WHERE user_id=? AND record_key=?)
          OR (?=0 AND ? IS NOT NULL AND (SELECT COUNT(*) FROM orna_library WHERE user_id=?)<?))
       ON CONFLICT(user_id,record_key) DO UPDATE SET
         payload=excluded.payload,revision=orna_library.revision+1,sequence=excluded.sequence,
-        mutation_id=excluded.mutation_id,updated_at=excluded.updated_at
+        mutation_id=excluded.mutation_id,updated_at=excluded.updated_at,
+        pdf_generation=CASE WHEN orna_library.payload IS NULL OR excluded.payload IS NULL
+          OR json_extract(orna_library.payload,'$.title') IS NOT json_extract(excluded.payload,'$.title')
+          OR json_extract(orna_library.payload,'$.url') IS NOT json_extract(excluded.payload,'$.url')
+          THEN excluded.pdf_generation ELSE COALESCE(NULLIF(orna_library.pdf_generation,''),orna_library.mutation_id) END
       WHERE orna_library.revision=? AND orna_library.mutation_id<>excluded.mutation_id
         AND orna_library.revision<?`)
-      .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,userId,MAX_REVISION,userId,userId,c.key,c.base_revision,serialize(c.payload),userId,MAX_ROWS,c.base_revision,MAX_REVISION),
+      .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,userId,MAX_REVISION,userId,userId,c.key,c.base_revision,serialize(c.payload),userId,MAX_ROWS,c.base_revision,MAX_REVISION),
     select(db,userId,c.key)
   ]);
   const [mode,stateResult,...results]=await db.batch([modeStatement(db,userId),stateStatement(db,userId),...statements]);

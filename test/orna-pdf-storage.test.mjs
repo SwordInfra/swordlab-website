@@ -10,7 +10,7 @@ test('private online PDF archive: consent, ownership, original bytes, rename, ra
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},r2Buckets:['ORNA_STORAGE'],compatibilityDate:'2026-10-26'}));
   try{
     const db=await mf.getD1Database('AUTH_DB'),bucket=await mf.getR2Bucket('ORNA_STORAGE');
-    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects']){
+    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation']){
       const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(';').map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -46,6 +46,8 @@ test('private online PDF archive: consent, ownership, original bytes, rename, ra
     assert.equal((await control('upload-complete',{session,parts:[],size:1024**3+1})).status,400);
     assert.equal((await control('upload-part',{session,partNumber:1,size:partSize+1})).status,400);
     assert.equal((await control('upload-part',{session,partNumber:1,size:pdf.length},'b')).status,403);
+    // Ordinary catalog changes must not invalidate an upload.
+    assert.equal((await lib('push',{changes:[mutation({...p,reading_status:'finished'},1)]})).status,200);
     const signed=await control('upload-part',{session,partNumber:1,size:pdf.length});
     assert.equal(signed.status,200);
     const {url:direct}=await signed.json(),target=new URL(direct);
@@ -55,6 +57,7 @@ test('private online PDF archive: consent, ownership, original bytes, rename, ra
     const objectKey=decodeURIComponent(target.pathname.slice('/orna-storage/'.length));
     const upload=bucket.resumeMultipartUpload(objectKey,target.searchParams.get('uploadId'));
     const part=await upload.uploadPart(1,pdf);
+    assert.equal((await lib('push',{changes:[mutation({...p,reading_status:'reading'},2)]})).status,200);
     const completed=await control('upload-complete',{session,parts:[part],size:pdf.length});assert.equal(completed.status,200,JSON.stringify({part,result:await completed.text()}));
     assert.deepEqual(await (await request(path)).json(),{status:'stored'});
     assert.equal((await control('upload-abort',{session})).status,200);
@@ -75,7 +78,7 @@ test('private online PDF archive: consent, ownership, original bytes, rename, ra
     const {url}=await open.json();
     assert.equal(new URL(url).origin,'https://swordlab.dev');assert.ok(!url.includes('a'.repeat(43)));
     assert.equal(await (await worker.fetch(new Request(url),env,{})).text(),pdf);
-    assert.equal((await lib('push',{changes:[mutation({...p,title:'Renamed'},1)]})).status,200);
+    assert.equal((await lib('push',{changes:[mutation({...p,title:'Renamed'},3)]})).status,200);
     assert.deepEqual(await (await request(path)).json(),{status:'stored'});
     const renamed=await bucket.list({prefix:'a/'});
     assert.equal(renamed.objects.length,1);assert.ok(renamed.objects[0].key.endsWith('/Renamed.pdf'));
@@ -83,8 +86,17 @@ test('private online PDF archive: consent, ownership, original bytes, rename, ra
     await db.prepare("UPDATE orna_settings SET store_online_pdfs=0 WHERE user_id='a'").run();
     assert.equal((await request(path+'/content')).status,409);
     await db.prepare("UPDATE orna_settings SET store_online_pdfs=1 WHERE user_id='a'").run();
-    assert.equal((await lib('push',{changes:[mutation(null,2)]})).status,200);
+    assert.equal((await lib('push',{changes:[mutation(null,4)]})).status,200);
     assert.equal((await request(path+'/content')).status,404);
     assert.equal((await bucket.list({prefix:'a/'})).objects.length,0);
+    assert.equal((await lib('push',{changes:[mutation(p,5)]})).status,200);
+    const stale=(await (await control('upload-start')).json()).session;
+    assert.equal((await lib('push',{changes:[mutation(null,6)]})).status,200);
+    assert.equal((await lib('push',{changes:[mutation(p,7)]})).status,200);
+    assert.equal((await control('upload-part',{session:stale,partNumber:1,size:pdf.length})).status,409);
+    const fresh=(await (await control('upload-start')).json()).session;
+    assert.equal((await lib('push',{changes:[mutation({...p,title:'New filename'},8)]})).status,200);
+    assert.equal((await control('upload-part',{session:fresh,partNumber:1,size:pdf.length})).status,409);
+
   }finally{await mf.dispose();}
 });
