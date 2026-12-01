@@ -3,6 +3,7 @@ import { downloadMacOS, extensionVersion } from './products/orna/download.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
+import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension } from './shared/auth/extension.mjs';
@@ -28,7 +29,7 @@ async function settingsRequest(request,env,userId,requireVersion=false){
   let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
   if(!(requireVersion?validVersionedSettings(input):validSettings(input)))return error(400,'invalid_sync_mode');
   const saved=await setSettings(env.AUTH_DB,userId,input);
-  if(saved?.sync_mode==='off'&&env.ORNA_STORAGE)await collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE,userId).catch(()=>{});
+  if(saved?.sync_mode==='off'&&env.ORNA_STORAGE)await Promise.all([collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE,userId),collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE,userId)]).catch(()=>{});
   return saved?json(saved):error(409,'sync_mode_confirmation_required');
 }
 // A successful browser challenge is not sufficient: fail closed on any
@@ -156,6 +157,11 @@ async function handle(request,env,ctx) {
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request));
     return user?settingsRequest(request,env,user.id,true):error(401,'sign_in_required');
   }
+  const metadataPath=/^\/api\/orna\/v1\/pdf-metadata\/([^/]+)(?:\/([^/]+))?$/.exec(path);
+  if(metadataPath){
+    const user=await extensionPrincipal(env.AUTH_DB,bearer(request));
+    try{return await metadataRequest(env,request,user,metadataPath[1],metadataPath[2]);}catch{return error(503,'pdf_metadata_unavailable');}
+  }
   const pdfPath=/^\/api\/orna\/v1\/pdf\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(pdfPath){
     const token=bearer(request),user=await extensionPrincipal(env.AUTH_DB,token);
@@ -173,6 +179,7 @@ async function handle(request,env,ctx) {
       if(op==='push'&&response.ok&&env.ORNA_STORAGE){
         const {results}=await response.clone().json();
         await onPdfLibraryMutation(env.AUTH_DB,env.ORNA_STORAGE,user.id,results).catch(()=>{});
+        if(results.some(r=>r.record?.payload===null))await collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE,user.id).catch(()=>{});
       }
       return response;
     }catch{return error(503,'library_unavailable');}
@@ -191,6 +198,6 @@ async function handle(request,env,ctx) {
   }
   return error(404,'not_found');
 }
-export default {async scheduled(_event,env,ctx){if(env.ORNA_STORAGE)ctx.waitUntil(collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE));},async fetch(request,env,ctx){
+export default {async scheduled(_event,env,ctx){if(env.ORNA_STORAGE)ctx.waitUntil(Promise.all([collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE),collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE)]));},async fetch(request,env,ctx){
   try{return await handle(request,env,ctx);}catch{return error(503,'account_unavailable');}
 }};

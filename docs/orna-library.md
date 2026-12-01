@@ -2,7 +2,7 @@
 
 The catalog is separate from the existing [PDF progress protocol](orna-cloud.md).
 It stores explicitly saved online PDFs, ordinary webpages, local PDF record
-descriptors (including their source file URLs) and user categories. The catalog itself does not store PDF bytes, cover images, browser history, credentials or native database contents.
+descriptors (including their source file URLs) and user categories. The catalog itself does not store PDF bytes, browser history, credentials or native database contents.
 Reading-duration/open-count statistics remain local. Local PDF bytes and page progress can be synchronized through the separate Sync local PDFs preference and the existing storage/progress APIs.
 
 ## Privacy and deployment
@@ -135,3 +135,7 @@ recorded deletes with a known revision may create a tombstone. Phase 3 must
 restore the remote catalog before uploading existing local records and retain
 unsent edits on failure. Existing hash-only progress rows cannot reconstruct
 URLs; re-enrolling/importing the original record restores its matching progress.
+
+### PDF metadata and cover synchronization
+
+Migration 0011 adds account-scoped PDF metadata (page_count and private R2 JPEG reference). Metadata updates advance the library sequence without changing the record CAS revision. Library list advertises pdf_metadata_supported and includes a pdf_metadata sidecar for known PDFs; existing payload shape is unchanged. Authenticated POST /api/orna/v1/pdf-metadata/:key fills missing page_count and/or a base64 JPEG (maximum 128 KiB). GET /api/orna/v1/pdf-metadata/:key/cover returns the private thumbnail. Both require enabled Cloud Sync, catalog consent, and a live PDF record, independently of full PDF upload preferences. Deletion or disabling sync removes the pointer and queues the immutable object for garbage collection. Account storage usage includes committed JPEG bytes.

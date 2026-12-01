@@ -11,7 +11,7 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},r2Buckets:['ORNA_STORAGE'],compatibilityDate:'2026-10-26'}));
   try{
     const db=await mf.getD1Database('AUTH_DB'),bucket=await mf.getR2Bucket('ORNA_STORAGE');
-    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage']){
+    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0011_orna_pdf_metadata']){
       const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -36,6 +36,28 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     assert.equal((await put(pdf,'b')).status,403);
     assert.equal((await put('not PDF')).status,400);
     assert.deepEqual(await (await request(path)).json(),{status:'missing'});
+    await db.prepare(`UPDATE orna_settings SET ${flag}=0 WHERE user_id='a'`).run();
+    const meta=(body,who='a')=>request('pdf-metadata/'+key,'POST',JSON.stringify(body),who,{'content-type':'application/json'});
+    const jpeg=Buffer.from([255,216,255,224,0,4,255,217]);
+    assert.equal((await meta({page_count:123,cover:jpeg.toString('base64')},'b')).status,403);
+    assert.equal((await meta({page_count:-1})).status,400);
+    assert.equal((await meta({page_count:123,cover:jpeg.toString('base64')})).status,200);
+    const listed=await (await lib('list',{after:0})).json();
+    const m=listed.records.find(r=>r.key===key).pdf_metadata;
+    assert.equal(m.page_count,123);assert.ok(m.cover_id);
+    assert.equal(listed.records.find(r=>r.key===key).revision,1);
+    const coverPath='pdf-metadata/'+key+'/cover';
+    assert.equal((await request(coverPath,'GET',undefined,'b')).status,403);
+    assert.deepEqual(Buffer.from(await (await request(coverPath)).arrayBuffer()),jpeg);
+    assert.equal((await meta({page_count:123})).status,200);
+    assert.equal((await db.prepare('SELECT orna_storage_bytes AS n FROM user WHERE id=?').bind('a').first()).n,jpeg.length);
+    assert.equal((await bucket.list({prefix:'covers/a/'})).objects.length,1);
+    assert.equal((await (await lib('list',{after:listed.next_cursor})).json()).records.length,0);
+    // Metadata is removed with the record or disable; test the body archive
+    // separately without counting the metadata JPEG in the existing fixture.
+    await db.prepare('DELETE FROM orna_pdf_metadata WHERE user_id=? AND record_key=?').bind('a',key).run();
+    await (await import('../src/products/orna/pdf-metadata.mjs')).collectCoverGarbage(db,bucket,'a');
+    await db.prepare(`UPDATE orna_settings SET ${flag}=1 WHERE user_id='a'`).run();
     const control=(op,body={},who='a')=>request(path+'/'+op,'POST',JSON.stringify(body),who,{'content-type':'application/json'});
     assert.equal((await control('upload-start',{},'b')).status,403);
     const start=await control('upload-start');
@@ -90,7 +112,13 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     await db.prepare(`UPDATE orna_settings SET ${flag}=0,${otherFlag}=1 WHERE user_id='a'`).run();
     assert.equal((await request(path+'/content')).status,409);
     await db.prepare(`UPDATE orna_settings SET ${flag}=1 WHERE user_id='a'`).run();
+    assert.equal((await meta({page_count:123,cover:jpeg.toString('base64')})).status,200);
+    assert.equal((await bucket.list({prefix:'covers/a/'})).objects.length,1);
+    assert.deepEqual(await usage(),{storage_bytes:Buffer.byteLength(pdf)+jpeg.length});
     assert.equal((await lib('push',{changes:[mutation(null,4)]})).status,200);
+    assert.equal((await request(coverPath)).status,403);
+    assert.equal((await bucket.list({prefix:'covers/a/'})).objects.length,0);
+    assert.equal(await db.prepare('SELECT 1 FROM orna_pdf_metadata WHERE user_id=? AND record_key=?').bind('a',key).first(),null);
     assert.equal((await request(path+'/content')).status,404);
     assert.equal((await bucket.list({prefix:'a/'})).objects.length,0);
     assert.deepEqual(await usage(),{storage_bytes:0});
@@ -105,6 +133,12 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     // Legacy Worker upload publishes the actual R2 size through the same CAS.
     assert.equal((await put(pdf)).status,200);
     assert.deepEqual(await usage(),{storage_bytes:Buffer.byteLength(pdf)});
+    assert.equal((await meta({page_count:123,cover:jpeg.toString('base64')})).status,200);
+    const settings=await (await request('settings')).json();
+    assert.equal((await request('settings','POST',JSON.stringify({sync_mode:'off',confirm_disable:true,expected_updated_at:settings.updated_at}),'a',{'content-type':'application/json'})).status,200);
+    assert.equal((await request(coverPath)).status,403);
+    assert.equal((await bucket.list({prefix:'covers/a/'})).objects.length,0);
+    assert.deepEqual(await usage(),{storage_bytes:0});
 
   }finally{await mf.dispose();}
 });
