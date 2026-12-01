@@ -9,13 +9,22 @@ const validUUID=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a
 const validCounter=value=>Number.isSafeInteger(value)&&value>=0;
 const exact=(object,keys)=>object&&typeof object==='object'&&!Array.isArray(object)&&Object.keys(object).length===keys.length&&keys.every(k=>Object.hasOwn(object,k));
 const validText=(value,max)=>typeof value==='string'&&value.length>0&&value.length<=max&&value.trim()===value&&!/[\u0000-\u001f\u007f]/.test(value);
+// A local source URL is metadata, not a network location or server file.
+function validLocalUrl(value){
+  if(value===null)return true; // legacy and genuinely unlinked records
+  if(!validText(value,4096))return false;
+  try{
+    const u=new URL(value);
+    return u.protocol==='file:'&&!u.host&&!u.username&&!u.password&&!u.search&&!u.hash&&u.href===value&&decodeURIComponent(u.pathname).toLowerCase().endsWith('.pdf')&&!/[\u0000-\u001f\u007f]/.test(decodeURIComponent(u.pathname));
+  }catch{return false;}
+}
 const categoryFields=['kind','id','name'];
 const recordFields=['kind','source','url','local_id','content_hash','title','category_id','reading_status','created_at'];
 function validPayload(p){
   if(p===null)return true;
   if(p?.kind==='category')return exact(p,categoryFields)&&validUUID(p.id)&&validText(p.name,128);
   if(!exact(p,recordFields)||p.kind!=='record'||!validText(p.title,1024)||!(p.category_id===null||validUUID(p.category_id))||!['unread','reading','finished'].includes(p.reading_status)||!validCounter(p.created_at))return false;
-  if(p.source==='local_pdf')return p.url===null&&validUUID(p.local_id)&&(p.content_hash===null||validKey(p.content_hash));
+  if(p.source==='local_pdf')return validLocalUrl(p.url)&&validUUID(p.local_id)&&(p.content_hash===null||validKey(p.content_hash));
   if(!['online_pdf','web'].includes(p.source)||p.local_id!==null||p.content_hash!==null||!validText(p.url,4096))return false;
   try{
     const u=new URL(p.url);
