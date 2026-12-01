@@ -146,7 +146,7 @@ async function handle(request,env,ctx) {
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
     if(!validSettings(input))return error(400,'invalid_sync_mode');
     const saved=await setSettings(env.AUTH_DB,userId,input);
-    if(saved?.sync_mode==='off'&&env.ORNA_PDFS)await collectPdfGarbage(env.AUTH_DB,env.ORNA_PDFS,userId).catch(()=>{});
+    if(saved?.sync_mode==='off'&&env.ORNA_STORAGE)await collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE,userId).catch(()=>{});
     return saved?json(saved):error(409,'sync_mode_confirmation_required');
   }
   if(path==='/api/orna/v1/settings'){
@@ -168,9 +168,9 @@ async function handle(request,env,ctx) {
     let input;try{input=await readBody(request,op==='push'?192*1024:16384);}catch{return error(400,'invalid_request');}
     try{
       const response=await libraryRequest(env.AUTH_DB,user.id,op,input);
-      if(op==='push'&&response.ok&&env.ORNA_PDFS){
+      if(op==='push'&&response.ok&&env.ORNA_STORAGE){
         const {results}=await response.clone().json();
-        await onPdfLibraryMutation(env.AUTH_DB,env.ORNA_PDFS,user.id,results).catch(()=>{});
+        await onPdfLibraryMutation(env.AUTH_DB,env.ORNA_STORAGE,user.id,results).catch(()=>{});
       }
       return response;
     }catch{return error(503,'library_unavailable');}
@@ -189,6 +189,6 @@ async function handle(request,env,ctx) {
   }
   return error(404,'not_found');
 }
-export default {async scheduled(_event,env,ctx){if(env.ORNA_PDFS)ctx.waitUntil(collectPdfGarbage(env.AUTH_DB,env.ORNA_PDFS));},async fetch(request,env,ctx){
+export default {async scheduled(_event,env,ctx){if(env.ORNA_STORAGE)ctx.waitUntil(collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE));},async fetch(request,env,ctx){
   try{return await handle(request,env,ctx);}catch{return error(503,'account_unavailable');}
 }};

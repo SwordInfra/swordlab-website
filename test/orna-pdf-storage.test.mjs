@@ -7,14 +7,14 @@ import worker from '../src/index.mjs';
 import {digest} from '../src/shared/auth/extension.mjs';
 
 test('private online PDF archive: consent, ownership, original bytes, rename, range, delete',async()=>{
-  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},r2Buckets:['ORNA_PDFS'],compatibilityDate:'2026-10-26'}));
+  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},r2Buckets:['ORNA_STORAGE'],compatibilityDate:'2026-10-26'}));
   try{
-    const db=await mf.getD1Database('AUTH_DB'),bucket=await mf.getR2Bucket('ORNA_PDFS');
+    const db=await mf.getD1Database('AUTH_DB'),bucket=await mf.getR2Bucket('ORNA_STORAGE');
     for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects']){
       const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(';').map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
-    const env={AUTH_DB:db,ORNA_PDFS:bucket,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()};
+    const env={AUTH_DB:db,ORNA_STORAGE:bucket,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()};
     const now=Date.now(),expires=new Date(now+3600000).toISOString();
     for(const user of ['a','b']){
       await db.prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();

@@ -155,7 +155,7 @@ export async function pdfRequest(env,request,key,op,user,token){
   const method=request.method;
   if(op==='content'&&!user)user=await ticketUser(env,request,key);
   if(!user)return error(401,'sign_in_required');
-  const db=env.AUTH_DB,bucket=env.ORNA_PDFS;
+  const db=env.AUTH_DB,bucket=env.ORNA_STORAGE;
   if(!bucket)return error(503,'pdf_storage_unavailable');
   if(op==='content'){
     if(!['GET','HEAD'].includes(method))return error(405,'method_not_allowed');

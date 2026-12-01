@@ -44,7 +44,7 @@
   },
   "triggers": {"crons":["0 * * * *"]},
   "r2_buckets": [
-    {"binding":"ORNA_PDFS","bucket_name":"orna-pdfs"},
+    {"binding":"ORNA_STORAGE","bucket_name":"orna-storage"},
     {
       "binding": "DOWNLOADS",
       "bucket_name": "swordlab-downloads"
