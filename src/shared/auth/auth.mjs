@@ -24,7 +24,8 @@ export function createAuth(env, origin, ctx, onEmailFailure=()=>{}) {
     rateLimit:{enabled:true,storage:'database',window:60,max:60,customRules:{
       '/sign-up/email':{window:3600,max:5},'/sign-in/email':{window:900,max:10},
       '/send-verification-email':{window:3600,max:3},'/request-password-reset':{window:3600,max:3},
-      '/reset-password':{window:900,max:10}
+      '/reset-password':{window:900,max:10},
+      '/update-user':{window:60,max:20},'/change-password':{window:900,max:10}
     }},
     advanced:{
       ipAddress:{ipAddressHeaders:['cf-connecting-ip']},

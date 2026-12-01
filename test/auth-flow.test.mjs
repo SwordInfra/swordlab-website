@@ -76,6 +76,22 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.match(login.headers.get('set-cookie'),/HttpOnly/i);
     const session=await request('/api/auth/get-session',undefined,{cookie});
     assert.equal((await session.json()).user.email,credentials.email);
+    const profilePath='/api/auth/update-user';
+    assert.equal((await request(profilePath,{name:'New Reader'})).status,401);
+    assert.equal((await request(profilePath,{name:'New Reader'},{cookie,origin:'https://evil.test'})).status,403);
+    for(const invalid of [{name:' '},{name:'x'.repeat(65)},{email:'other@example.test'},{id:'other',name:'Reader'},{image:'https://evil.test/avatar'},{image:'data:image/svg+xml;base64,PHN2Zz4='},{image:'data:image/jpeg;base64,AAAA'}]){
+      assert.equal((await request(profilePath,invalid,{cookie})).status,400);
+    }
+    const avatar='data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABQb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCFAVBN/9k=';
+    assert.equal((await request(profilePath,{name:'  Updated Reader  '},{cookie})).status,200);
+    assert.equal((await request(profilePath,{image:avatar},{cookie})).status,200);
+    const updated=(await (await request('/api/auth/get-session',undefined,{cookie})).json()).user;
+    assert.equal(updated.name,'Updated Reader');
+    assert.equal(updated.image,avatar);
+    assert.equal(updated.email,credentials.email);
+    assert.equal((await request(profilePath,{image:null},{cookie})).status,200);
+    assert.equal((await (await request('/api/auth/get-session',undefined,{cookie})).json()).user.image,null);
+    assert.equal((await request(profilePath,{name:'Reader'},{cookie})).status,200);
     const redirect_uri='https://'+id+'.chromiumapp.org/swordlab',verifier='v'.repeat(43);
     const authorization={client_id:id,redirect_uri,state:'s'.repeat(43),code_challenge:await digest(verifier),code_challenge_method:'S256'};
     assert.equal((await request('/api/account/authorize',authorization)).status,401);
@@ -267,6 +283,17 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal(changed.status,200,await changed.clone().text());
     assert.notEqual((await request('/api/auth/reset-password',{token:resetToken,newPassword:'another-password-456'})).status,200);
     assert.equal((await request('/api/auth/sign-in/email',{email:credentials.email,password:newPassword})).status,200);
+    const passwordLogin=await request('/api/auth/sign-in/email',{email:credentials.email,password:newPassword});
+    const passwordCookie=passwordLogin.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
+    const passwordPath='/api/auth/change-password', finalPassword='a-final-password-789';
+    assert.equal((await request(passwordPath,{currentPassword:newPassword,newPassword:finalPassword})).status,401);
+    assert.equal((await request(passwordPath,{currentPassword:'wrong-password',newPassword:finalPassword},{cookie:passwordCookie})).status,400);
+    assert.equal((await request(passwordPath,{currentPassword:newPassword,newPassword:'short'},{cookie:passwordCookie})).status,400);
+    const passwordChange=await request(passwordPath,{currentPassword:newPassword,newPassword:finalPassword},{cookie:passwordCookie});
+    assert.equal(passwordChange.status,200,await passwordChange.clone().text());
+    assert.equal(await (await request('/api/auth/get-session',undefined,{cookie:passwordCookie})).json(),null);
+    assert.notEqual((await request('/api/auth/sign-in/email',{email:credentials.email,password:newPassword})).status,200);
+    assert.equal((await request('/api/auth/sign-in/email',{email:credentials.email,password:finalPassword})).status,200);
     const secondRegistration=await request('/api/auth/sign-up/email',{name:'Second Reader',email:'second@example.test',password:credentials.password,turnstileToken:'valid'});
     assert.equal(secondRegistration.status,200);
     assert.equal(messages.at(-1).to,'second@example.test');

@@ -5,7 +5,8 @@ import { progressRequest } from './products/orna/progress.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension } from './shared/auth/extension.mjs';
-const authPaths = new Set(['sign-up/email','sign-in/email','sign-out','get-session','verify-email','send-verification-email','request-password-reset','reset-password']);
+import {profilePatch,passwordPatch,PROFILE_BODY_LIMIT} from './shared/auth/profile.mjs';
+const authPaths = new Set(['sign-up/email','sign-in/email','sign-out','get-session','verify-email','send-verification-email','request-password-reset','reset-password','update-user','change-password']);
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const error=(status,code)=>json({error:code},status);
 const bearer=request=>request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
@@ -84,6 +85,16 @@ async function handle(request,env,ctx) {
     if(request.method==='GET'&&!['get-session','verify-email'].includes(endpoint)&&!endpoint.startsWith('reset-password/'))return error(405,'method_not_allowed');
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
     if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+    if(endpoint==='update-user'||endpoint==='change-password'){
+      const auth=createAuth(env,origin,ctx);
+      const session=await auth.api.getSession({headers:request.headers});
+      if(!session?.user.emailVerified)return error(401,'sign_in_required');
+      let body;try{body=await readBody(request,endpoint==='update-user'?PROFILE_BODY_LIMIT:16384);}catch{return error(400,'invalid_request');}
+      const patch=endpoint==='update-user'?profilePatch(body):passwordPatch(body);
+      if(!patch)return error(400,'invalid_request');
+      const headers=new Headers(request.headers);headers.delete('content-length');
+      return auth.handler(new Request(request.url,{method:'POST',headers,body:JSON.stringify(patch)}));
+    }
     if(['sign-up/email','send-verification-email','request-password-reset'].includes(endpoint)){
       if(!env.EMAIL?.send)return error(503,'email_unavailable');
       let body;try{body=await readBody(request);}catch{return error(400,'invalid_request');}
