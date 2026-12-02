@@ -2,7 +2,9 @@ import {AwsClient} from 'aws4fetch';
 
 const artifact=/^orna\/crx\/releases\/[a-f0-9]{64}\/Orna-[0-9]+(?:\.[0-9]+){2}\.crx$/;
 const profile=/^orna\/crx\/profiles\/Orna-(?:edge|chrome)\.mobileconfig$/;
-export const validDirectDownload=key=>typeof key==='string'&&(artifact.test(key)||profile.test(key));
+const fixtureArtifact=/^orna\/crx-ci\/[a-f0-9]{32}\/Orna-[0-9]+(?:\.[0-9]+){2}\.crx$/;
+const fixtureProfile=/^orna\/crx-ci\/[a-f0-9]{32}\/Orna-(?:edge|chrome)\.mobileconfig$/;
+export const validDirectDownload=key=>typeof key==='string'&&(artifact.test(key)||profile.test(key)||fixtureArtifact.test(key)||fixtureProfile.test(key));
 export const downloadSigningReady=env=>/^[a-f0-9]{32}$/.test(env.ORNA_DOWNLOADS_R2_ACCOUNT_ID||'')&&!!env.ORNA_DOWNLOADS_R2_ACCESS_KEY_ID&&!!env.ORNA_DOWNLOADS_R2_SECRET_ACCESS_KEY;
 export async function signDownload(env,key,method='GET'){
  if(!downloadSigningReady(env)||!validDirectDownload(key)||!['GET','HEAD'].includes(method))throw Error('Download authorization unavailable');
@@ -13,6 +15,6 @@ export async function signDownload(env,key,method='GET'){
 }
 
 export function validDownloadObject(object,key){
- const isProfile=profile.test(key),mime=isProfile?'application/x-apple-aspen-config':'application/x-chrome-extension';
- return !!object&&Number.isSafeInteger(object.size)&&object.size>0&&object.size<=(isProfile?65536:64*1024*1024)&&object.httpMetadata?.contentType===mime&&object.httpMetadata?.cacheControl==='no-store'&&object.httpMetadata?.contentDisposition==='attachment; filename='+key.split('/').at(-1);
+ const isProfile=profile.test(key)||fixtureProfile.test(key),mime=isProfile?'application/x-apple-aspen-config':'application/x-chrome-extension';
+ return validDirectDownload(key)&&!!object&&Number.isSafeInteger(object.size)&&object.size>0&&object.size<=(isProfile?65536:64*1024*1024)&&object.httpMetadata?.contentType===mime&&object.httpMetadata?.cacheControl==='no-store'&&object.httpMetadata?.contentDisposition==='attachment; filename='+key.split('/').at(-1);
 }
