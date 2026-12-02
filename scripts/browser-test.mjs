@@ -652,13 +652,20 @@ try {
   for(const [kind,width] of [['chrome',1440],['edge',375]]){
     const ua='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36'+(kind==='edge'?' Edg/150.0.0.0':'');
     const page=await browser.newPage({viewport:{width,height:900},userAgent:ua,colorScheme:'dark'});
-    await page.addInitScript(()=>{
-      window.ornaProbeReady=false;
-      window.ornaProbeCalls=[];
-      window.chrome.runtime={sendMessage(id,message,callback){
-        window.ornaProbeCalls.push({id,message});
-        callback(window.ornaProbeReady?{ready:true,version:'0.0.53',browser:navigator.userAgent.includes('Edg/')?'edge':'chrome'}:{ready:false});
-      }};
+    // Chromium can replace window.chrome after addInitScript runs. Install
+    // the test double in the document itself, before the site's module runs.
+    await page.route(url+'/products/orna/download/',async route=>{
+      const response=await route.fetch();
+      const html=await response.text();
+      await route.fulfill({response,body:html.replace('<head>',`<head><script>
+        window.ornaProbeReady=false;
+        window.ornaProbeCalls=[];
+        window.chrome ??= {};
+        window.chrome.runtime={sendMessage(id,message,callback){
+          window.ornaProbeCalls.push({id,message,ready:window.ornaProbeReady});
+          callback(window.ornaProbeReady?{ready:true,version:'0.0.53',browser:navigator.userAgent.includes('Edg/')?'edge':'chrome'}:{ready:false});
+        }};
+      </script>`)});
     });
     await page.route('**/api/products/orna/download/macos-setup',route=>route.fulfill({status:200,contentType:'application/x-apple-diskimage'}));
     await page.route('**/api/products/orna/download/macos',route=>route.fulfill({status:200,contentType:'application/x-apple-diskimage'}));
@@ -679,19 +686,22 @@ try {
     await page.waitForFunction(()=>document.querySelector('#web-drag-image').naturalWidth>0);
     await page.locator('[data-next="3"]').click();
     await page.getByText('Orna is not ready in this browser yet.',{exact:false}).waitFor();
+    assert.ok(await page.evaluate(()=>window.ornaProbeCalls.some(call=>!call.ready)),'verification must reach the simulated extension');
     assert.ok(!await page.locator('#web-install-done').isVisible());
     // Reloading must restore the verification step, not report success.
     await page.reload();
     await page.getByText('Orna is not ready in this browser yet.',{exact:false}).waitFor();
+    assert.ok(await page.evaluate(()=>window.ornaProbeCalls.some(call=>!call.ready)),'verification must reach the simulated extension');
     assert.ok(!await page.locator('#web-install-done').isVisible());
     await page.evaluate(()=>{window.ornaProbeReady=true;});
     await page.locator('#web-verify').click();
     await page.getByText('Orna 0.0.53 is installed and ready.',{exact:true}).waitFor();
     assert.ok(await page.locator('#web-install-done').isVisible());
-    assert.ok(await page.evaluate(()=>window.ornaProbeCalls.every(call=>call.id==='ilpahamkhcndfjpjjoolljlidffdfgof'&&call.message.type==='orna-install-status')));
+    assert.ok(await page.evaluate(()=>window.ornaProbeCalls.some(call=>call.ready)&&window.ornaProbeCalls.every(call=>call.id==='ilpahamkhcndfjpjjoolljlidffdfgof'&&call.message.type==='orna-install-status')));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.screenshot({path:'artifacts/orna-install-'+kind+'-verified.png',fullPage:true});
     await page.close();
+    console.log('Web install wizard passed:',kind,width);
   }
 } finally {
   if(browser) await browser.close();
