@@ -113,11 +113,10 @@ $('authorize').onclick=async()=>{
   try{
     const {redirect}=await api('/api/account/authorize',authorize);
     const target=new URL(redirect);
-    const safari=authorize.client_id==='orna-safari';
-    const expected=safari?'https://swordlab.dev/account/orna-safari-callback/':'https://'+authorize.client_id+'.chromiumapp.org/swordlab';
-    const callbackParams=safari?new URLSearchParams(target.hash.slice(1)):target.searchParams;
+    const expected='https://'+authorize.client_id+'.chromiumapp.org/swordlab';
+    const callbackParams=target.searchParams;
     if(target.origin+target.pathname!==expected||target.username||target.password||
-      (safari?target.search:target.hash)||callbackParams.getAll('state').length!==1||callbackParams.get('state')!==authorize.state||
+      target.hash||callbackParams.getAll('state').length!==1||callbackParams.get('state')!==authorize.state||
       callbackParams.getAll('code').length!==1||!/^[A-Za-z0-9_-]{43}$/.test(callbackParams.get('code')||''))throw new Error('Invalid callback');
     location.assign(target.href);
   }catch(error){

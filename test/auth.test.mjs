@@ -78,21 +78,3 @@ test('email logo is a real transparent PNG asset',async()=>{
   assert.equal(png.readUInt32BE(20),144);
   assert.equal(png[25],6);
 });
-
-test('Safari public client is bound to one HTTPS callback and S256',()=>{
-  const safari={...input,client_id:'orna-safari',redirect_uri:'https://swordlab.dev/account/orna-safari-callback/'};
-  assert.ok(parseAuthorization(safari));
-  for(const patch of [{client_id:id},{redirect_uri:redirect},{redirect_uri:safari.redirect_uri+'?x=1'},{redirect_uri:safari.redirect_uri+'#x'},{redirect_uri:'https://evil.test/account/orna-safari-callback/'},{code_challenge_method:'plain'}])assert.equal(parseAuthorization({...safari,...patch}),null);
-  assert.equal(parseAuthorization({...input,client_id:'orna-safari'}),null);
-});
-
-test('Safari callback is inert, uncached and disallows referrers',async()=>{
-  const {default:worker}=await import('../src/index.mjs');
-  const response=await worker.fetch(new Request('https://swordlab.dev/account/orna-safari-callback/'),{},{});
-  assert.equal(response.status,200);
-  assert.equal(response.headers.get('cache-control'),'no-store');
-  assert.equal(response.headers.get('referrer-policy'),'no-referrer');
-  assert.match(response.headers.get('content-security-policy'),/default-src 'none'/);
-  const body=await response.text();
-  assert.match(body,/Orna/);assert.doesNotMatch(body,/<script|<img|<link/i);
-});
