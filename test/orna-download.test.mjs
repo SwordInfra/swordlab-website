@@ -54,3 +54,15 @@ test('website reports the extension version independently of the installer file'
   assert.equal((await worker.fetch(new Request(versionURL),{DOWNLOADS:{head:async()=>null}})).status,404);
   assert.equal((await worker.fetch(new Request(versionURL),{DOWNLOADS:{head:async()=>({size:3,httpMetadata:{contentDisposition:'attachment; filename=Orna-Installer-1.0.0.dmg'}})}})).status,503);
 });
+
+test('Windows download streams only the Windows installer and handles availability independently',async()=>{
+  const path='https://swordlab.dev/api/products/orna/download/windows';
+  const env={DOWNLOADS:{head:async k=>{assert.equal(k,'orna/windows/latest.exe');return {size:4,httpMetadata:{contentDisposition:'attachment; filename=Orna-Installer-1.0.0.exe'}};},get:async k=>{assert.equal(k,'orna/windows/latest.exe');return {size:4,httpMetadata:{contentDisposition:'attachment; filename=Orna-Installer-1.0.0.exe'},body:new Response(bytes).body};}}};
+  const head=await worker.fetch(new Request(path,{method:'HEAD'}),env);
+  assert.equal(head.status,200);assert.equal(head.headers.get('content-type'),'application/octet-stream');assert.equal(await head.text(),'');
+  const result=await worker.fetch(new Request(path),env);
+  assert.equal(result.status,200);assert.equal(result.headers.get('content-disposition'),'attachment; filename=Orna-Installer-1.0.0.exe');assert.deepEqual(new Uint8Array(await result.arrayBuffer()),bytes);
+  assert.equal((await worker.fetch(new Request(path,{method:'POST'}),env)).status,405);
+  assert.equal((await worker.fetch(new Request(path),{DOWNLOADS:{get:async()=>null}})).status,404);
+  assert.equal((await worker.fetch(new Request(path),{DOWNLOADS:{get:async()=>metadata}})).status,503);
+});

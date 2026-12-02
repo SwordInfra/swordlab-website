@@ -1,5 +1,5 @@
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
-import { downloadMacOS, extensionVersion } from './products/orna/download.mjs';
+import { downloadMacOS, downloadWindows, extensionVersion } from './products/orna/download.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
@@ -91,6 +91,7 @@ async function handle(request,env,ctx) {
   }
   if(!path.startsWith('/api/'))return env.ASSETS.fetch(request);
   if(path==='/api/products/orna/download/macos')return downloadMacOS(request,env.DOWNLOADS);
+  if(path==='/api/products/orna/download/windows')return downloadWindows(request,env.DOWNLOADS);
   if(path==='/api/products/orna/download/version')return extensionVersion(request,env.DOWNLOADS);
   const accountAvailable=!!(env.AUTH_DB&&env.BETTER_AUTH_SECRET?.length>=32);
   if(path==='/api/account/config')return json({accountAvailable,registrationAvailable:!!(accountAvailable&&env.EMAIL?.send&&env.TURNSTILE_SECRET_KEY&&env.TURNSTILE_SITE_KEY),turnstileSiteKey:env.TURNSTILE_SITE_KEY||null});

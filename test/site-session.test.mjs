@@ -14,7 +14,7 @@ function fixture(){
   profile.querySelector=()=>name;
   const nav={dataset:{},querySelectorAll:()=>guests,querySelector:selector=>selector==='.nav-console'?consoleLink:selector==='.nav-profile'?profile:null};
   const handlers={},requests=[];
-  const doc={visibilityState:'visible',querySelector:selector=>selector==='[data-account-nav]'?nav:null,addEventListener:(event,fn)=>handlers[event]=fn};
+  const doc={visibilityState:'visible',querySelectorAll:selector=>{assert.equal(selector,'[data-orna-download]');return [];},querySelector:selector=>selector==='[data-account-nav]'?nav:null,addEventListener:(event,fn)=>handlers[event]=fn};
   const win={addEventListener:(event,fn)=>handlers[event]=fn};
   const fetch=(url,options)=>new Promise((resolve,reject)=>requests.push({url,options,resolve,reject}));
   runInNewContext(source,{document:doc,window:win,fetch,AbortSignal});

@@ -22,35 +22,38 @@ if (menu) {
 }
 
 
-const macDownload = document.querySelector('#orna-direct-download');
-if (macDownload) {
-  const status = document.querySelector('#orna-download-status');
-  const version = document.querySelector('#orna-download-version');
-  const unavailable = () => {
-    if (status) status.textContent = 'Download temporarily unavailable. Please try again later.';
-  };
-  fetch('/api/products/orna/download/macos', { method: 'HEAD', cache: 'no-store' })
+const downloadPlatforms = {
+  macos: { status: '#orna-download-status', version: '#orna-download-version', type: 'application/x-apple-diskimage' },
+  windows: { status: '#orna-windows-status', version: '#orna-windows-version', type: 'application/octet-stream' }
+};
+let extensionRelease;
+function getExtensionRelease() {
+  return extensionRelease ??= fetch('/api/products/orna/download/version', {cache:'no-store'}).then(result=>result.ok?result.json():null).catch(()=>null);
+}
+for (const download of document.querySelectorAll('[data-orna-download]')) {
+  const platform = download.dataset.ornaDownload;
+  const config = downloadPlatforms[platform];
+  if (!config) continue;
+  const status = document.querySelector(config.status);
+  const version = document.querySelector(config.version);
+  const unavailable = () => { if (status) status.textContent = 'Download temporarily unavailable. Please try again later.'; };
+  fetch('/api/products/orna/download/' + platform, { method: 'HEAD', cache: 'no-store' })
     .then(response => {
-      if (response.ok && response.headers.get('content-type') === 'application/x-apple-diskimage') {
-        if (version) {
-          version.hidden = true;
-          // A version lookup failure must never mislabel the native app version
-          // as the extension version, or block an available installer.
-          fetch('/api/products/orna/download/version', { cache: 'no-store' })
-            .then(result => result.ok ? result.json() : null)
-            .then(release => {
-              if (release && /^(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}$/.test(release.version)) {
-                version.textContent = '· v' + release.version;
-                version.hidden = false;
-              }
-            })
-            .catch(() => {});
-        }
-        macDownload.hidden = false;
-        if (status) status.hidden = true;
-      } else unavailable();
-    })
-    .catch(unavailable);
+      if (!response.ok || response.headers.get('content-type') !== config.type) return unavailable();
+      if (version) {
+        version.hidden = true;
+        // A failed version lookup must not block a valid installer or expose
+        // the native installer version as the shared extension version.
+        getExtensionRelease().then(release => {
+          if (release && /^(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}$/.test(release.version)) {
+            version.textContent = '· v' + release.version;
+            version.hidden = false;
+          }
+        });
+      }
+      download.hidden = false;
+      if (status) status.hidden = true;
+    }).catch(unavailable);
 }
 
 // Public pages are static, so read the real HttpOnly-cookie session before

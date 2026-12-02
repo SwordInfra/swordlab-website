@@ -29,3 +29,13 @@ test('extension signed feed and immutable ZIP are available without exposing oth
   assert.equal((await fetch('/'+key,'POST')).status,405);
   assert.deepEqual(seen,['orna/extension/update.json',key,key]);
 });
+
+test('Windows signed feed and immutable EXE are exposed, not arbitrary R2 keys',async()=>{
+  const hash='c'.repeat(64), key='orna/windows/releases/'+hash+'/Orna-Installer-1.0.0.exe';
+  const env={DOWNLOADS:{get:async()=>({size:3,body:'exe'}),head:async()=>({size:3})}};
+  const fetch=path=>worker.fetch(new Request('https://assets.swordlab.dev'+path),env);
+  assert.equal((await fetch('/orna/windows/update.json')).status,200);
+  const response=await fetch('/'+key);assert.equal(response.status,200);assert.equal(response.headers.get('content-type'),'application/octet-stream');
+  assert.match(response.headers.get('cache-control'),/immutable/);
+  for(const path of ['/orna/windows/latest.exe','/orna/windows/releases/'+hash+'/bad.exe','/orna/windows/releases/'+hash+'/Orna-Installer-1.0.0.dmg'])assert.equal((await fetch(path)).status,404);
+});

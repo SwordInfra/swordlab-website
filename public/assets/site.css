@@ -375,13 +375,14 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .nav nav > .nav-download { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border: 1px solid transparent; border-radius: 8px; background: var(--button); color: white; white-space: nowrap; }
 .nav nav > .nav-download:hover, .nav nav > .nav-download[aria-current="page"] { background: var(--button-hover); color: white; }
 .nav-download svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.download-page { max-width: 660px; padding-block: 48px 72px; }
+.download-page { max-width: 960px; padding-block: 48px 72px; }
 .download-back { margin-top: 0; }
 .download-intro { margin: 26px 0 32px; text-align: center; }
 .download-intro .product-brand { justify-content: center; }
 .download-intro h1 { margin: 18px 0 10px; font-size: clamp(36px, 6vw, 58px); letter-spacing: -.055em; line-height: 1.15; }
 .download-intro h1 em { color: var(--accent); font-style: normal; }
 .download-intro .lede { margin: 0 auto; }
+.download-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }
 .download-card { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 34px 32px 28px; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--surface); text-align: center; }
 .download-platform { display: flex; flex-direction: column; align-items: center; gap: 14px; min-width: 0; }
 .download-platform-icon { display: grid; place-items: center; width: 56px; height: 56px; color: var(--ink); }
@@ -391,7 +392,7 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .download-platform .download-browsers { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 16px; margin-top: 10px; }
 .download-browsers span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .download-browsers img { width: 20px; height: 20px; object-fit: contain; flex: none; }
-.download-card-action { width: 100%; text-align: center; }
+.download-card-action { margin-top: auto; width: 100%; text-align: center; }
 .download-card-action .primary { width: 100%; justify-content: center; gap: 7px; flex-wrap: wrap; white-space: nowrap; padding-inline: 10px; }
 .download-card-action #orna-direct-download { margin: 0; }
 .download-card-action .download-version { font-variant-numeric: tabular-nums; font-weight: inherit; }
@@ -405,6 +406,7 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 @media (max-width: 600px) {
   .nav:has(.nav-download) > nav { gap: 7px; }
   .download-page { padding-block: 32px 48px; }
+  .download-grid { grid-template-columns: minmax(0,1fr); }
   .download-card { padding: 25px 20px; }
 }
 @media (max-width: 440px) {
