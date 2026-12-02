@@ -157,6 +157,11 @@ test('verification resend is part of the dedicated post-registration panel', asy
 });
 
 
+test('installation heading has no redundant tagline', async () => {
+  const html=await read('products/orna/download/index.html');
+  assert.doesNotMatch(html,/Native to your browser\. Always up to date\./);
+});
+
 test('installation has a single browser-native wizard and no legacy installer entry', async () => {
   for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html']) {
     const html=await read(page);
