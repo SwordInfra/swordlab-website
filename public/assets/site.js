@@ -33,14 +33,15 @@ if (macDownload) {
     .then(response => {
       if (response.ok && response.headers.get('content-type') === 'application/x-apple-diskimage') {
         if (version) {
-          version.textContent = 'DMG installer';
+          version.hidden = true;
           // A version lookup failure must never mislabel the native app version
           // as the extension version, or block an available installer.
           fetch('/api/products/orna/download/version', { cache: 'no-store' })
             .then(result => result.ok ? result.json() : null)
             .then(release => {
               if (release && /^(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}$/.test(release.version)) {
-                version.textContent = 'Version ' + release.version + ' · DMG';
+                version.textContent = '· v' + release.version;
+                version.hidden = false;
               }
             })
             .catch(() => {});
