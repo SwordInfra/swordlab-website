@@ -85,7 +85,6 @@ export async function initCrxInstall(doc=document,win=window){
    if(number===step)el.setAttribute('aria-current','step');else el.removeAttribute('aria-current');
   }
   by('crx-progress').hidden=['loading','unavailable','unsupported'].includes(state);
-  by('crx-benefits').hidden=['loading','unavailable','unsupported'].includes(state);
   persist();
   if(focus)root.querySelector('[data-crx-step="'+state+'"] h2')?.focus({preventScroll:true});
  }
@@ -138,7 +137,6 @@ export async function initCrxInstall(doc=document,win=window){
   if(win.location.search||win.location.hash)win.history.replaceState(null,'',win.location.pathname);
   void verify();
  });
- by('crx-retry').addEventListener('click',()=>{if(release)void verify();});
  by('crx-check-update').addEventListener('click',()=>win.location.reload());
  by('crx-reload').addEventListener('click',()=>win.location.reload());
  if(!browser||win.navigator.brave){

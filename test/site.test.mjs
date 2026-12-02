@@ -185,6 +185,18 @@ test('extension installation omits redundant instructions', async () => {
   assert.match(install,/id="crx-install-link"/);
 });
 
+test('installation failure has one retry action and a consistent Back button', async () => {
+  const html=await read('products/orna/download/index.html');
+  const error=html.slice(html.indexOf('data-crx-step="error"'),html.indexOf('data-crx-step="mismatch"'));
+  assert.match(error,/<button class="primary crx-primary" data-crx-go="install" type="button">Try again/);
+  assert.match(error,/<div class="crx-secondary"><button data-crx-go="authorization" type="button">← Back<\/button><\/div>/);
+  assert.equal([...error.matchAll(/<button\b/g)].length,2);
+  assert.doesNotMatch(error,/Check authorization|Check again|crx-retry/);
+  assert.match(error,/If retrying fails, restart Microsoft Edge/);
+  assert.match(error,/⌘Q/);
+  assert.doesNotMatch(await read('assets/orna-crx-install.js'),/crx-retry/);
+});
+
 test('profile approval offers a direct System Settings link and a manual fallback', async () => {
   const html=await read('products/orna/download/index.html');
   const approval=html.slice(html.indexOf('data-crx-step="approve"'),html.indexOf('data-crx-step="install"'));
@@ -193,6 +205,7 @@ test('profile approval offers a direct System Settings link and a manual fallbac
   assert.match(approval,/System Settings → General → <strong>Device Management<\/strong>/);
   assert.match(approval,/<\/ol>[\s\S]*?<div class="crx-approval-actions">\s*<a class="primary" href="x-apple\.systempreferences:[^"]+"[\s\S]*?<\/a>\s*<button class="secondary" data-crx-go="install"/);
   assert.equal([...approval.matchAll(/<li>/g)].length,3);
+  assert.doesNotMatch(approval,/Restart Microsoft Edge/);
   assert.doesNotMatch(approval.slice(approval.indexOf('<ol'),approval.indexOf('</ol>')),/<(?:a|button)\b/);
   assert.doesNotMatch(approval,/Complete the authorization|Once you have installed|Download again|crx-download-again/);
   assert.match(approval,/<button type="button" data-crx-go="download">← Back<\/button>/);
@@ -220,7 +233,8 @@ test('download navigation is product-scoped and the new installation page has br
     assert.match(logo,/<svg\b/);
     assert.doesNotMatch(logo,/<script\b|<foreignObject\b|https?:[^"']+\.(?:png|jpg|svg)/i);
   }
-  assert.match(download,/href="\/products\/orna\/documentation\/#installation"[^>]*>Installation help/);
+  assert.doesNotMatch(download,/Automatic updates|No developer mode|No companion app|Installation help|crx-benefits|crx-help/);
+  assert.doesNotMatch(await read('assets/orna-crx-install.js'),/crx-benefits/);
   const doc=await read('products/orna/documentation/index.html');
   assert.match(doc,/id="installation"/);
   assert.match(doc,/Download Profile/);

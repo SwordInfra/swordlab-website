@@ -84,7 +84,11 @@ export async function testCrxWizard(browser,url){
   await step('error').waitFor({timeout:35000});
   await screenshot('error');
   assert.ok(!await step('done').isVisible());
-  await step('error').getByRole('button',{name:'Try again'}).click();
+  assert.equal(await step('error').getByRole('button').count(),2);
+  await step('error').getByRole('button',{name:'Back'}).click();
+  await step('approve').waitFor();
+  await next.click();await step('install').waitFor();
+  // The retry path is separately exercised by the navigation unit tests.
   await step('install').waitFor();
   const second=page.waitForEvent('download');await page.locator('#crx-install-link').click();await second;
   await page.evaluate(()=>window.setOrnaReply());

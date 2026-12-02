@@ -382,8 +382,6 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .download-intro h1 { margin: 18px 0 10px; font-size: clamp(36px, 6vw, 58px); letter-spacing: -.055em; line-height: 1.15; }
 .download-intro h1 em { color: var(--accent); font-style: normal; }
 .download-intro .lede { margin: 0 auto; }
-.download-help { display: block; width: fit-content; margin: 21px auto 0; color: var(--accent); font-size: 14px; font-weight: 600; }
-.download-help:hover { text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 600px) {
   .nav:has(.nav-download) > nav { gap: 7px; }
   .download-page { padding-block: 32px 48px; }
@@ -499,7 +497,4 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .crx-error-box p { margin:4px 0 0; color:var(--ink); font-size:13px; }
 .crx-supported { display:flex; flex-wrap:wrap; justify-content:center; gap:14px; margin:22px 0 0; }
 .crx-supported span { display:flex; align-items:center; gap:7px; font-size:13px; }
-.crx-benefits { display:flex; justify-content:center; flex-wrap:wrap; gap:8px 18px; color:var(--muted); font-size:12px; padding:18px 0 12px; }
-.crx-help { text-align:center; border-top:1px solid var(--line); margin-top:14px; }
-.crx-help .download-help { margin:14px auto 0; }
-@media(max-width:520px) { .crx-download-page { width:calc(100% - 32px); padding-block:24px 40px; } .crx-panel { padding:19px 16px; } .crx-step h2 { font-size:21px; } .crx-platform { padding:12px; gap:10px; } .crx-platform > img { width:32px; height:32px; } .crx-progress { gap:10px; } .crx-primary.primary { font-size:14px; } .crx-benefits { font-size:11px; gap:6px 10px; } }
+@media(max-width:520px) { .crx-download-page { width:calc(100% - 32px); padding-block:24px 40px; } .crx-panel { padding:19px 16px; } .crx-step h2 { font-size:21px; } .crx-platform { padding:12px; gap:10px; } .crx-platform > img { width:32px; height:32px; } .crx-progress { gap:10px; } .crx-primary.primary { font-size:14px; } }

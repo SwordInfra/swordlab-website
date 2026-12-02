@@ -95,6 +95,6 @@ test('failed verification can retry or return to the actual authorization screen
   }
   await Promise.resolve();await Promise.resolve();
   assert.equal(w.state(),'error');
-  w.go('Check authorization');assert.equal(w.state(),skipped?'download':'approve');
+  w.go('Back');assert.equal(w.state(),skipped?'download':'approve');
  }
 });
