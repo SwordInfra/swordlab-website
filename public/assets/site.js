@@ -34,6 +34,9 @@ for (const download of document.querySelectorAll('[data-orna-download]')) {
   const platform = download.dataset.ornaDownload;
   const config = downloadPlatforms[platform];
   if (!config) continue;
+  // macOS Edge uses only the browser-native installer. Never expose a
+  // native installer fallback when its release or permissions are unavailable.
+  if (platform==='macos' && /Macintosh/.test(navigator.userAgent) && /\bEdg\//.test(navigator.userAgent)) continue;
   const status = document.querySelector(config.status);
   const version = document.querySelector(config.version);
   const unavailable = () => { if (status && (platform !== 'macos' || document.querySelector('#orna-web-entry')?.hidden !== false)) status.textContent = 'Download temporarily unavailable. Please try again later.'; };
@@ -51,6 +54,7 @@ for (const download of document.querySelectorAll('[data-orna-download]')) {
           }
         });
       }
+      if (!download.hasAttribute('data-orna-download')) return;
       download.hidden = false;
       if (status) status.hidden = true;
     }).catch(unavailable);

@@ -1,3 +1,4 @@
+import brandAssets from './brand-assets.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
 import { downloadMacOS, downloadMacSetup, downloadWindows, extensionVersion } from './products/orna/download.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
@@ -82,6 +83,12 @@ async function handle(request,env,ctx) {
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   }
   if(!path.startsWith('/api/'))return env.ASSETS.fetch(request);
+  const installPrefix='/api/products/orna/install/';
+  if(path.startsWith(installPrefix)){
+    const file=path.slice(installPrefix.length);
+    if(file!=='update.json'&&!/^releases\/[a-f0-9]{64}\/Orna-Extension-[0-9]+(?:\.[0-9]+){2}\.zip$/.test(file))return error(404,'not_found');
+    return brandAssets.fetch(new Request('https://assets.swordlab.dev/orna/extension/'+file,{method:request.method}),env);
+  }
   if(path==='/api/products/orna/download/macos-setup')return downloadMacSetup(request,env.DOWNLOADS);
   if(path==='/api/products/orna/download/macos')return downloadMacOS(request,env.DOWNLOADS);
   if(path==='/api/products/orna/download/windows')return downloadWindows(request,env.DOWNLOADS);
