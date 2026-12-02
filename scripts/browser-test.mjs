@@ -315,7 +315,8 @@ try {
     await page.locator('#installation').waitFor({state:'visible'});
     assert.ok(page.url().endsWith('/products/orna/documentation/#installation'));
     assert.ok(await page.locator('#installation').isVisible());
-    assert.ok(await page.getByText('Some releases are not notarized by Apple.',{exact:false}).isVisible());
+    await page.getByText('Some native installers are not notarized by Apple,',{exact:false}).waitFor({state:'visible'});
+    assert.ok(await page.getByText('without a separate installer app.',{exact:false}).isVisible());
     await assertNavigationFits();
     assert.ok(await page.getByRole('heading',{name:'Documentation',exact:true}).isVisible());
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'guide overflow '+width);
