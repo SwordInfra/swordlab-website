@@ -382,32 +382,11 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .download-intro h1 { margin: 18px 0 10px; font-size: clamp(36px, 6vw, 58px); letter-spacing: -.055em; line-height: 1.15; }
 .download-intro h1 em { color: var(--accent); font-style: normal; }
 .download-intro .lede { margin: 0 auto; }
-.download-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }
-.download-card { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 34px 32px 28px; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--surface); text-align: center; }
-.download-platform { display: flex; flex-direction: column; align-items: center; gap: 14px; min-width: 0; }
-.download-platform-icon { display: grid; place-items: center; width: 56px; height: 56px; color: var(--ink); }
-.download-platform-icon svg { width: 45px; height: 45px; fill: currentColor; }
-.download-platform h2 { margin: 0 0 5px; font-size: 25px; letter-spacing: -.025em; }
-.download-platform p, .download-card-action p { margin: 3px 0; font-size: 13px; color: var(--muted); }
-.download-platform .download-browsers { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 16px; margin-top: 10px; }
-.download-browsers span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.download-browsers img { width: 20px; height: 20px; object-fit: contain; flex: none; }
-.download-card-action { margin-top: auto; width: 100%; text-align: center; }
-.download-card-action .primary { width: 100%; justify-content: center; gap: 7px; flex-wrap: wrap; white-space: nowrap; padding-inline: 10px; }
-.download-card-action #orna-direct-download { margin: 0; }
-.download-card-action .download-version { font-variant-numeric: tabular-nums; font-weight: inherit; }
-.download-support { margin-top: 25px; padding-top: 23px; border-top: 1px solid var(--line); }
-.download-update { display: flex; align-items: center; gap: 13px; }
-.download-update svg { width: 23px; height: 23px; flex: none; color: var(--accent); fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.download-update strong { font-size: 15px; }
-.download-update p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
 .download-help { display: block; width: fit-content; margin: 21px auto 0; color: var(--accent); font-size: 14px; font-weight: 600; }
 .download-help:hover { text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 600px) {
   .nav:has(.nav-download) > nav { gap: 7px; }
   .download-page { padding-block: 32px 48px; }
-  .download-grid { grid-template-columns: minmax(0,1fr); }
-  .download-card { padding: 25px 20px; }
 }
 @media (max-width: 440px) {
   .nav:has(.nav-download) > nav { gap: 5px; font-size: 12px; }
@@ -453,38 +432,65 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
   .nav:has(.nav-docs) > nav { gap:6px 9px; font-size:12px; }
 }
 
-/* Browser-native install wizard; keep the existing light/dark brand tokens. */
-.web-install { margin-top:24px; padding:28px; border:1px solid var(--line-strong); border-radius:16px; background:var(--surface); scroll-margin-top:90px; }
-.web-install-top { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
-.web-install-top h2 { margin:0; font-size:26px; letter-spacing:-.035em; }
-.web-install-top p,.web-install p { color:var(--muted); }
-.web-browser { display:flex; flex-wrap:wrap; gap:10px; margin:18px 0; }
-.web-browser button { display:inline-flex; align-items:center; gap:8px; }
-.web-browser button[aria-pressed="true"] { color:var(--accent); border-color:var(--accent); }
-.web-progress { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; list-style:none; padding:0; margin:0 0 26px; }
-.web-progress li { border-top:3px solid var(--line); padding-top:8px; color:var(--muted); font-size:13px; }
-.web-progress li[aria-current],.web-progress li.complete { border-color:var(--accent); color:var(--accent); }
-.web-progress li[aria-current] { font-weight:650; }
-.web-install h3 { font-size:21px; margin:0 0 10px; }
-.web-install [data-step] { max-width:650px; margin:auto; }
-.web-install [data-step] > .primary,.web-install [data-step] > .secondary { margin:10px 0; }
-.web-install .web-note { font-size:13px; }
-.web-copy { display:flex; align-items:center; gap:8px; margin:16px 0; }
-.web-copy input { background:var(--surface); color:var(--ink); border:1px solid var(--line-strong); border-radius:8px; padding:10px; width:100%; min-width:0; font-size:12px; font-family:monospace; }
-.web-guide-image { display:block; width:100%; max-width:500px; height:auto; margin:14px 0; border:1px solid var(--line); border-radius:10px; }
-.web-install details { margin:14px 0; color:var(--muted); font-size:14px; }
-.web-install summary { cursor:pointer; color:var(--accent); }
-.web-install-foot { display:flex; align-items:center; gap:16px; }
-.web-install-foot p { margin:0; font-size:12px; }
-.legacy-download:not([hidden]) { margin-top:9px!important; }
-.legacy-download a.primary { color:var(--accent); background:transparent; border-color:transparent; min-height:0; padding:3px; font-size:12px; }
-@media(max-width:520px) { .web-install { padding:16px; } .web-progress li { font-size:11px; } }
-
-/* Browser-native installation, shared brand tokens in both themes. */
-.download-browsers [data-current-browser="true"] { color:var(--accent); outline:1px solid var(--accent); border-radius:8px; padding:4px 7px; background:color-mix(in srgb,var(--accent) 9%,transparent); }
-.web-browser button[aria-pressed="true"] { background:color-mix(in srgb,var(--accent) 10%,transparent); }
-.web-browser button:disabled { opacity:.55; cursor:not-allowed; }
-#web-write-progress { display:block; width:100%; height:8px; accent-color:var(--accent); margin:10px 0; }
-#web-write-progress[hidden] { display:none; }
-#web-prepare-status:empty { display:none; }
-#web-selected-folder { overflow-wrap:anywhere; }
+/* Single browser-native installation wizard. Same layout for both browsers. */
+.crx-download-page { max-width:760px; }
+.crx-download-page .download-intro { margin:18px 0 26px; }
+.crx-wizard { max-width:620px; margin-inline:auto; }
+.crx-platform { display:flex; align-items:center; gap:14px; padding:14px 18px; border:1px solid var(--line); border-radius:12px; background:var(--surface); margin-bottom:12px; }
+.crx-platform > img,.crx-platform > svg { flex:none; object-fit:contain; }
+.crx-browser-info { flex:1; min-width:0; }
+.crx-browser-info strong,.crx-browser-info small { display:block; }
+.crx-browser-info strong { font-size:16px; }
+.crx-browser-info small { color:var(--muted); font-size:12px; }
+.crx-detected { color:var(--accent); font-size:12px; white-space:nowrap; }
+.crx-panel { padding:24px 26px; border:1px solid var(--line-strong); border-radius:16px; background:var(--surface); }
+.crx-progress { display:flex; align-items:center; gap:14px; padding:0 0 20px; margin:0 0 20px; border-bottom:1px solid var(--line); list-style:none; }
+.crx-progress::after { content:""; height:1px; background:var(--line-strong); flex:1; order:1; }
+.crx-progress li { display:flex; gap:9px; align-items:center; font-size:14px; color:var(--muted); white-space:nowrap; }
+.crx-progress li:last-child { order:2; }
+.crx-step-number { display:grid; place-items:center; width:27px; height:27px; border:1px solid var(--line-strong); border-radius:50%; font-size:12px; font-weight:700; }
+.crx-progress li[aria-current] { color:var(--ink); font-weight:650; }
+.crx-progress li[aria-current] .crx-step-number { background:var(--button); border-color:var(--button); color:#fff; }
+.crx-progress li.complete { color:var(--accent); }
+.crx-progress li.complete .crx-step-number { background:var(--accent-soft); border-color:var(--accent); }
+.crx-step h2 { font-size:24px; letter-spacing:-.035em; line-height:1.3; margin:0 0 8px; outline:none; }
+.crx-step > p { color:var(--muted); margin:0 0 16px; font-size:14px; line-height:1.6; }
+.crx-visual { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; min-height:132px; padding:20px; border:1px solid var(--line); border-radius:12px; background:var(--surface-raised); margin:18px 0; text-align:center; }
+.crx-visual svg { color:var(--accent); }
+.crx-visual strong { font-size:15px; overflow-wrap:anywhere; }
+.crx-visual small { font-size:12px; color:var(--muted); }
+.crx-primary.primary { display:flex; align-items:center; justify-content:center; width:100%; min-height:48px; gap:10px; margin:20px 0 0; text-align:center; border-radius:9px; font-size:15px; font-weight:650; white-space:normal; }
+.crx-primary svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.crx-primary:disabled { opacity:.56; cursor:wait; }
+.crx-secondary { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-top:12px; color:var(--muted); font-size:13px; }
+.crx-secondary-centered { justify-content:center; }
+.crx-secondary button { background:none; border:0; padding:5px 2px; color:var(--accent); font:inherit; font-weight:600; }
+.crx-secondary button:hover,.crx-permissions summary:hover { text-decoration:underline; }
+.crx-permissions { color:var(--muted); font-size:12px; margin-top:14px; }
+.crx-permissions summary { cursor:pointer; color:var(--accent); }
+.crx-permissions p { margin:6px 0 0; }
+.crx-instructions { display:grid; gap:0; list-style:none; margin:18px 0; padding:4px 16px; background:var(--surface-raised); border:1px solid var(--line); border-radius:12px; }
+.crx-instructions li { display:flex; align-items:flex-start; gap:12px; padding:12px 0; font-size:14px; }
+.crx-instructions li+li { border-top:1px solid var(--line); }
+.crx-instructions li > span { display:grid; place-items:center; flex:none; width:25px; height:25px; color:var(--accent); background:var(--accent-soft); border:1px solid var(--line-strong); border-radius:50%; font-size:12px; font-weight:650; }
+.crx-step .crx-note { font-size:12px; margin:12px 0 0; }
+.crx-centered { text-align:center; }
+.crx-centered .crx-primary { margin-top:24px; }
+.crx-spinner { width:44px; height:44px; border:3px solid var(--line-strong); border-top-color:var(--accent); border-radius:50%; margin:6px auto 18px; animation:crx-spin 1s linear infinite; }
+.crx-spinner-small { width:24px; height:24px; margin:0; flex:none; }
+@keyframes crx-spin { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce) { .crx-spinner { animation:none; } }
+.crx-verification { flex-direction:row; min-height:72px; text-align:left; gap:12px; }
+.crx-verification strong,.crx-verification small { display:block; }
+.crx-success-symbol { display:grid; place-items:center; width:64px; height:64px; margin:12px auto 20px; border:1px solid var(--accent); border-radius:50%; background:var(--accent-soft); color:var(--accent); font-size:32px; font-weight:650; }
+.crx-verified { display:inline-block; color:var(--accent); background:var(--accent-soft); border-radius:20px; padding:5px 13px; font-size:12px; }
+.crx-version { background:#ffffff23; padding:2px 8px; border-radius:5px; font-size:12px; }
+.crx-step .crx-error { color:var(--error); font-size:13px; }
+.crx-error-box { padding:14px; margin:18px 0; text-align:left; background:var(--error-soft); border:1px solid var(--error-line); border-radius:10px; }
+.crx-error-box p { margin:4px 0 0; color:var(--ink); font-size:13px; }
+.crx-supported { display:flex; flex-wrap:wrap; justify-content:center; gap:14px; margin:22px 0 0; }
+.crx-supported span { display:flex; align-items:center; gap:7px; font-size:13px; }
+.crx-benefits { display:flex; justify-content:center; flex-wrap:wrap; gap:8px 18px; color:var(--muted); font-size:12px; padding:18px 0 12px; }
+.crx-help { text-align:center; border-top:1px solid var(--line); margin-top:14px; }
+.crx-help .download-help { margin:14px auto 0; }
+@media(max-width:520px) { .crx-download-page { width:calc(100% - 32px); padding-block:24px 40px; } .crx-panel { padding:19px 16px; } .crx-step h2 { font-size:21px; } .crx-platform { padding:12px; gap:10px; } .crx-platform > img { width:32px; height:32px; } .crx-progress { gap:10px; } .crx-primary.primary { font-size:14px; } .crx-benefits { font-size:11px; gap:6px 10px; } }

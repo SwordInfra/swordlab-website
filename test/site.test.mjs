@@ -158,61 +158,42 @@ test('verification resend is part of the dedicated post-registration panel', asy
 });
 
 
-test('macOS installer is available only on the dedicated download page', async () => {
-  for (const page of ['index.html','products/orna/index.html']) {
+test('installation has a single browser-native wizard and no legacy installer entry', async () => {
+  for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html']) {
     const html=await read(page);
-    assert.doesNotMatch(html,/id="orna-direct-download"|href="\/api\/products\/orna\/download\/macos"|Installation instructions/);
-    assert.match(html,/Store links will be added when available/);
-    assert.match(html,/Contact us about Orna/);
+    assert.doesNotMatch(html,/id="orna-direct-download"|href="\/api\/products\/orna\/download\/(?:macos|windows)|class="download-card"/);
   }
   const download=await read('products/orna/download/index.html');
-  assert.match(download,/id="orna-direct-download" hidden/);
-  assert.match(download,/href="\/api\/products\/orna\/download\/macos">Download for macOS/);
-  assert.doesNotMatch(download,/Open the installer and follow the on-screen instructions/);
-  const js=await read('assets/site.js');
-  assert.match(js,/method: 'HEAD'/);
-  assert.match(js,/response\.headers\.get\('content-type'\) !== config\.type/);
-  assert.match(js,/type: 'application\/x-apple-diskimage'/);
-  assert.match(js,/type: 'application\/octet-stream'/);
+  assert.match(download,/id="crx-install"/);
+  assert.doesNotMatch(download,/Load unpacked|Enable Developer mode|Choose installation folder|orna-install\.js/);
+  for(const state of ['download','approve','install','verify','done','error','mismatch','unavailable','unsupported'])assert.match(download,new RegExp('data-crx-step="'+state+'"'));
+  assert.match(download,/id="crx-download-profile" class="primary crx-primary"/);
+  assert.match(download,/class="primary crx-primary" data-crx-go="install" type="button">Next/);
+  assert.match(download,/id="crx-install-link" class="primary crx-primary" referrerpolicy="no-referrer-when-downgrade">Install Orna <span id="crx-release-version"/);
+  assert.doesNotMatch(await read('assets/site.js'),/downloadPlatforms/);
 });
 
-test('download navigation is product-scoped and the download page offers a live release and installation guidance', async () => {
-  const header = html => html.slice(0, html.indexOf('</header>'));
-  const home = await read('index.html');
-  assert.doesNotMatch(header(home), /nav-download|>Download</);
-  for (const page of ['index.html','products/orna/index.html']) {
-    assert.match(await read(page), /class="secondary" href="\/products\/orna\/download\/">Install Orna/);
+test('download navigation is product-scoped and the new installation page has browser guidance', async () => {
+  const header=html=>html.slice(0,html.indexOf('</header>'));
+  assert.doesNotMatch(header(await read('index.html')), /nav-download|>Download</);
+  for(const page of ['index.html','products/orna/index.html'])assert.match(await read(page),/class="secondary" href="\/products\/orna\/download\/">Install Orna/);
+  for(const page of ['products/orna/index.html','products/orna/download/index.html'])assert.match(header(await read(page)),/class="nav-download" href="\/products\/orna\/download\/"/);
+  const download=await read('products/orna/download/index.html');
+  assert.match(header(download),/aria-current="page"/);
+  for(const browser of ['edge','chrome']){
+    assert.ok(download.includes('src="/assets/browser-'+browser+'.svg"'));
+    const logo=await read('assets/browser-'+browser+'.svg');
+    assert.match(logo,/<svg\b/);
+    assert.doesNotMatch(logo,/<script\b|<foreignObject\b|https?:[^"']+\.(?:png|jpg|svg)/i);
   }
-  for (const page of ['products/orna/index.html','products/orna/download/index.html']) {
-    assert.match(header(await read(page)), /class="nav-download" href="\/products\/orna\/download\/"/);
-  }
-  const download = await read('products/orna/download/index.html');
-  assert.match(header(download), /aria-current="page"/);
-  assert.match(download, /id="orna-direct-download" hidden/);
-  assert.match(download, /<a class="primary" href="\/api\/products\/orna\/download\/macos">Download for macOS[\s\S]*?<span id="orna-download-version"[^>]*hidden><\/span>[\s\S]*?<\/a>/);
-  assert.doesNotMatch(download, /<p id="orna-download-version"/);
-  assert.match(download, /id="orna-download-status"[^>]*role="status"/);
-  assert.match(download, /macOS 12\+ · Apple silicon &amp; Intel/);
-  for (const browser of ['edge','chrome']) {
-    assert.match(download, new RegExp('src="/assets/browser-'+browser+'\\.svg"'));
-    const logo = await read('assets/browser-'+browser+'.svg');
-    assert.match(logo, /<svg\b/);
-    assert.doesNotMatch(logo, /<script\b|<foreignObject\b|https?:[^"']+\.(?:png|jpg|svg)/i);
-  }
-  assert.match(download, /href="\/api\/products\/orna\/download\/macos"/);
-  assert.match(download, /href="\/api\/products\/orna\/download\/windows"/);
-  assert.match(download, /Windows 10\/11 · x64/);
-  assert.doesNotMatch(download, /follow the on-screen instructions|download-hint/);
-  assert.match(download, /check for updates in Orna’s About page/);
-  assert.match(download, /href="\/products\/orna\/documentation\/#installation"[^>]*>Installation help/);
-  assert.match(download, /id="macos-install"[^>]*hidden/); assert.match(download, /Developer mode/); assert.match(download, /Load unpacked/);
-  const doc = await read('products/orna/documentation/index.html');
-  assert.match(doc, /id="installation"/);
-  assert.match(doc, /Developer mode/);
-  assert.match(doc, /Load unpacked/);
-  assert.match(doc, /not notarized/);
-  assert.match(doc, /Do not uninstall/);
-  assert.match(doc, /Check for updates/);
+  assert.match(download,/href="\/products\/orna\/documentation\/#installation"[^>]*>Installation help/);
+  const doc=await read('products/orna/documentation/index.html');
+  assert.match(doc,/id="installation"/);
+  assert.match(doc,/Download Profile/);
+  assert.match(doc,/Windows installation through the new mechanism is not yet available/);
+  assert.match(doc,/not Apple-signed/);
+  assert.match(doc,/Do not uninstall/);
+  assert.doesNotMatch(doc,/Load unpacked|Developer mode/);
 });
 
 test('admin page is routed through the Worker and excluded from indexing', async () => {
@@ -225,10 +206,11 @@ test('admin page is routed through the Worker and excluded from indexing', async
   assert.match(html,/id="admin-detail" hidden/);
 });
 
-test('download page uses the extension version endpoint, never the native DMG filename',async()=>{
-  const js=await read('assets/site.js');
-  assert.match(js,/\/api\/products\/orna\/download\/version/);
-  assert.doesNotMatch(js,/Orna-Installer-|content-disposition/);
+test('download page uses the CRX release version, never the native installer filename',async()=>{
+  const js=await read('assets/orna-crx-install.js');
+  assert.ok(js.includes('/api/products/orna/install/crx'));
+  assert.ok(js.includes("'v'+release.version"));
+  assert.doesNotMatch(js,/Orna-Installer-|download\/version/);
 });
 
 test('admin distinguishes synced reading records from PDF progress entries',async()=>{
