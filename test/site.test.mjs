@@ -292,3 +292,12 @@ test('profile has compact independent editing controls rather than a product lis
   assert.match(profile,/id="profile-password-form" hidden/);
   assert.doesNotMatch(profile,/Save changes|id="account-products"/);
 });
+
+
+test('successful installation Get started opens Orna itself',async()=>{
+ const html=await read('products/orna/download/index.html');
+ const done=html.slice(html.indexOf('data-crx-step="done"'),html.indexOf('data-crx-step="error"'));
+ assert.match(done,/<button id="crx-get-started" class="primary crx-primary" type="button">Get started/);
+ assert.doesNotMatch(done,/href="[^"]*documentation/);
+ assert.match(done,/id="crx-open-error"[^>]*hidden/);
+});

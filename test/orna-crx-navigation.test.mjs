@@ -12,7 +12,7 @@ function element(dataset={}){
  return {dataset,hidden:false,classList:{toggle(){}},querySelector:()=>({focus(){}}),setAttribute(){},removeAttribute(){},focus(){},remove(){},
   addEventListener:(name,fn)=>{listeners[name]=fn;},click:()=>listeners.click?.({preventDefault(){}})};
 }
-async function wizard(storage=new Map()){
+async function wizard(storage=new Map(),runtime){
  const ids=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],element()]));
  const steps=[...html.matchAll(/data-crx-step="([^"]+)"/g)].map(m=>element({crxStep:m[1]}));
  const controls=[];
@@ -29,12 +29,13 @@ async function wizard(storage=new Map()){
   '[data-browser-name]':[]
  }[selector]);
  const doc={querySelector:()=>root,getElementById:id=>ids.get(id),createElement:()=>element(),body:{append(){}}};
- const win={navigator:{userAgent:'Mozilla/5.0 (Macintosh) Edg/158.0.0.0'},location:{search:'',hash:''},
+ const win={chrome:runtime?{runtime}:undefined,navigator:{userAgent:'Mozilla/5.0 (Macintosh) Edg/158.0.0.0'},location:{search:'',hash:''},
   sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
   fetch:async url=>({ok:true,json:async()=>url.endsWith('/profile/edge')?{url:profile}:release})};
  await initCrxInstall(doc,win);
  return {storage,state:()=>root.dataset.state,download:()=>ids.get('crx-download-profile').click(),
   install:()=>ids.get('crx-install-link').click(),
+  getStarted:()=>ids.get('crx-get-started').click(),openError:()=>ids.get('crx-open-error').hidden,
   go(label){const c=controls.find(c=>c.step===root.dataset.state&&c.label.includes(label));assert.ok(c,'button '+label+' on '+root.dataset.state);return c.el.click();}};
 }
 
@@ -97,4 +98,22 @@ test('failed verification can retry or return to the actual authorization screen
   assert.equal(w.state(),'error');
   w.go('Back');assert.equal(w.state(),skipped?'download':'approve');
  }
+});
+
+test('Get started opens the installed extension rather than documentation',async()=>{
+ const calls=[];
+ let openReply={opened:true};
+ const runtime={sendMessage(id,message,reply){
+  calls.push({id,type:message.type});
+  reply(message.type==='orna-crx-install-status'?{ready:true,version:release.version,browser:'edge',id:release.id,channel:'crx'}:openReply);
+ }};
+ const w=await wizard(new Map(),runtime);
+ assert.equal(w.state(),'done');
+ await w.getStarted();
+ assert.deepEqual(calls.at(-1),{id:release.id,type:'orna-crx-open-library'});
+ assert.equal(w.openError(),true);
+ openReply={ready:false};
+ await w.getStarted();
+ assert.equal(w.state(),'done');
+ assert.equal(w.openError(),false);
 });

@@ -41,6 +41,16 @@ export function probeCrx(api,browser,release,{timeout=2500}={}){
   });}catch{finish({status:'missing'});}
  });
 }
+export function openCrxLibrary(api,browser,release,{timeout=5000}={}){
+ return new Promise(resolve=>{
+  if(browser!=='edge'||!validCrxRelease(release)||!api?.runtime?.sendMessage)return resolve(false);
+  const timer=setTimeout(()=>resolve(false),timeout);
+  const finish=result=>{clearTimeout(timer);resolve(result);};
+  try{api.runtime.sendMessage(release.id,{type:'orna-crx-open-library'},reply=>{
+   finish(!api.runtime.lastError&&reply?.opened===true);
+  });}catch{finish(false);}
+ });
+}
 export async function verifyCrxUntil(probe,{attempts=20,pause=()=>new Promise(r=>setTimeout(r,1000)),active=()=>true}={}){
  let observed={status:'missing'};
  for(let n=0;n<attempts;n++){
@@ -136,6 +146,14 @@ export async function initCrxInstall(doc=document,win=window){
   // Do not send arbitrary URL query strings or fragments to the asset origin.
   if(win.location.search||win.location.hash)win.history.replaceState(null,'',win.location.pathname);
   void verify();
+ });
+ by('crx-get-started').addEventListener('click',async()=>{
+  const button=by('crx-get-started'),error=by('crx-open-error');
+  if(state!=='done'||!release||button.disabled)return;
+  button.disabled=true;error.hidden=true;
+  if(win.location.search||win.location.hash)win.history.replaceState(null,'',win.location.pathname);
+  try{error.hidden=await openCrxLibrary(win.chrome,browser,release);}
+  finally{button.disabled=false;}
  });
  by('crx-check-update').addEventListener('click',()=>win.location.reload());
  by('crx-reload').addEventListener('click',()=>win.location.reload());

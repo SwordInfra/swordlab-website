@@ -22,8 +22,8 @@ export async function testCrxWizard(browser,url){
   });
   await page.addInitScript(({kind,id,version})=>{
    window.chrome??={};
-   window.ornaReply=JSON.parse(sessionStorage.getItem("crx-test-reply")||"null");window.ornaCalls=[];
-   window.chrome.runtime={sendMessage(target,msg,cb){window.ornaCalls.push({target,msg});cb(window.ornaReply);}};
+   window.ornaReply=JSON.parse(sessionStorage.getItem("crx-test-reply")||"null");window.ornaCalls=[];window.ornaOpenReply={opened:true};
+   window.chrome.runtime={sendMessage(target,msg,cb){window.ornaCalls.push({target,msg});cb(msg.type==='orna-crx-open-library'?window.ornaOpenReply:window.ornaReply);}};
    window.setOrnaReply=(overrides={})=>window.ornaReply={ready:true,id,channel:'crx',browser:kind,version,...overrides};
   },{kind,id,version});
   const step=name=>page.locator('[data-crx-step="'+name+'"]');
@@ -94,10 +94,18 @@ export async function testCrxWizard(browser,url){
   await page.evaluate(()=>window.setOrnaReply());
   await screenshot('done');
   assert.equal(await page.locator('#crx-installed-version').innerText(),'Version '+version+' · Verified');
+  const getStarted=step('done').getByRole('button',{name:'Get started'});
+  await getStarted.click();
+  await page.waitForFunction(()=>window.ornaCalls.some(c=>c.msg.type==='orna-crx-open-library'));
+  assert.ok(await step('done').isVisible());
+  assert.ok(await page.locator('#crx-open-error').isHidden());
+  await page.evaluate(()=>window.ornaOpenReply={ready:false});
+  await getStarted.click();
+  await page.locator('#crx-open-error').waitFor({state:'visible'});
   await page.getByRole('button',{name:'Switch to light mode'}).click();
   await page.screenshot({path:'artifacts/orna-crx-'+kind+'-'+width+'-done-light.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light');
-  assert.ok(await page.evaluate(()=>window.ornaCalls.every(c=>c.target==='a'.repeat(32)&&c.msg.type==='orna-crx-install-status')));
+  assert.ok(await page.evaluate(()=>window.ornaCalls.every(c=>c.target==='a'.repeat(32)&&['orna-crx-install-status','orna-crx-open-library'].includes(c.msg.type))));
   assert.equal(profileCalls,3);assert.equal(packageCalls,2);assert.equal(legacyCalls,0);
   assert.deepEqual(errors,[]);
   // Existing and older installation states must be discovered, not assumed
