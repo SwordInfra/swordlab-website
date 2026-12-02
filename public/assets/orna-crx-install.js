@@ -18,10 +18,10 @@ export function parseCrxUpdate(xml,pinnedId){
 }
 function browserFromUA(ua){
  if(/\b(?:OPR|Vivaldi|YaBrowser|EdgA|EdgiOS|CriOS|SamsungBrowser)\//.test(ua))return null;
- return /\bEdg\//.test(ua)?'edge':/\bChrome\//.test(ua)?'chrome':null;
+ return /\bEdg\//.test(ua)?'edge':null;
 }
 export function validProfileDownload(url,browser){
- if(typeof url!=='string'||!['edge','chrome'].includes(browser))return false;
+ if(typeof url!=='string'||browser!=='edge')return false;
  try{
   const parsed=new URL(url);
   return parsed.protocol==='https:'&&!parsed.port&&!parsed.username&&!parsed.password&&!parsed.hash&&/^[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/.test(parsed.hostname)&&parsed.pathname==='/swordlab-downloads/orna/crx/profiles/Orna-'+browser+'.mobileconfig'&&/^[a-f0-9]{64}$/.test(parsed.searchParams.get('X-Amz-Signature')||'')&&parsed.searchParams.get('X-Amz-Expires')==='600';
@@ -31,7 +31,7 @@ export function detectCrxBrowser(ua){return /Macintosh/.test(ua)&&!/\bMobile\b/.
 const cmp=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]-y[i];}return 0;};
 export function probeCrx(api,browser,release,{timeout=2500}={}){
  return new Promise(resolve=>{
-  if(!validCrxRelease(release)||!api?.runtime?.sendMessage)return resolve({status:'missing'});
+  if(browser!=='edge'||!validCrxRelease(release)||!api?.runtime?.sendMessage)return resolve({status:'missing'});
   const timer=setTimeout(()=>resolve({status:'missing'}),timeout);
   const finish=result=>{clearTimeout(timer);resolve(result);};
   try{api.runtime.sendMessage(release.id,{type:'orna-crx-install-status'},reply=>{
@@ -58,7 +58,7 @@ export async function initCrxInstall(doc=document,win=window){
  const root=doc.querySelector('#crx-install');if(!root)return;
  const by=id=>doc.getElementById(id);
  const ua=win.navigator.userAgent,brand=browserFromUA(ua),browser=detectCrxBrowser(ua);
- const browserName=brand==='edge'?'Microsoft Edge':brand==='chrome'?'Google Chrome':'Your browser';
+ const browserName=brand==='edge'?'Microsoft Edge':'Your browser';
  const os=/Macintosh/.test(ua)?'macOS':/Windows NT/.test(ua)?'Windows':/Linux/.test(ua)?'Linux':'This device';
  const key='orna-crx-install-v1';
  let release=null,state='loading',generation=0,profileBusy=false;
@@ -141,8 +141,8 @@ export async function initCrxInstall(doc=document,win=window){
  by('crx-check-update').addEventListener('click',()=>win.location.reload());
  by('crx-reload').addEventListener('click',()=>win.location.reload());
  if(!browser||win.navigator.brave){
-  by('crx-unsupported-title').textContent=os==='Windows'?'Windows installation is coming soon':'Open this page in Edge or Chrome on your Mac';
-  by('crx-unsupported-text').textContent=os==='Windows'?'The new browser-native Windows installation is not available yet.':'Orna’s new installation is available for supported macOS browsers.';
+  by('crx-unsupported-title').textContent=os==='Windows'?'Windows installation is coming soon':'Open this page in Microsoft Edge on your Mac';
+  by('crx-unsupported-text').textContent=os==='Windows'?'The new browser-native Windows installation is not available yet.':'Orna’s new installation is available for Microsoft Edge on macOS.';
   show('unsupported',{focus:false});return;
  }
  try{

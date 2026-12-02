@@ -43,7 +43,7 @@ is necessary. Product settings remain in the Console.
 
 ## Browser extension authorization
 
-The Orna client (Chrome/Edge MV3) opens the hosted account page with
+The Orna client (Microsoft Edge MV3) opens the hosted account page with
 `client_id`, the exact `https://<extension-id>.chromiumapp.org/swordlab`
 redirect, random state, and an S256 PKCE challenge. The user signs in and
 explicitly approves the connection. The server checks the extension ID format, exact callback, session, verified
@@ -52,7 +52,7 @@ there is no official extension ID allowlist. The consent page uses concise
 product-facing copy and does not claim the installation identity was verified.
 Restore official store ID checks
 under [issue #22](https://github.com/SwordInfra/swordlab-website/issues/22)
-after Chrome and Edge store approval and before wider public availability.
+after Edge store approval and before wider public availability.
 Codes are hashed in D1 and consumed atomically, only with the matching client,
 redirect and verifier.
 
@@ -94,7 +94,7 @@ Production activation checklist:
    `TURNSTILE_SECRET_KEY` with `npx wrangler secret put <name>`.
    Never log or commit their values.
 4. During development, no extension ID configuration is necessary. Restore
-   official Chrome/Edge store ID allowlisting in authorization, token exchange
+   official Edge store ID allowlisting in authorization, token exchange
    and session validation after store approval ([issue #22](https://github.com/SwordInfra/swordlab-website/issues/22)).
 5. Deploy the reviewed main branch with `npm run build && npx wrangler deploy`.
    Confirm `/api/account/config` reports account and registration availability
