@@ -22,15 +22,15 @@ export async function testCrxWizard(browser,url){
   });
   await page.addInitScript(({kind,id,version})=>{
    window.chrome??={};
-   window.ornaReply=JSON.parse(sessionStorage.getItem("crx-test-reply")||"null");window.ornaCalls=[];
-   window.chrome.runtime={sendMessage(target,msg,cb){window.ornaCalls.push({target,msg});cb(window.ornaReply);}};
+   window.ornaReply=JSON.parse(sessionStorage.getItem("crx-test-reply")||"null");window.ornaCalls=[];window.ornaOpenReply={opened:true};
+   window.chrome.runtime={sendMessage(target,msg,cb){window.ornaCalls.push({target,msg});cb(msg.type==='orna-crx-open-library'?window.ornaOpenReply:window.ornaReply);}};
    window.setOrnaReply=(overrides={})=>window.ornaReply={ready:true,id,channel:'crx',browser:kind,version,...overrides};
   },{kind,id,version});
   const step=name=>page.locator('[data-crx-step="'+name+'"]');
-  const screenshot=async name=>{
+  const screenshot=async (name,label=name)=>{
    await step(name).waitFor();
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+kind+' '+name);
-   await page.screenshot({path:'artifacts/orna-crx-'+kind+'-'+width+'-'+name+'.png',fullPage:true});
+   await page.screenshot({path:'artifacts/orna-crx-'+kind+'-'+width+'-'+label+'.png',fullPage:true});
   };
   await page.goto(url+'/products/orna/download/?test=strip-me');
   await screenshot('download');
@@ -51,7 +51,24 @@ export async function testCrxWizard(browser,url){
   await screenshot('approve');
   await page.reload();await step('approve').waitFor();
   const next=step('approve').getByRole('button',{name:'Next'});
-  assert.equal(await next.evaluate(el=>Math.round(el.getBoundingClientRect().width)),await step('approve').evaluate(el=>Math.round(el.getBoundingClientRect().width)));
+  const openSettings=step('approve').getByRole('link',{name:'Open System Settings'});
+  assert.equal(await openSettings.getAttribute('href'),'x-apple.systempreferences:com.apple.Profiles-Settings.extension');
+  assert.equal(await openSettings.getAttribute('class'),'primary');
+  assert.equal(await next.getAttribute('class'),'secondary');
+  assert.match(await step('approve').locator('.crx-settings-path').innerText(),/System Settings → General → Device Management/);
+  const left=await openSettings.boundingBox(),right=await next.boundingBox();
+  assert.ok(left&&right&&Math.abs(left.width-right.width)<1&&Math.abs(left.y-right.y)<1&&left.x<right.x,'equal-width, side-by-side actions');
+  // Linux browser CI cannot launch macOS settings; exercise the page's native
+  // link and ensure that clicking it does not advance or reset the wizard.
+  await openSettings.evaluate(el=>el.addEventListener('click',event=>event.preventDefault(),{once:true}));
+  await openSettings.click();assert.ok(await step('approve').isVisible());
+  assert.equal(await step('approve').getByRole('button',{name:'Download again'}).count(),0);
+  await step('approve').getByRole('button',{name:'Back'}).click();
+  await step('download').waitFor();
+  const redownload=page.waitForEvent('download');
+  await page.locator('#crx-download-profile').click();
+  assert.equal((await redownload).suggestedFilename(),'Orna-'+kind+'.mobileconfig');
+  await step('approve').waitFor();
   await next.click();await step('install').waitFor();
   await page.reload();await step('install').waitFor();
   await step('install').getByRole('button',{name:'Back'}).click();
@@ -67,22 +84,40 @@ export async function testCrxWizard(browser,url){
   await step('error').waitFor({timeout:35000});
   await screenshot('error');
   assert.ok(!await step('done').isVisible());
-  await step('error').getByRole('button',{name:'Try again'}).click();
+  assert.equal(await step('error').getByRole('button').count(),2);
+  await step('error').getByRole('button',{name:'Back'}).click();
+  await step('approve').waitFor();
+  await next.click();await step('install').waitFor();
+  // The retry path is separately exercised by the navigation unit tests.
   await step('install').waitFor();
   const second=page.waitForEvent('download');await page.locator('#crx-install-link').click();await second;
   await page.evaluate(()=>window.setOrnaReply());
   await screenshot('done');
   assert.equal(await page.locator('#crx-installed-version').innerText(),'Version '+version+' · Verified');
+  const getStarted=step('done').getByRole('button',{name:'Get started'});
+  await getStarted.click();
+  await page.waitForFunction(()=>window.ornaCalls.some(c=>c.msg.type==='orna-crx-open-library'));
+  assert.ok(await step('done').isVisible());
+  assert.ok(await page.locator('#crx-open-error').isHidden());
+  await page.evaluate(()=>window.ornaOpenReply={ready:false});
+  await getStarted.click();
+  await page.locator('#crx-open-error').waitFor({state:'visible'});
   await page.getByRole('button',{name:'Switch to light mode'}).click();
   await page.screenshot({path:'artifacts/orna-crx-'+kind+'-'+width+'-done-light.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light');
-  assert.ok(await page.evaluate(()=>window.ornaCalls.every(c=>c.target==='a'.repeat(32)&&c.msg.type==='orna-crx-install-status')));
-  assert.equal(profileCalls,2);assert.equal(packageCalls,2);assert.equal(legacyCalls,0);
+  assert.ok(await page.evaluate(()=>window.ornaCalls.every(c=>c.target==='a'.repeat(32)&&['orna-crx-install-status','orna-crx-open-library'].includes(c.msg.type))));
+  assert.equal(profileCalls,3);assert.equal(packageCalls,2);assert.equal(legacyCalls,0);
   assert.deepEqual(errors,[]);
   // Existing and older installation states must be discovered, not assumed
   // from a session flag. Install startup uses the exact running identity.
   await page.evaluate(()=>{window.setOrnaReply();sessionStorage.setItem('crx-test-reply',JSON.stringify(window.ornaReply));});
   await page.reload();await step('done').waitFor();
+  assert.equal(await page.locator('#crx-done-title').innerText(),'Orna is installed');
+  assert.ok(await page.locator('#crx-progress').isHidden());
+  assert.ok(await step('done').getByRole('button',{name:'Open Orna'}).isVisible());
+  assert.ok(await page.locator('#crx-done-description').isHidden());
+  assert.ok(await page.locator('#crx-done-note').isHidden());
+  await screenshot('done','already-installed');
   await page.evaluate(()=>{window.setOrnaReply({version:'0.0.56'});sessionStorage.setItem('crx-test-reply',JSON.stringify(window.ornaReply));});
   await page.reload();await step('mismatch').waitFor();
   assert.match(await page.locator('#crx-mismatch-text').innerText(),/0\.0\.56/);
