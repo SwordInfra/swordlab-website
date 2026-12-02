@@ -89,28 +89,53 @@ remain solely for already deployed clients until their planned retirement.
 The same-origin GET `/api/products/orna/install/crx` reads the R2 update XML
 and checks that its app ID matches the independently configured
 `ORNA_CRX_EXTENSION_ID` Worker variable. The versioned CRX and both profiles
-must exist. Browser-specific profile downloads use
-`/api/products/orna/install/crx/profile/{edge,chrome}`. Only when
+must exist. Browser-specific profile authorization uses
+`/api/products/orna/install/crx/profile/{edge,chrome}` and returns a short-lived
+R2 GET URL. The browser downloads the profile directly, without Worker body I/O. Only when
 `ORNA_CRX_INSTALL_ENABLED=true` is configured does the endpoint expose the
 channel. The default is unavailable (no old installer fallback).
 
 **Deployment gate:** Do not cut over the public Install page until the
-production signing identity and artifacts are published, the asset Worker is
-deployed, and actual macOS Edge/Chrome acceptance has passed. Set the public
+production signing identity and artifacts are published, the unified Worker is
+deployed with both custom domains, and actual macOS Edge/Chrome acceptance has passed. Set the public
 ID and enable the channel only after these checks. Record these two non-secret
 variables in the production Worker configuration via PR so that future
 deployments do not overwrite dashboard-only settings. Do not substitute a test ID
 or publish unsigned test artifacts. The UI browser tests use mocked release
 responses and extension handshakes, not OS installation acceptance.
 
-The separate public brand-assets Worker serves allowlisted
+The unified `swordlab-website` Worker serves allowlisted
 `/orna/crx/update.xml`, immutable
 `/orna/crx/releases/<sha256>/Orna-<version>.crx`, and the two browser-specific
 `/orna/crx/profiles/Orna-{edge,chrome}.mobileconfig` paths on
-`assets.swordlab.dev`. XML and profiles use no-store; CRX artifacts are
-immutable. Deploy changes with
-`node scripts/build-brand-assets.mjs && npx wrangler deploy --config wrangler.brand-assets.jsonc`
-after CI succeeds. Production signing and publication are owned by Orna's
+`assets.swordlab.dev`. Update XML is small control-plane metadata; CRX artifacts and profiles
+are private R2 objects accessed by 600-second S3 presigned URLs. Stable
+asset URLs return 307 with no-store after a metadata-only existence check.
+The immutable object key identifies the version; signed download responses
+use no-store. Public access to the bucket must remain disabled. Create a
+bucket-scoped Object Read Only R2 S3 token for swordlab-downloads, configure
+Worker secrets ORNA_DOWNLOADS_R2_ACCESS_KEY_ID and
+ORNA_DOWNLOADS_R2_SECRET_ACCESS_KEY, and pin the public
+ORNA_DOWNLOADS_R2_ACCOUNT_ID variable. Never reuse the private reading-data
+credentials. No general-purpose object-signing endpoint is exposed.
+Legacy updater paths remain unchanged because already shipped clients
+reject redirects; remove them at legacy retirement. The CRX publisher,
+profile source allowlist and actual Edge/Chrome install/update acceptance
+must be updated and pass for the R2 redirect transport before enabling it. Both domains deploy together with the default Wrangler configuration.
+The assets hostname is routed exclusively to the public allowlist before any
+static-page, account or administration handling. All requests enter the Worker
+first; the asset binding serves the static files only after host dispatch.
+
+**One-time domain migration:** transfer the existing `assets.swordlab.dev` custom
+domain from `swordlab-brand-assets` to `swordlab-website` during the reviewed
+production deployment. Do not delete the old Worker before confirming the
+new binding and checking the existing email logo, legacy feeds, CRX route
+method guard and blocked website/account/admin paths. Keep the old Worker
+for rollback until those checks pass, then remove it. Do not change public
+update URLs. The CRX installation gate remains disabled until native
+acceptance and publication are complete.
+
+Production signing and publication are owned by Orna's
 Linux release workflow. Preserve the official installation page referrer for
 the CRX link; query strings are removed before navigation.
 

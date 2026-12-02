@@ -11,7 +11,9 @@ export async function testCrxWizard(browser,url){
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/api/products/orna/download/**',r=>{legacyCalls++;return r.fulfill({status:500});});
   await page.route(endpoint,r=>available?r.fulfill({json:release}):r.fulfill({status:503}));
-  await page.route(endpoint+'/profile/'+kind,r=>{profileCalls++;return profileFailed?r.fulfill({status:503}):r.fulfill({status:200,contentType:'application/x-apple-aspen-config',body:'test profile'});});
+  const directProfile='https://'+'a'.repeat(32)+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/profiles/Orna-'+kind+'.mobileconfig?X-Amz-Expires=600&X-Amz-Signature='+'b'.repeat(64);
+  await page.route(endpoint+'/profile/'+kind,r=>{profileCalls++;return profileFailed?r.fulfill({status:503}):r.fulfill({json:{url:directProfile}});});
+  await page.route(directProfile,r=>r.fulfill({status:200,headers:{'content-type':'application/x-apple-aspen-config','content-disposition':'attachment; filename=Orna-'+kind+'.mobileconfig'},body:'test profile'}));
   await page.route(release.url,r=>{
    packageCalls++;
    assert.equal(new URL(r.request().headers().referer).pathname,'/products/orna/download/');

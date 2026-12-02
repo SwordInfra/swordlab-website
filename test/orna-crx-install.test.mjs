@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseCrxUpdate,validCrxRelease,detectCrxBrowser,probeCrx,verifyCrxUntil} from '../public/assets/orna-crx-install.js';
+import {parseCrxUpdate,validCrxRelease,detectCrxBrowser,probeCrx,verifyCrxUntil,validProfileDownload} from '../public/assets/orna-crx-install.js';
 import {crxInstallRelease} from '../src/products/orna/crx-install.mjs';
+import {downloadEnv,downloadObject} from './fixtures/download-signing.mjs';
 const id='a'.repeat(32),version='0.0.57',hash='b'.repeat(64);
 const asset='https://assets.swordlab.dev/orna/crx/releases/'+hash+'/Orna-'+version+'.crx';
 const xml='<?xml version="1.0" encoding="UTF-8"?>\n<gupdate xmlns="http://www.google.com/update2/response" protocol="2.0"><app appid="'+id+'"><updatecheck codebase="'+asset+'" version="'+version+'"/></app></gupdate>\n';
@@ -18,13 +19,14 @@ test('only supported Mac browser is eligible',()=>{
 });
 test('release endpoint requires cutover, pinned identity and complete artifacts',async()=>{
  const paths=[];let missing=false,feed=xml;
- const env={ORNA_CRX_INSTALL_ENABLED:'true',ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{
+ const env={...downloadEnv,ORNA_CRX_INSTALL_ENABLED:'true',ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{
   get:async key=>({size:Buffer.byteLength(feed),body:feed,text:async()=>feed}),
-  head:async key=>{paths.push(key);return missing&&key.includes('chrome.mobileconfig')?null:{size:123};}
+  head:async key=>{paths.push(key);return missing&&key.includes('chrome.mobileconfig')?null:downloadObject(key);}
  }};
  const req=new Request('https://swordlab.dev/api/products/orna/install/crx');
  assert.equal((await crxInstallRelease(req,{...env,ORNA_CRX_INSTALL_ENABLED:undefined})).status,404);
  assert.equal((await crxInstallRelease(req,{...env,ORNA_CRX_EXTENSION_ID:'bad'})).status,503);
+ assert.equal((await crxInstallRelease(req,{...env,ORNA_DOWNLOADS_R2_SECRET_ACCESS_KEY:''})).status,503);
  const ok=await crxInstallRelease(req,env);assert.equal(ok.status,200);assert.deepEqual(await ok.json(),release);assert.equal(ok.headers.get('cache-control'),'no-store');
  assert.deepEqual(paths.sort(),['orna/crx/profiles/Orna-chrome.mobileconfig','orna/crx/profiles/Orna-edge.mobileconfig','orna/crx/releases/'+hash+'/Orna-'+version+'.crx'].sort());
  missing=true;assert.equal((await crxInstallRelease(req,env)).status,503);
@@ -49,23 +51,24 @@ test('bounded verification waits for runtime, preserves version mismatch, aborts
  assert.deepEqual(await verifyCrxUntil(()=>assert.fail('stale attempt'),{active:()=>false}),{status:'cancelled'});
 });
 
-test('same-origin profile route serves only approved browser profiles with correct MIME and filename',async()=>{
+test('same-origin profile authorization signs only the selected browser object and never streams it',async()=>{
  const {default:site}=await import('../src/index.mjs');
- const profile='test profile',seen=[];
- const env={ORNA_CRX_INSTALL_ENABLED:'true',ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{
-  get:async key=>{seen.push(key);return key==='orna/crx/update.xml'?{size:Buffer.byteLength(xml),text:async()=>xml}:{size:profile.length,body:profile};},
-  head:async()=>({size:profile.length})
+ const seen=[];
+ const env={...downloadEnv,ORNA_CRX_INSTALL_ENABLED:'true',ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{
+  get:async key=>{seen.push(key);assert.equal(key,'orna/crx/update.xml');return {size:Buffer.byteLength(xml),text:async()=>xml};},
+  head:async key=>downloadObject(key)
  }};
  const url='https://swordlab.dev/api/products/orna/install/crx';
  for(const b of ['edge','chrome']){
   const result=await site.fetch(new Request(url+'/profile/'+b),env);
   assert.equal(result.status,200);
-  assert.equal(result.headers.get('content-type'),'application/x-apple-aspen-config');
-  assert.equal(result.headers.get('content-disposition'),'attachment; filename=Orna-'+b+'.mobileconfig');
   assert.equal(result.headers.get('cache-control'),'no-store');
-  assert.equal(await result.text(),profile);
+  const {url:direct}=await result.json();
+  assert.equal(validProfileDownload(direct,b),true);
+  assert.equal(validProfileDownload(direct,b==='edge'?'chrome':'edge'),false);
+  assert.equal(validProfileDownload(direct.replace('r2.cloudflarestorage.com','evil.example'),b),false);
  }
- assert.deepEqual(seen,['orna/crx/update.xml','orna/crx/profiles/Orna-edge.mobileconfig','orna/crx/update.xml','orna/crx/profiles/Orna-chrome.mobileconfig']);
+ assert.deepEqual(seen,['orna/crx/update.xml','orna/crx/update.xml']);
  seen.length=0;
  assert.equal((await site.fetch(new Request(url+'/profile/safari'),env)).status,404);
  assert.deepEqual(seen,[]);

@@ -20,6 +20,13 @@ function browserFromUA(ua){
  if(/\b(?:OPR|Vivaldi|YaBrowser|EdgA|EdgiOS|CriOS|SamsungBrowser)\//.test(ua))return null;
  return /\bEdg\//.test(ua)?'edge':/\bChrome\//.test(ua)?'chrome':null;
 }
+export function validProfileDownload(url,browser){
+ if(typeof url!=='string'||!['edge','chrome'].includes(browser))return false;
+ try{
+  const parsed=new URL(url);
+  return parsed.protocol==='https:'&&!parsed.port&&!parsed.username&&!parsed.password&&!parsed.hash&&/^[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/.test(parsed.hostname)&&parsed.pathname==='/swordlab-downloads/orna/crx/profiles/Orna-'+browser+'.mobileconfig'&&/^[a-f0-9]{64}$/.test(parsed.searchParams.get('X-Amz-Signature')||'')&&parsed.searchParams.get('X-Amz-Expires')==='600';
+ }catch{return false;}
+}
 export function detectCrxBrowser(ua){return /Macintosh/.test(ua)&&!/\bMobile\b/.test(ua)?browserFromUA(ua):null;}
 const cmp=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]-y[i];}return 0;};
 export function probeCrx(api,browser,release,{timeout=2500}={}){
@@ -107,13 +114,14 @@ export async function initCrxInstall(doc=document,win=window){
   by('crx-download-error').hidden=true;by('crx-approve-error').hidden=true;
   try{
    const response=await win.fetch(RELEASE_ENDPOINT+'/profile/'+browser,{cache:'no-store',signal:AbortSignal.timeout(10000)});
-   if(!response.ok||response.headers.get('content-type')?.split(';')[0]!=='application/x-apple-aspen-config')throw Error('invalid profile');
-   const blob=await response.blob();
-   if(!blob.size||blob.size>65536)throw Error('invalid profile size');
+   if(!response.ok)throw Error('Profile authorization failed');
+   const {url}=await response.json();
+   if(!validProfileDownload(url,browser))throw Error('Invalid profile authorization');
    if(token!==generation)return;
-   const object=win.URL.createObjectURL(blob),a=doc.createElement('a');
-   a.href=object;a.download='Orna-'+browser+'.mobileconfig';doc.body.append(a);a.click();a.remove();
-   win.setTimeout(()=>win.URL.revokeObjectURL(object),30000);
+   // Browser downloads the object directly from private R2. No Blob proxy,
+   // CORS permission, or temporary URL persisted in session storage.
+   const a=doc.createElement('a');
+   a.href=url;a.referrerPolicy='no-referrer';doc.body.append(a);a.click();a.remove();
    show('approve');
   }catch{
    if(token===generation)by(state==='approve'?'crx-approve-error':'crx-download-error').hidden=false;
