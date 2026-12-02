@@ -92,12 +92,14 @@ must exist. Browser-specific profile authorization uses
 `/api/products/orna/install/crx/profile/edge` and returns a short-lived
 R2 GET URL. The browser downloads the profile directly, without Worker body I/O. Only when
 `ORNA_CRX_INSTALL_ENABLED=true` is configured does the endpoint expose the
-channel. The default is unavailable (no old installer fallback).
+channel. Missing or invalid release artifacts leave installation unavailable (no old installer fallback).
 
-**Deployment gate:** Do not cut over the public Install page until the
-production signing identity and artifacts are published, the unified Worker is
-deployed with both custom domains, and actual macOS Edge acceptance has passed. Set the public
-ID and enable the channel only after these checks. Record these two non-secret
+**Pre-release owner acceptance:** The repository owner has authorized enabling
+the official Edge install page to verify the real installation flow before
+the independent macOS CI is stabilized. Only a complete, signed release with
+the pinned production identity may be exposed. This page is publicly
+reachable; it is not a private preview. Do not announce public release until
+native acceptance passes. Record these two non-secret
 variables in the production Worker configuration via PR so that future
 deployments do not overwrite dashboard-only settings. Do not substitute a test ID
 or publish unsigned test artifacts. The UI browser tests use mocked release
@@ -119,7 +121,7 @@ ORNA_DOWNLOADS_R2_ACCOUNT_ID variable. Never reuse the private reading-data
 credentials. No general-purpose object-signing endpoint is exposed.
 There is no legacy installer or ZIP update endpoint. The CRX publisher,
 profile source allowlist and actual Edge install/update acceptance
-must be updated and pass for the R2 redirect transport before enabling it. Both domains deploy together with the default Wrangler configuration.
+must pass for the R2 redirect transport before formal public release. Both domains deploy together with the default Wrangler configuration.
 The assets hostname is routed exclusively to the public allowlist before any
 static-page, account or administration handling. All requests enter the Worker
 first; the asset binding serves the static files only after host dispatch.
@@ -130,8 +132,8 @@ production deployment. Do not delete the old Worker before confirming the
 new binding and checking the existing email logo, CRX route
 method guard and blocked website/account/admin paths. Keep the old Worker
 for rollback until those checks pass, then remove it. Do not change public
-update URLs. The CRX installation gate remains disabled until native
-acceptance and publication are complete.
+update URLs. The CRX install endpoint fails closed until publication is complete. The
+owner acceptance exception does not waive native validation before launch.
 
 Production signing and publication are owned by Orna's
 Linux release workflow. Preserve the official installation page referrer for
