@@ -22,7 +22,6 @@ test('internal links resolve and anchors exist', async () => {
   for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','privacy/index.html']) {
     const html = await read(page);
     for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
-      if (['/api/products/orna/download/macos','/api/products/orna/download/windows','/api/products/orna/download/macos-setup'].includes(link)) continue; // Covered by orna-download.test.mjs.
       if (link.startsWith('/')) {
         const file = link.endsWith('/') ? link+'index.html' : link;
         await access(new URL('../public'+file, import.meta.url));

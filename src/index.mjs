@@ -1,7 +1,6 @@
 import brandAssets from './brand-assets.mjs';
 import {crxInstallRelease} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
-import { downloadMacOS, downloadMacSetup, downloadWindows, extensionVersion } from './products/orna/download.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
@@ -87,16 +86,9 @@ async function handle(request,env,ctx) {
   }
   if(!path.startsWith('/api/'))return env.ASSETS.fetch(request);
   if(path==='/api/products/orna/install/crx'||path.startsWith('/api/products/orna/install/crx/'))return crxInstallRelease(request,env);
-  const installPrefix='/api/products/orna/install/';
-  if(path.startsWith(installPrefix)){
-    const file=path.slice(installPrefix.length);
-    if(file!=='update.json'&&!/^releases\/[a-f0-9]{64}\/Orna-Extension-[0-9]+(?:\.[0-9]+){2}\.zip$/.test(file))return error(404,'not_found');
-    return brandAssets.fetch(new Request('https://assets.swordlab.dev/orna/extension/'+file,{method:request.method}),env);
-  }
-  if(path==='/api/products/orna/download/macos-setup')return downloadMacSetup(request,env.DOWNLOADS);
-  if(path==='/api/products/orna/download/macos')return downloadMacOS(request,env.DOWNLOADS);
-  if(path==='/api/products/orna/download/windows')return downloadWindows(request,env.DOWNLOADS);
-  if(path==='/api/products/orna/download/version')return extensionVersion(request,env.DOWNLOADS);
+  // CRX3 is the only distribution channel. Reject unknown install/download
+  // paths before touching account or storage bindings.
+  if(path.startsWith('/api/products/orna/install/')||path.startsWith('/api/products/orna/download/'))return error(404,'not_found');
   const accountAvailable=!!(env.AUTH_DB&&env.BETTER_AUTH_SECRET?.length>=32);
   if(path==='/api/account/config')return json({accountAvailable,registrationAvailable:!!(accountAvailable&&env.EMAIL?.send&&env.TURNSTILE_SECRET_KEY&&env.TURNSTILE_SITE_KEY),turnstileSiteKey:env.TURNSTILE_SITE_KEY||null});
   if(!accountAvailable)return error(503,'account_unavailable');

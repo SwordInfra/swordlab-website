@@ -83,8 +83,7 @@ published ID, browser, channel and version. No account is required.
 
 The page does not expose any legacy installer download, developer-mode setup,
 or folder picker. Windows shows an unavailable state until the native Windows
-flow is accepted in SwordInfra/Orna#165. Existing native release endpoints
-remain solely for already deployed clients until their planned retirement.
+flow is accepted in SwordInfra/Orna#165. CRX3 is the only public installation and update channel.
 
 The same-origin GET `/api/products/orna/install/crx` reads the R2 update XML
 and checks that its app ID matches the independently configured
@@ -118,8 +117,7 @@ Worker secrets ORNA_DOWNLOADS_R2_ACCESS_KEY_ID and
 ORNA_DOWNLOADS_R2_SECRET_ACCESS_KEY, and pin the public
 ORNA_DOWNLOADS_R2_ACCOUNT_ID variable. Never reuse the private reading-data
 credentials. No general-purpose object-signing endpoint is exposed.
-Legacy updater paths remain unchanged because already shipped clients
-reject redirects; remove them at legacy retirement. The CRX publisher,
+There is no legacy installer or ZIP update endpoint. The CRX publisher,
 profile source allowlist and actual Edge/Chrome install/update acceptance
 must be updated and pass for the R2 redirect transport before enabling it. Both domains deploy together with the default Wrangler configuration.
 The assets hostname is routed exclusively to the public allowlist before any
@@ -129,7 +127,7 @@ first; the asset binding serves the static files only after host dispatch.
 **One-time domain migration:** transfer the existing `assets.swordlab.dev` custom
 domain from `swordlab-brand-assets` to `swordlab-website` during the reviewed
 production deployment. Do not delete the old Worker before confirming the
-new binding and checking the existing email logo, legacy feeds, CRX route
+new binding and checking the existing email logo, CRX route
 method guard and blocked website/account/admin paths. Keep the old Worker
 for rollback until those checks pass, then remove it. Do not change public
 update URLs. The CRX installation gate remains disabled until native
