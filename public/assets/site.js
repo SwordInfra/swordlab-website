@@ -28,7 +28,7 @@ const downloadPlatforms = {
 };
 let extensionRelease;
 function getExtensionRelease() {
-  return extensionRelease ??= fetch('/api/products/orna/download/version', {cache:'no-store'}).then(result=>result.ok?result.json():null).catch(()=>null);
+  return extensionRelease ??= fetch('/api/products/orna/download/version', {cache:'no-store',signal:AbortSignal.timeout(10000)}).then(result=>result.ok?result.json():null).catch(()=>null);
 }
 for (const download of document.querySelectorAll('[data-orna-download]')) {
   const platform = download.dataset.ornaDownload;
@@ -37,7 +37,7 @@ for (const download of document.querySelectorAll('[data-orna-download]')) {
   const status = document.querySelector(config.status);
   const version = document.querySelector(config.version);
   const unavailable = () => { if (status) status.textContent = 'Download temporarily unavailable. Please try again later.'; };
-  fetch('/api/products/orna/download/' + platform, { method: 'HEAD', cache: 'no-store' })
+  fetch('/api/products/orna/download/' + platform, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(10000) })
     .then(response => {
       if (!response.ok || response.headers.get('content-type') !== config.type) return unavailable();
       if (version) {
