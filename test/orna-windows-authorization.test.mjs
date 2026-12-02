@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {detectCrxPlatform,detectCrxBrowser,windowsAuthorizationCommands,windowsAuthorizationFile,readWindowsAuthorization} from '../public/assets/orna-crx-install.js';
+import {crxInstallRelease} from '../src/products/orna/crx-install.mjs';
+import {downloadEnv,downloadObject} from './fixtures/download-signing.mjs';
+const id='a'.repeat(32),account='b'.repeat(32),version='0.0.58',url='https://assets.swordlab.dev/orna/crx/releases/'+'c'.repeat(64)+'/Orna-'+version+'.crx';
+const xml='<?xml version="1.0" encoding="UTF-8"?><gupdate xmlns="http://www.google.com/update2/response" protocol="2.0"><app appid="'+id+'"><updatecheck codebase="'+url+'" version="'+version+'"/></app></gupdate>';
+test('desktop OS detection rejects mobile, Linux and unknown devices',()=>{
+ for(const [ua,platform,browser] of [
+  ['Mozilla (Windows NT 10.0; Win64; x64) Edg/158','windows','edge'],
+  ['Mozilla (Macintosh; Intel Mac OS X) Edg/158','macos','edge'],
+  ['Mozilla (Windows NT 10.0) Chrome/158','windows',null],
+  ['Mozilla (X11; Linux x86_64) Edg/158',null,null],
+  ['Mozilla (Linux; Android 15) EdgA/158',null,null],
+  ['Mozilla (Macintosh) Mobile EdgiOS/158',null,null],
+  ['unknown Edg/158',null,null]
+ ]){assert.equal(detectCrxPlatform(ua),platform,ua);assert.equal(detectCrxBrowser(ua),browser,ua);}
+ assert.equal(detectCrxPlatform('Mozilla (Macintosh) Edg/158',{maxTouchPoints:5}),null);
+ assert.equal(detectCrxPlatform('Mozilla (Windows NT 10.0) Edg/158',{userAgentData:{platform:'Android',mobile:true}}),null);
+});
+test('Windows authorization only constructs narrow current-user policy commands from pinned metadata',()=>{
+ const commands=windowsAuthorizationCommands({id,account});
+ for(const value of [commands.apply,commands.remove]){
+  assert.equal(value.includes('\n'),false,'pasteable single command');
+  assert.match(value,/CurrentUser/);
+  assert.match(value,/ExtensionInstallSources/);
+  assert.match(value,/ExtensionInstallAllowlist/);
+  assert.ok(value.includes(id));
+  for(const source of ['https://swordlab.dev/products/orna/download/*','https://assets.swordlab.dev/orna/crx/releases/*','https://'+account+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/releases/*'])assert.ok(value.includes(source));
+  assert.doesNotMatch(value,/Set-ExecutionPolicy|ExecutionPolicy Bypass|ExtensionInstallForcelist[^']*=[^;]|Invoke-WebRequest|Invoke-Expression|Start-Process/);
+ }
+ assert.match(commands.apply,/conflicting/i);assert.match(commands.remove,/DeleteSubKey/);
+ for(const bad of [{id:'evil;echo hi',account},{id,account:"a';whoami"},{id,account:'wrong'}])assert.throws(()=>windowsAuthorizationCommands(bad));
+});
+test('Windows release authorization does not depend on macOS profile and returns pinned public fields',async()=>{
+ const seen=[];
+ const env={...downloadEnv,ORNA_DOWNLOADS_R2_ACCOUNT_ID:account,ORNA_CRX_INSTALL_ENABLED:'true',ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{
+  get:async key=>{assert.equal(key,'orna/crx/update.xml');return {size:xml.length,text:async()=>xml};},
+  head:async key=>{seen.push(key);return key.endsWith('.mobileconfig')?null:downloadObject(key);}
+ }};
+ const base='https://swordlab.dev/api/products/orna/install/crx';
+ const res=await crxInstallRelease(new Request(base+'/windows'),env);
+ assert.equal(res.status,200);assert.deepEqual(await res.json(),{id,version,url,account});
+ assert.equal(res.headers.get('cache-control'),'no-store');
+ assert.deepEqual(seen,[url.slice('https://assets.swordlab.dev/'.length)]);
+ assert.equal((await crxInstallRelease(new Request(base),env)).status,503);
+ assert.equal((await crxInstallRelease(new Request(base+'/windows'),{...env,ORNA_CRX_INSTALL_ENABLED:'false'})).status,404);
+ assert.equal((await crxInstallRelease(new Request(base+'/windows'),{...env,ORNA_DOWNLOADS_R2_ACCOUNT_ID:'bad'})).status,503);
+ assert.equal((await crxInstallRelease(new Request(base+'/windows',{method:'POST'}),env)).status,405);
+});
+
+test('Windows attachment routes serve only generated authorization files',async()=>{
+ const env={...downloadEnv,ORNA_DOWNLOADS_R2_ACCOUNT_ID:account,ORNA_CRX_INSTALL_ENABLED:'true',ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{
+  get:async()=>({size:xml.length,text:async()=>xml}),head:async key=>downloadObject(key)
+ }};
+ const base='https://swordlab.dev/api/products/orna/install/crx/windows/';
+ for(const [route,name,action] of [['authorize.cmd','Orna-authorize.cmd','apply'],['remove.cmd','Orna-remove-authorization.cmd','remove']]){
+  const res=await crxInstallRelease(new Request(base+route),env);
+  assert.equal(res.status,200);assert.equal(res.headers.get('content-disposition'),'attachment; filename="'+name+'"');
+  assert.equal(res.headers.get('content-type'),'application/octet-stream');
+  const body=await res.text();assert.ok(body.includes(windowsAuthorizationCommands({id,account})[action]));
+  assert.match(body,/powershell\.exe"? -NoLogo -NoProfile -NonInteractive -Command/);
+  assert.doesNotMatch(body,/ExecutionPolicy Bypass|EncodedCommand|Invoke-WebRequest|https?:\/\/[^\s]+\.exe/);
+  assert.ok(body.length<8191,'CMD command length limit');
+  assert.equal((await crxInstallRelease(new Request(base+route,{method:'POST'}),env)).status,405);
+ }
+ assert.equal((await crxInstallRelease(new Request(base+'unrecognized.cmd'),env)).status,404);
+});
+
+
+test('Windows authorization download rejects HTTP errors, HTML, wrong filename and altered script',async()=>{
+ const metadata={id,account};
+ const body=windowsAuthorizationFile(metadata,'apply');
+ const headers={'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="Orna-authorize.cmd"'};
+ assert.equal(await readWindowsAuthorization(new Response(body,{headers}),metadata,'apply'),body);
+ for(const response of [
+  new Response(body,{headers,status:503}),
+  new Response(body,{headers:{...headers,'Content-Type':'text/html'}}),
+  new Response(body,{headers:{...headers,'Content-Disposition':'attachment; filename="wrong.cmd"'}}),
+  new Response('<html>Not found</html>',{headers}),
+  new Response(body+'echo unexpected\r\n',{headers}),
+  new Response(windowsAuthorizationFile({id:'d'.repeat(32),account},'apply'),{headers})
+ ])await assert.rejects(()=>readWindowsAuthorization(response,metadata,'apply'));
+});

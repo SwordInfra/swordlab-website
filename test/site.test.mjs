@@ -22,6 +22,7 @@ test('internal links resolve and anchors exist', async () => {
   for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','privacy/index.html']) {
     const html = await read(page);
     for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+      if (link === '/api/products/orna/install/crx/windows/remove.cmd') continue; // Worker attachment route, covered by API tests.
       if (link.startsWith('/')) {
         const file = link.endsWith('/') ? link+'index.html' : link;
         await access(new URL('../public'+file, import.meta.url));
@@ -204,7 +205,9 @@ test('profile approval offers a direct System Settings link and a manual fallbac
   assert.match(approval,/Open System Settings/);
   assert.match(approval,/System Settings → General → <strong>Device Management<\/strong>/);
   assert.match(approval,/<\/ol>[\s\S]*?<div class="crx-approval-actions">\s*<a class="primary" href="x-apple\.systempreferences:[^"]+"[\s\S]*?<\/a>\s*<button class="secondary" data-crx-go="install"/);
-  assert.equal([...approval.matchAll(/<li>/g)].length,3);
+  assert.equal([...approval.matchAll(/<li>/g)].length,6); // Three instructions per platform.
+  assert.match(approval,/class="crx-macos-only"[\s\S]*?crx-profile-instructions/);
+  assert.match(approval,/class="crx-windows-only"[\s\S]*?Open Orna-authorize\.cmd/);
   assert.doesNotMatch(approval,/Restart Microsoft Edge/);
   assert.doesNotMatch(approval.slice(approval.indexOf('<ol'),approval.indexOf('</ol>')),/<(?:a|button)\b/);
   assert.doesNotMatch(approval,/Complete the authorization|Once you have installed|Download again|crx-download-again/);
@@ -238,7 +241,7 @@ test('download navigation is product-scoped and the new installation page has br
   const doc=await read('products/orna/documentation/index.html');
   assert.match(doc,/id="installation"/);
   assert.match(doc,/Download Profile/);
-  assert.match(doc,/Windows installation through the new mechanism is not yet available/);
+  assert.match(doc,/Windows authorization file/);
   assert.match(doc,/not Apple-signed/);
   assert.match(doc,/Do not uninstall/);
   assert.doesNotMatch(doc,/Load unpacked|Developer mode/);

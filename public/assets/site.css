@@ -309,7 +309,7 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .ui-paper b,.ui-paper i { display: block; height: 3px; border-radius: 2px; background: var(--violet-200); margin-bottom: 5px; }
 .ui-paper b { width: 48%; height: 5px; background: var(--violet-600); }
 .ui-paper i:last-child { width: 70%; }
-.platform-grid { width: min(100%,258px); display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
+.platform-grid { width: min(100%,220px); display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
 .platform-grid > div { display: grid; justify-items: center; align-content: center; gap: 8px; height: 78px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); box-shadow: 0 6px 14px var(--shadow); }
 .platform-grid svg { color: var(--accent); width: 24px; height: 24px; }
 .platform-grid b { font-size: 10px; font-weight: 550; }
@@ -498,3 +498,21 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .crx-supported { display:flex; flex-wrap:wrap; justify-content:center; gap:14px; margin:22px 0 0; }
 .crx-supported span { display:flex; align-items:center; gap:7px; font-size:13px; }
 @media(max-width:520px) { .crx-download-page { width:calc(100% - 32px); padding-block:24px 40px; } .crx-panel { padding:19px 16px; } .crx-step h2 { font-size:21px; } .crx-platform { padding:12px; gap:10px; } .crx-platform > img { width:32px; height:32px; } .crx-progress { gap:10px; } .crx-primary.primary { font-size:14px; } }
+
+/* One native wizard, with only the detected platform's instructions visible. */
+.crx-windows-only,.crx-macos-only { display:none !important; }
+.crx-wizard[data-platform="windows"] .crx-windows-only:not([hidden]),
+.crx-wizard[data-platform="macos"] .crx-macos-only:not([hidden]) { display:revert !important; }
+.crx-instructions li > div { min-width:0; flex:1; }
+.crx-instructions li small { display:block; color:var(--muted); font-size:12px; line-height:1.6; margin-top:4px; }
+.crx-policy-note { display:flex; gap:10px; align-items:flex-start; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:var(--accent-soft); color:var(--ink); }
+.crx-policy-note svg { fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none; width:21px; height:21px; color:var(--accent); margin-top:2px; }
+.crx-policy-note strong,.crx-policy-note small { display:block; }
+.crx-policy-note strong { font-size:13px; }
+.crx-policy-note small { font-size:12px; color:var(--muted); line-height:1.6; margin-top:3px; }
+.crx-unsupported-symbol { display:grid; place-items:center; width:76px; height:76px; border:1px solid var(--line-strong); background:var(--surface-raised); color:var(--accent); border-radius:20px; margin:4px auto 18px; }
+.crx-unsupported-symbol svg { width:42px; height:42px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.crx-device-label { display:inline-block; padding:4px 10px; margin-bottom:10px; color:var(--muted); background:var(--surface-raised); border:1px solid var(--line); border-radius:16px; font-size:12px; }
+.crx-wizard[data-state="unsupported"] .crx-panel { padding-block:32px; }
+.crx-wizard[data-state="unsupported"] .crx-supported { margin:18px auto; padding:10px 16px; border:1px solid var(--line); border-radius:9px; width:fit-content; max-width:100%; background:var(--surface-raised); }
+.crx-wizard[data-state="unsupported"] .crx-note { margin-top:18px; }

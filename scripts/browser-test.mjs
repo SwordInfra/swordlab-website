@@ -270,7 +270,8 @@ try {
     await page.locator('.site-header').getByRole('link',{name:'Documentation',exact:true}).click();
     await page.waitForURL('**/products/orna/documentation/',{waitUntil:'load'});
     await page.locator('#installation').waitFor({state:'visible'});
-    assert.ok(await page.getByText('The new browser-native installation does not require a separate app.',{exact:false}).isVisible());
+    assert.ok(await page.getByText('The page automatically detects your system and shows only the relevant instructions.',{exact:false}).isVisible());
+    assert.ok(await page.getByText('No companion app is installed.',{exact:false}).isVisible());
     await assertNavigationFits();
     assert.ok(await page.getByRole('heading',{name:'Documentation',exact:true}).isVisible());
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'guide overflow '+width);

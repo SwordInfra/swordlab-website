@@ -1,0 +1,28 @@
+name: Windows authorization
+on:
+  pull_request:
+    paths:
+      - 'public/assets/orna-crx-install.js'
+      - 'src/products/orna/crx-install.mjs'
+      - 'src/products/orna/download-signing.mjs'
+      - 'scripts/windows-authorization-test.mjs'
+      - 'test/orna-windows-authorization.test.mjs'
+      - 'test/fixtures/download-signing.mjs'
+      - '.github/workflows/windows-authorization.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  authorization:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: node scripts/windows-authorization-test.mjs

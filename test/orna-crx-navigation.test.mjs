@@ -75,7 +75,7 @@ test('verification Back preserves the authorization path across refresh',async()
 });
 test('legacy install session with unknown authorization path returns to Authorize Orna',async()=>{
  const w=await wizard(new Map([[storageKey,JSON.stringify({state:'install',browser:'edge',id:release.id,version:release.version})]]));
- w.go('Back');assert.equal(w.state(),'download');
+ assert.equal(w.state(),'download');
 });
 test('failed verification can retry or return to the actual authorization screen',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});
@@ -132,7 +132,7 @@ test('revisiting the page shows an already installed view, not the install wizar
 
 test('resuming an in-flight installation retains the first-install success view',async()=>{
  const runtime={sendMessage(id,message,reply){reply({ready:true,version:release.version,browser:'edge',id:release.id,channel:'crx'});}};
- const storage=new Map([[storageKey,JSON.stringify({state:'verify',browser:'edge',id:release.id,version:release.version})]]);
+ const storage=new Map([[storageKey,JSON.stringify({state:'verify',browser:'edge',platform:'macos',id:release.id,version:release.version})]]);
  const w=await wizard(storage,runtime);
  assert.equal(w.state(),'done');
  assert.equal(w.title(),'You’re all set!');

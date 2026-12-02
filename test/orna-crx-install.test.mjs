@@ -13,7 +13,7 @@ test('strict update XML requires the pinned identity and immutable official URL'
  for(const bad of [xml.replace(id,'c'.repeat(32)),xml.replace('assets.swordlab.dev','evil.example'),xml.replace('0.0.57.crx','0.0.56.crx'),xml.replace('</gupdate>','<app/></gupdate>'),'<!DOCTYPE x>'+xml])assert.equal(parseCrxUpdate(bad,id),null);
  for(const bad of [{...release,url:asset+'?other=1'},{...release,version:'0.0.56'},{...release,id:'bad'}])assert.equal(validCrxRelease(bad),false);
 });
-test('only supported Mac browser is eligible',()=>{
+test('only supported desktop Edge is eligible',()=>{
  assert.equal(detectCrxBrowser(ua),null);assert.equal(detectCrxBrowser(ua+' Edg/158.0.0.0'),'edge');
  for(const bad of [ua+' OPR/158',ua.replace('Macintosh','Windows NT'),ua.replace('Chrome/158.0.0.0','Version/18.0'),ua+' EdgA/158'])assert.equal(detectCrxBrowser(bad),null);
 });

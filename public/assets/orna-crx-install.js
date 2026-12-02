@@ -27,7 +27,57 @@ export function validProfileDownload(url,browser){
   return parsed.protocol==='https:'&&!parsed.port&&!parsed.username&&!parsed.password&&!parsed.hash&&/^[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/.test(parsed.hostname)&&parsed.pathname==='/swordlab-downloads/orna/crx/profiles/Orna-'+browser+'.mobileconfig'&&/^[a-f0-9]{64}$/.test(parsed.searchParams.get('X-Amz-Signature')||'')&&parsed.searchParams.get('X-Amz-Expires')==='600';
  }catch{return false;}
 }
-export function detectCrxBrowser(ua){return /Macintosh/.test(ua)&&!/\bMobile\b/.test(ua)?browserFromUA(ua):null;}
+export function detectCrxPlatform(ua,{userAgentData,maxTouchPoints=0}={}){
+ if(typeof ua!=='string'||userAgentData?.mobile||/Mobile|Android|iPhone|iPad|iPod|EdgA\/|EdgiOS\//i.test(ua))return null;
+ const hinted=userAgentData?.platform;
+ if(hinted&&hinted!=='Windows'&&hinted!=='macOS')return null;
+ if(/Windows NT/.test(ua)&&(!hinted||hinted==='Windows'))return 'windows';
+ if(/Macintosh/.test(ua)&&maxTouchPoints<2&&(!hinted||hinted==='macOS'))return 'macos';
+ return null;
+}
+export function detectCrxBrowser(ua,nav){return detectCrxPlatform(ua,nav)?browserFromUA(ua):null;}
+// Generated locally from validated public release data, never arbitrary script text.
+// Exact policy values only; no domain enrollment, elevation or execution-policy changes.
+export function windowsAuthorizationCommands({id,account}){
+ if(!validId(id)||typeof account!=='string'||! /^[a-f0-9]{32}$/.test(account))throw Error('Invalid authorization metadata');
+ const common=[
+  "$ErrorActionPreference='Stop'",
+  "$base='SOFTWARE\\Policies\\Microsoft\\Edge'",
+  "$cu=[Microsoft.Win32.Registry]::CurrentUser",
+  "$lm=[Microsoft.Win32.Registry]::LocalMachine",
+  "$policy=@{ExtensionInstallSources=@('https://swordlab.dev/products/orna/download/*','https://assets.swordlab.dev/orna/crx/releases/*','https://"+account+".r2.cloudflarestorage.com/swordlab-downloads/orna/crx/releases/*');ExtensionInstallAllowlist=@('"+id+"')}",
+  "function Exact($key,$values){if($null -eq $key){return $false};if($key.SubKeyCount -ne 0 -or $key.ValueCount -ne $values.Count){return $false};for($i=0;$i -lt $values.Count;$i++){ $n=[string]($i+1);if($key.GetValue($n) -cne $values[$i] -or $key.GetValueKind($n) -ne [Microsoft.Win32.RegistryValueKind]::String){return $false} };return $true}",
+ ];
+ const apply=[
+  "$pending=@()",
+  "foreach($hive in @($lm,$cu)){foreach($name in @('ExtensionSettings','ExtensionInstallBlocklist','ExtensionInstallForcelist')){$key=$hive.OpenSubKey($base+'\\'+$name);if($key){$key.Close();throw 'Existing managed extension policy. Ask your administrator.'};$parent=$hive.OpenSubKey($base);if($parent){$direct=$parent.GetValueNames() -contains $name;$parent.Close();if($direct){throw 'Existing managed extension policy. Ask your administrator.'}}}}",
+
+  "foreach($name in $policy.Keys){$path=$base+'\\'+$name;$machine=$lm.OpenSubKey($path);if($machine){$machine.Close();throw 'Existing machine policy. Ask your administrator.'};$parent=$lm.OpenSubKey($base);if($parent){$direct=$parent.GetValueNames() -contains $name;$parent.Close();if($direct){throw 'Conflicting machine policy.'}};$parent=$cu.OpenSubKey($base);if($parent){$direct=$parent.GetValueNames() -contains $name;$parent.Close();if($direct){throw 'Conflicting user policy.'}};$key=$cu.OpenSubKey($path);if($key){try{if(-not (Exact $key $policy[$name])){throw 'Conflicting existing Edge policy. No changes made.'}}finally{$key.Close()}}else{$pending+=$name}}",
+  "$created=@()",
+  "try{foreach($name in $pending){$path=$base+'\\'+$name;$existing=$cu.OpenSubKey($path);if($existing){$existing.Close();throw 'Policy changed during authorization.'};$key=$cu.CreateSubKey($path);$created+=$name;try{if($key.ValueCount -ne 0 -or $key.SubKeyCount -ne 0){throw 'Policy changed during authorization.'};for($i=0;$i -lt $policy[$name].Count;$i++){$key.SetValue([string]($i+1),$policy[$name][$i],[Microsoft.Win32.RegistryValueKind]::String)}}finally{$key.Close()}}}catch{foreach($name in $created){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){$safe=$key.SubKeyCount -eq 0;foreach($n in $key.GetValueNames()){$i=0;if(-not [int]::TryParse($n,[ref]$i) -or $i -lt 1 -or $i -gt $policy[$name].Count -or $key.GetValue($n) -cne $policy[$name][$i-1]){$safe=$false}};$key.Close();if($safe){$cu.DeleteSubKey($path,$false)}}};throw}",
+  "Write-Host 'Orna authorization complete.'",
+ ];
+ const remove=[
+  "foreach($name in $policy.Keys){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){try{if(-not (Exact $key $policy[$name])){throw 'Conflicting or changed Edge policy. No changes made.'}}finally{$key.Close()}}}",
+  "foreach($name in $policy.Keys){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){$same=Exact $key $policy[$name];$key.Close();if(-not $same){throw 'Policy changed during removal.'};$cu.DeleteSubKey($path,$false)}}",
+  "Write-Host 'Orna authorization removed.'",
+ ];
+ const command=parts=>'& { '+[...common,...parts].join('; ')+' }';
+ return {apply:command(apply),remove:command(remove)};
+}
+export function windowsAuthorizationFile(metadata,action){
+ if(action!=='apply'&&action!=='remove')throw Error('Invalid authorization action');
+ const command=windowsAuthorizationCommands(metadata)[action];
+ if(/["%\r\n]/.test(command))throw Error('Invalid authorization command');
+ return ['@echo off','title Orna authorization - SwordLab','echo SwordLab - Orna','echo.', '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "'+command+'"','if errorlevel 1 (','  echo.','  echo Authorization could not be completed. No conflicting policies should be overwritten.','  pause','  exit /b 1',')','echo.','echo Return to the Orna installation page.','timeout /t 3 /nobreak >nul','exit /b 0',''].join('\r\n');
+}
+export async function readWindowsAuthorization(response,metadata,action){
+ const filename=action==='remove'?'Orna-remove-authorization.cmd':'Orna-authorize.cmd';
+ if(!response.ok||response.headers.get('content-type')!=='application/octet-stream'||response.headers.get('content-disposition')!=='attachment; filename="'+filename+'"')throw Error('Authorization download failed');
+ const body=await response.text();
+ if(body!==windowsAuthorizationFile(metadata,action))throw Error('Unexpected authorization file');
+ return body;
+}
 const cmp=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]-y[i];}return 0;};
 export function probeCrx(api,browser,release,{timeout=2500}={}){
  return new Promise(resolve=>{
@@ -67,19 +117,23 @@ export async function verifyCrxUntil(probe,{attempts=20,pause=()=>new Promise(r=
 export async function initCrxInstall(doc=document,win=window){
  const root=doc.querySelector('#crx-install');if(!root)return;
  const by=id=>doc.getElementById(id);
- const ua=win.navigator.userAgent,brand=browserFromUA(ua),browser=detectCrxBrowser(ua);
+ const ua=win.navigator.userAgent,brand=browserFromUA(ua),platform=detectCrxPlatform(ua,win.navigator),browser=detectCrxBrowser(ua,win.navigator);
  const browserName=brand==='edge'?'Microsoft Edge':'Your browser';
- const os=/Macintosh/.test(ua)?'macOS':/Windows NT/.test(ua)?'Windows':/Linux/.test(ua)?'Linux':'This device';
+ const os=platform==='macos'?'macOS':platform==='windows'?'Windows':/Android/i.test(ua)?'Android':/iPhone|iPad|iPod/i.test(ua)||/Macintosh/.test(ua)&&win.navigator.maxTouchPoints>=2?'iOS / iPadOS':/Linux/i.test(ua)?'Linux':'This device';
  const key='orna-crx-install-v1';
+ const isWindows=platform==='windows';
+
+ root.dataset.platform=platform||'unsupported';
  let release=null,state='loading',generation=0,profileBusy=false,authorizationFrom='download';
  by('crx-browser-name').textContent=browserName;
  by('crx-platform').textContent=os+(os==='macOS'?' · Apple silicon & Intel':'');
- by('crx-detected').hidden=!brand;
+ by('crx-detected').hidden=!browser;
  if(brand){by('crx-browser-logo').src='/assets/browser-'+brand+'.svg';by('crx-browser-logo').hidden=false;}else by('crx-generic-browser').hidden=false;
  for(const el of root.querySelectorAll('[data-browser-name]'))el.textContent=browserName;
- by('crx-profile-name').textContent='Orna-'+(browser||'edge')+'.mobileconfig';
+ by('crx-profile-name').textContent=isWindows?'Orna-authorize.cmd':'Orna-edge.mobileconfig';
+ by('crx-detected').textContent='✓ Detected';
  const persist=()=>{try{
-  if(release&&['approve','install','verify'].includes(state))win.sessionStorage.setItem(key,JSON.stringify({state,browser,id:release.id,version:release.version,authorizationFrom}));
+  if(release&&['approve','install','verify'].includes(state))win.sessionStorage.setItem(key,JSON.stringify({state,browser,platform,id:release.id,version:release.version,authorizationFrom}));
   else win.sessionStorage.removeItem(key);
  }catch{}};
  function show(next,{focus=true}={}){
@@ -128,6 +182,18 @@ export async function initCrxInstall(doc=document,win=window){
   button.disabled=true;
   by('crx-download-error').hidden=true;
   try{
+   if(isWindows){
+    // Only the small, same-origin authorization file is buffered. The signed
+    // CRX and macOS profile still use their original native download paths.
+    const response=await win.fetch(RELEASE_ENDPOINT+'/windows/authorize.cmd',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
+    const body=await readWindowsAuthorization(response,release,'apply');
+    if(token!==generation)return;
+    const url=win.URL.createObjectURL(new win.Blob([body],{type:'application/octet-stream'}));
+    try{
+     const a=doc.createElement('a');a.href=url;a.download='Orna-authorize.cmd';doc.body.append(a);a.click();a.remove();
+    }finally{win.setTimeout(()=>win.URL.revokeObjectURL(url),1000);}
+    show('approve');return;
+   }
    const response=await win.fetch(RELEASE_ENDPOINT+'/profile/'+browser,{cache:'no-store',signal:AbortSignal.timeout(10000)});
    if(!response.ok)throw Error('Profile authorization failed');
    const {url}=await response.json();
@@ -162,24 +228,28 @@ export async function initCrxInstall(doc=document,win=window){
  by('crx-check-update').addEventListener('click',()=>win.location.reload());
  by('crx-reload').addEventListener('click',()=>win.location.reload());
  if(!browser||win.navigator.brave){
-  by('crx-unsupported-title').textContent=os==='Windows'?'Windows installation is coming soon':'Open this page in Microsoft Edge on your Mac';
-  by('crx-unsupported-text').textContent=os==='Windows'?'The new browser-native Windows installation is not available yet.':'Orna’s new installation is available for Microsoft Edge on macOS.';
+  by('crx-unsupported-title').textContent=platform?'Open this page in Microsoft Edge':'This device isn’t supported yet';
+  by('crx-unsupported-text').textContent=platform?'Use Microsoft Edge on this device to install Orna.':'Orna is currently available on Microsoft Edge for macOS and Windows.';
+  by('crx-unsupported-device').textContent=os==='This device'?'Unrecognized platform':os;
+  by('crx-unsupported-device').hidden=!!platform;
+  by('crx-get-edge').hidden=!platform;
   show('unsupported',{focus:false});return;
  }
  try{
-  const response=await win.fetch(RELEASE_ENDPOINT,{cache:'no-store',signal:AbortSignal.timeout(10000)});
+  const response=await win.fetch(RELEASE_ENDPOINT+(isWindows?'/windows':''),{cache:'no-store',signal:AbortSignal.timeout(10000)});
   if(!response.ok)throw Error('unavailable');
   release=await response.json();
   if(!validCrxRelease(release))throw Error('invalid release');
+  if(isWindows)windowsAuthorizationCommands(release);
   by('crx-install-link').href=release.url;by('crx-release-version').textContent='v'+release.version;
   let saved;try{saved=JSON.parse(win.sessionStorage.getItem(key));}catch{}
   const result=await probeCrx(win.chrome,browser,release);
   if(result.status==='verified'){
-   const completingInstall=saved?.state==='verify'&&saved.browser===browser&&saved.id===release.id&&saved.version===release.version;
+   const completingInstall=saved?.state==='verify'&&saved.browser===browser&&saved.platform===platform&&saved.id===release.id&&saved.version===release.version;
    verified(result,{alreadyInstalled:!completingInstall});return;
   }
   if(result.status==='outdated'||result.status==='newer'){mismatch(result);return;}
-  if(saved?.browser===browser&&saved.id===release.id&&saved.version===release.version){
+  if(saved?.browser===browser&&saved.platform===platform&&saved.id===release.id&&saved.version===release.version){
    // Older sessions do not identify the authorization route. Return to its start.
    authorizationFrom=saved.authorizationFrom==='approve'?'approve':'download';
    if(saved.state==='verify'){void verify();return;}
