@@ -10,7 +10,8 @@
   <script src="/assets/theme.js"></script>
   <link rel="stylesheet" href="/assets/site.css">
   <script src="/assets/site.js" defer></script>
-  <title>Download Orna - SwordLab</title>
+  <script src="/assets/orna-install.js" type="module"></script>
+  <title>Install Orna - SwordLab</title>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -26,7 +27,7 @@
           </div>
         </div>
         <a class="nav-docs" href="/products/orna/documentation/">Documentation</a>
-        <a class="nav-download" href="/products/orna/download/" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Download</a>
+        <a class="nav-download" href="/products/orna/download/" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Install</a>
         <a class="nav-account" href="/account/">Sign in</a>
         <a class="nav-account nav-signup" href="/account/?mode=signup">Sign up</a>
         <a class="nav-console" href="/console/" hidden>Console</a>
@@ -42,7 +43,7 @@
     <a class="pillar-link download-back" href="/products/orna/">← Back to Orna</a>
     <div class="download-intro">
       <div class="product-brand"><img src="/assets/orna.png" alt="" width="46" height="46"><span>Orna</span></div>
-      <h1>Download <em>Orna.</em></h1>
+      <h1>Install <em>Orna.</em></h1>
       <p class="lede">Your reading journey starts here.</p>
     </div>
     <div class="download-grid">
@@ -53,6 +54,9 @@
       </div>
       <div class="download-card-action">
         <p id="orna-download-status" role="status">Checking availability…</p>
+        <div id="orna-web-entry" hidden>
+          <button class="primary" id="orna-install-start" type="button">Install for macOS <span id="orna-setup-version" class="download-version"></span><span aria-hidden="true">→</span></button>
+        </div>
         <div id="orna-direct-download" hidden data-orna-download="macos">
           <a class="primary" href="/api/products/orna/download/macos">Download for macOS <span id="orna-download-version" class="download-version" hidden></span><span aria-hidden="true">↓</span></a>
         </div>
@@ -71,10 +75,47 @@
       </div>
     </section>
     </div>
+    <section id="macos-install" class="web-install" aria-labelledby="web-install-heading" hidden>
+      <div class="web-install-top"><div><h2 id="web-install-heading" tabindex="-1">Install Orna</h2><p>One-time setup for macOS.</p></div><button type="button" class="secondary" id="web-install-close">Close</button></div>
+      <div class="web-browser" role="group" aria-label="Browser">
+        <button type="button" class="secondary" data-browser="edge" aria-pressed="false"><img src="/assets/browser-edge.svg" width="20" height="20" alt="">Microsoft Edge</button>
+        <button type="button" class="secondary" data-browser="chrome" aria-pressed="false"><img src="/assets/browser-chrome.svg" width="20" height="20" alt="">Google Chrome</button>
+      </div>
+      <ol class="web-progress" aria-label="Installation progress"><li data-progress="0">Prepare</li><li data-progress="1">Enable</li><li data-progress="2">Install</li><li data-progress="3">Verify</li></ol>
+      <div data-step="0">
+        <h3>Prepare Orna</h3>
+        <p>Download the one-time setup tool, open the DMG, then open <strong>Orna Setup</strong> and choose <strong>Prepare</strong>. When preparation succeeds, return here.</p>
+        <a class="primary" href="/api/products/orna/download/macos-setup">Download setup tool <span aria-hidden="true">↓</span></a>
+        <p class="web-note">This installs the shared extension files and update helper. It does not register the extension in your browser.</p>
+        <button type="button" class="secondary" data-next="1">Files are prepared →</button>
+      </div>
+      <div data-step="1" hidden>
+        <h3>Enable Developer mode</h3>
+        <p>Open a new tab, paste this address, then turn on <strong>Developer mode</strong>.</p>
+        <div class="web-copy"><input id="web-extensions-url" readonly aria-label="Extensions page address"><button type="button" class="secondary" data-copy="web-extensions-url">Copy</button></div>
+        <img id="web-developer-image" class="web-guide-image" alt="Where to turn on Developer mode in the selected browser">
+        <button type="button" class="primary" data-next="2">Developer mode is on →</button>
+      </div>
+      <div data-step="2" hidden>
+        <h3>Add Orna to your browser</h3>
+        <p>In Finder, press <kbd>⌘</kbd> + <kbd>⇧</kbd> + <kbd>G</kbd>, paste this path and press Return. In Finder, press ⌘ + ↑ to go to its parent folder, then drag the Extension folder into your browser’s Extensions page.</p>
+        <div class="web-copy"><input id="web-folder-path" readonly aria-label="Orna extension folder" value="~/Library/Application Support/SwordLab/Orna/Extension"><button type="button" class="secondary" data-copy="web-folder-path">Copy</button></div>
+        <img id="web-drag-image" class="web-guide-image" alt="Drag the Extension folder to the selected browser Extensions page">
+        <details><summary>Use Load unpacked instead</summary><p>On the Extensions page, choose <strong>Load unpacked</strong>, press ⌘ + ⇧ + G, paste the same path, and select the Extension folder.</p></details>
+        <button type="button" class="primary" data-next="3">Verify installation →</button>
+      </div>
+      <div data-step="3" hidden>
+        <h3 id="web-verify-title">Verify installation</h3>
+        <p id="web-verify-status" role="status">Checking this browser…</p>
+        <button type="button" class="primary" id="web-verify">Check again</button>
+        <div id="web-install-done" hidden><p>Pin Orna to your toolbar and click its icon to start reading. Future extension updates happen directly in Orna.</p><a class="primary" href="/products/orna/documentation/#getting-started">Get started →</a></div>
+      </div>
+      <div class="web-install-foot"><button type="button" class="secondary" id="web-install-back" hidden>← Back</button><p id="web-copy-status" role="status"></p></div>
+    </section>
     <div class="download-support">
       <div class="download-update">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.5 8a7 7 0 0 1 11.8-1.5L20 12M4 12l2.7 5.5A7 7 0 0 0 18.5 16"/></svg>
-        <div><strong>Already installed?</strong><p>Check for updates in the Orna app.</p></div>
+        <div><strong>Already installed?</strong><p>On macOS, check for updates in Orna’s About page. On Windows, use the Orna app.</p></div>
       </div>
       <a class="download-help" href="/products/orna/documentation/#installation">Installation help <span aria-hidden="true">↗</span></a>
     </div>

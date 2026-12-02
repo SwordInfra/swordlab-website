@@ -79,3 +79,14 @@ test('download filenames accept canonical or legacy metadata but never the wrong
     assert.equal((await response('Orna-Installer-'+other+'-1.2.3.'+ext)).status,503);
   }
 });
+
+test('macOS web setup streams only verified setup artifacts and fails closed',async()=>{
+ const url='https://swordlab.dev/api/products/orna/download/macos-setup';
+ const key='orna/macos/setup/latest.dmg';
+ const env={DOWNLOADS:{head:async k=>{assert.equal(k,key);return {size:4,httpMetadata:{contentDisposition:'attachment; filename=Orna-Setup-macOS-1.2.6.dmg'}};},get:async k=>{assert.equal(k,key);return {size:4,httpMetadata:{contentDisposition:'attachment; filename=Orna-Setup-macOS-1.2.6.dmg'},body:new Response(bytes).body};}}};
+ const head=await worker.fetch(new Request(url,{method:'HEAD'}),env);
+ assert.equal(head.status,200);assert.equal(head.headers.get('content-disposition'),'attachment; filename=Orna-Setup-macOS-1.2.6.dmg');
+ const get=await worker.fetch(new Request(url),env);assert.deepEqual(new Uint8Array(await get.arrayBuffer()),bytes);
+ assert.equal((await worker.fetch(new Request(url,{method:'HEAD'}),{DOWNLOADS:{head:async()=>null}})).status,404);
+ assert.equal((await worker.fetch(new Request(url,{method:'HEAD'}),{DOWNLOADS:{head:async()=>metadata}})).status,503);
+});

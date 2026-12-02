@@ -1,5 +1,5 @@
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
-import { downloadMacOS, downloadWindows, extensionVersion } from './products/orna/download.mjs';
+import { downloadMacOS, downloadMacSetup, downloadWindows, extensionVersion } from './products/orna/download.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
@@ -90,6 +90,7 @@ async function handle(request,env,ctx) {
     }});
   }
   if(!path.startsWith('/api/'))return env.ASSETS.fetch(request);
+  if(path==='/api/products/orna/download/macos-setup')return downloadMacSetup(request,env.DOWNLOADS);
   if(path==='/api/products/orna/download/macos')return downloadMacOS(request,env.DOWNLOADS);
   if(path==='/api/products/orna/download/windows')return downloadWindows(request,env.DOWNLOADS);
   if(path==='/api/products/orna/download/version')return extensionVersion(request,env.DOWNLOADS);

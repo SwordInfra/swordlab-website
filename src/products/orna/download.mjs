@@ -1,7 +1,9 @@
 const platforms={macos:{key:'orna/macos/latest.dmg',type:'application/x-apple-diskimage',label:'macOS',ext:'dmg',name:/^attachment; filename=Orna-Installer-(?:macOS-)?([0-9]+(?:\.[0-9]+){0,3})\.dmg$/},windows:{key:'orna/windows/latest.exe',type:'application/octet-stream',label:'Windows',ext:'exe',name:/^attachment; filename=Orna-Installer-(?:Windows-)?([0-9]+(?:\.[0-9]+){2})\.exe$/}};
+const macSetup={key:'orna/macos/setup/latest.dmg',type:'application/x-apple-diskimage',label:'macOS',ext:'dmg',prefix:'Orna-Setup',name:/^attachment; filename=Orna-Setup-macOS-([0-9]+(?:\.[0-9]+){2})\.dmg$/};
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const unavailable=(status)=>new Response(null,{status,headers});
 export const downloadMacOS=(request,bucket)=>downloadInstaller(request,bucket,platforms.macos);
+export const downloadMacSetup=(request,bucket)=>downloadInstaller(request,bucket,macSetup);
 export const downloadWindows=(request,bucket)=>downloadInstaller(request,bucket,platforms.windows);
 async function downloadInstaller(request,bucket,platform){
   if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405,headers:{...headers,Allow:'GET, HEAD'}});
@@ -15,7 +17,7 @@ async function downloadInstaller(request,bucket,platform){
       return unavailable(503);
     }
     return new Response(request.method==='HEAD'?null:object.body,{headers:{
-      ...headers,'Content-Type':platform.type,'Content-Disposition':'attachment; filename=Orna-Installer-'+platform.label+'-'+version+'.'+platform.ext,'Content-Length':String(object.size)
+      ...headers,'Content-Type':platform.type,'Content-Disposition':'attachment; filename='+(platform.prefix||'Orna-Installer')+'-'+platform.label+'-'+version+'.'+platform.ext,'Content-Length':String(object.size)
     }});
   }catch{return unavailable(503);}
 }

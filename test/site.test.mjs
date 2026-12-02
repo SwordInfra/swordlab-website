@@ -22,7 +22,7 @@ test('internal links resolve and anchors exist', async () => {
   for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','privacy/index.html']) {
     const html = await read(page);
     for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
-      if (['/api/products/orna/download/macos','/api/products/orna/download/windows'].includes(link)) continue; // Covered by orna-download.test.mjs.
+      if (['/api/products/orna/download/macos','/api/products/orna/download/windows','/api/products/orna/download/macos-setup'].includes(link)) continue; // Covered by orna-download.test.mjs.
       if (link.startsWith('/')) {
         const file = link.endsWith('/') ? link+'index.html' : link;
         await access(new URL('../public'+file, import.meta.url));
@@ -181,7 +181,7 @@ test('download navigation is product-scoped and the download page offers a live 
   const home = await read('index.html');
   assert.doesNotMatch(header(home), /nav-download|>Download</);
   for (const page of ['index.html','products/orna/index.html']) {
-    assert.match(await read(page), /class="secondary" href="\/products\/orna\/download\/">Download Orna/);
+    assert.match(await read(page), /class="secondary" href="\/products\/orna\/download\/">Install Orna/);
   }
   for (const page of ['products/orna/index.html','products/orna/download/index.html']) {
     assert.match(header(await read(page)), /class="nav-download" href="\/products\/orna\/download\/"/);
@@ -203,9 +203,9 @@ test('download navigation is product-scoped and the download page offers a live 
   assert.match(download, /href="\/api\/products\/orna\/download\/windows"/);
   assert.match(download, /Windows 10\/11 · x64/);
   assert.doesNotMatch(download, /follow the on-screen instructions|download-hint/);
-  assert.match(download, /Check for updates in the Orna app\./);
+  assert.match(download, /check for updates in Orna’s About page/);
   assert.match(download, /href="\/products\/orna\/documentation\/#installation"[^>]*>Installation help/);
-  assert.doesNotMatch(download, /download-steps|Developer mode|Load unpacked|not notarized|Run the new installer/);
+  assert.match(download, /id="macos-install"[^>]*hidden/); assert.match(download, /Developer mode/); assert.match(download, /Load unpacked/);
   const doc = await read('products/orna/documentation/index.html');
   assert.match(doc, /id="installation"/);
   assert.match(doc, /Developer mode/);
