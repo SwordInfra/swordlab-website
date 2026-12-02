@@ -61,7 +61,7 @@ export async function initCrxInstall(doc=document,win=window){
  const browserName=brand==='edge'?'Microsoft Edge':'Your browser';
  const os=/Macintosh/.test(ua)?'macOS':/Windows NT/.test(ua)?'Windows':/Linux/.test(ua)?'Linux':'This device';
  const key='orna-crx-install-v1';
- let release=null,state='loading',generation=0,profileBusy=false;
+ let release=null,state='loading',generation=0,profileBusy=false,authorizationFrom='download';
  by('crx-browser-name').textContent=browserName;
  by('crx-platform').textContent=os+(os==='macOS'?' · Apple silicon & Intel':'');
  by('crx-detected').hidden=!brand;
@@ -69,10 +69,12 @@ export async function initCrxInstall(doc=document,win=window){
  for(const el of root.querySelectorAll('[data-browser-name]'))el.textContent=browserName;
  by('crx-profile-name').textContent='Orna-'+(browser||'edge')+'.mobileconfig';
  const persist=()=>{try{
-  if(release&&['approve','install','verify'].includes(state))win.sessionStorage.setItem(key,JSON.stringify({state,browser,id:release.id,version:release.version}));
+  if(release&&['approve','install','verify'].includes(state))win.sessionStorage.setItem(key,JSON.stringify({state,browser,id:release.id,version:release.version,authorizationFrom}));
   else win.sessionStorage.removeItem(key);
  }catch{}};
  function show(next,{focus=true}={}){
+  // Only entering Install from an authorization screen changes its return destination.
+  if(next==='install'&&(state==='download'||state==='approve'))authorizationFrom=state;
   state=next;generation++;
   root.dataset.state=state;
   for(const el of root.querySelectorAll('[data-crx-step]'))el.hidden=el.dataset.crxStep!==state;
@@ -128,7 +130,7 @@ export async function initCrxInstall(doc=document,win=window){
   }finally{profileBusy=false;button.disabled=false;}
  }
  by('crx-download-profile').addEventListener('click',downloadProfile);
- for(const el of root.querySelectorAll('[data-crx-go]'))el.addEventListener('click',()=>{if(release)show(el.dataset.crxGo);});
+ for(const el of root.querySelectorAll('[data-crx-go]'))el.addEventListener('click',()=>{if(release)show(el.dataset.crxGo==='authorization'?authorizationFrom:el.dataset.crxGo);});
  by('crx-install-link').addEventListener('click',event=>{
   if(!release||state!=='install'){event.preventDefault();return;}
   // Preserve only the approved official path in the cross-origin referrer.
@@ -155,6 +157,8 @@ export async function initCrxInstall(doc=document,win=window){
   if(result.status==='verified'){verified(result);return;}
   if(result.status==='outdated'||result.status==='newer'){mismatch(result);return;}
   if(saved?.browser===browser&&saved.id===release.id&&saved.version===release.version){
+   // Older sessions do not identify the authorization route. Return to its start.
+   authorizationFrom=saved.authorizationFrom==='approve'?'approve':'download';
    if(saved.state==='verify'){void verify();return;}
    if(['approve','install'].includes(saved.state)){show(saved.state);return;}
   }

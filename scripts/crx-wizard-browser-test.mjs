@@ -36,6 +36,13 @@ export async function testCrxWizard(browser,url){
   await screenshot('download');
   assert.equal(await page.locator('#crx-browser-logo').getAttribute('src'),'/assets/browser-'+kind+'.svg');
   assert.equal(await page.locator('#crx-profile-name').innerText(),'Orna-'+kind+'.mobileconfig');
+  // Skipping authorization must not expose the profile approval screen on Back.
+  await step('download').getByRole('button',{name:'Skip this step'}).click();
+  await step('install').waitFor();
+  await page.reload();await step('install').waitFor();
+  await step('install').getByRole('button',{name:'Back'}).click();
+  await step('download').waitFor();
+  assert.equal(profileCalls,0);
   await page.locator('#crx-download-profile').click();
   await page.locator('#crx-download-error').waitFor();
   assert.ok(await step('download').isVisible());
@@ -61,6 +68,10 @@ export async function testCrxWizard(browser,url){
   const redownload=page.waitForEvent('download');
   await page.locator('#crx-download-profile').click();
   assert.equal((await redownload).suggestedFilename(),'Orna-'+kind+'.mobileconfig');
+  await step('approve').waitFor();
+  await next.click();await step('install').waitFor();
+  await page.reload();await step('install').waitFor();
+  await step('install').getByRole('button',{name:'Back'}).click();
   await step('approve').waitFor();
   await next.click();await screenshot('install');
   assert.equal(await page.locator('#crx-release-version').innerText(),'v'+version);
