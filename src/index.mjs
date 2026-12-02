@@ -1,4 +1,5 @@
 import brandAssets from './brand-assets.mjs';
+import {crxInstallRelease} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
 import { downloadMacOS, downloadMacSetup, downloadWindows, extensionVersion } from './products/orna/download.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
@@ -83,6 +84,7 @@ async function handle(request,env,ctx) {
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   }
   if(!path.startsWith('/api/'))return env.ASSETS.fetch(request);
+  if(path==='/api/products/orna/install/crx'||path.startsWith('/api/products/orna/install/crx/'))return crxInstallRelease(request,env);
   const installPrefix='/api/products/orna/install/';
   if(path.startsWith(installPrefix)){
     const file=path.slice(installPrefix.length);

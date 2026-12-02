@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+
+const id='a'.repeat(32),version='0.0.57',hash='b'.repeat(64);
+const release={id,version,url:'https://assets.swordlab.dev/orna/crx/releases/'+hash+'/Orna-'+version+'.crx'};
+const endpoint='**/api/products/orna/install/crx';
+const ua='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
+export async function testCrxWizard(browser,url){
+ for(const [kind,width] of [['edge',1440],['chrome',375]]){
+  const page=await browser.newPage({viewport:{width,height:900},userAgent:ua+(kind==='edge'?' Edg/158.0.0.0':''),colorScheme:'dark',acceptDownloads:true});
+  let profileFailed=true,available=true,profileCalls=0,packageCalls=0,legacyCalls=0;
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/api/products/orna/download/**',r=>{legacyCalls++;return r.fulfill({status:500});});
+  await page.route(endpoint,r=>available?r.fulfill({json:release}):r.fulfill({status:503}));
+  await page.route(endpoint+'/profile/'+kind,r=>{profileCalls++;return profileFailed?r.fulfill({status:503}):r.fulfill({status:200,contentType:'application/x-apple-aspen-config',body:'test profile'});});
+  await page.route(release.url,r=>{
+   packageCalls++;
+   assert.equal(new URL(r.request().headers().referer).pathname,'/products/orna/download/');
+   assert.equal(new URL(r.request().headers().referer).search,'');
+   return r.fulfill({status:200,headers:{'content-type':'application/x-chrome-extension','content-disposition':'attachment; filename=Orna-0.0.57.crx'},body:'test CRX'});
+  });
+  await page.addInitScript(({kind,id,version})=>{
+   window.chrome??={};
+   window.ornaReply=JSON.parse(sessionStorage.getItem("crx-test-reply")||"null");window.ornaCalls=[];
+   window.chrome.runtime={sendMessage(target,msg,cb){window.ornaCalls.push({target,msg});cb(window.ornaReply);}};
+   window.setOrnaReply=(overrides={})=>window.ornaReply={ready:true,id,channel:'crx',browser:kind,version,...overrides};
+  },{kind,id,version});
+  const step=name=>page.locator('[data-crx-step="'+name+'"]');
+  const screenshot=async name=>{
+   await step(name).waitFor();
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+kind+' '+name);
+   await page.screenshot({path:'artifacts/orna-crx-'+kind+'-'+name+'.png',fullPage:true});
+  };
+  await page.goto(url+'/products/orna/download/?test=strip-me');
+  await screenshot('download');
+  assert.equal(await page.locator('#crx-browser-logo').getAttribute('src'),'/assets/browser-'+kind+'.svg');
+  assert.equal(await page.locator('#crx-profile-name').innerText(),'Orna-'+kind+'.mobileconfig');
+  await page.locator('#crx-download-profile').click();
+  await page.locator('#crx-download-error').waitFor();
+  assert.ok(await step('download').isVisible());
+  profileFailed=false;
+  const profile=page.waitForEvent('download');await page.locator('#crx-download-profile').click();assert.equal((await profile).suggestedFilename(),'Orna-'+kind+'.mobileconfig');
+  await screenshot('approve');
+  await page.reload();await step('approve').waitFor();
+  const next=step('approve').getByRole('button',{name:'Next'});
+  assert.equal(await next.evaluate(el=>Math.round(el.getBoundingClientRect().width)),await step('approve').evaluate(el=>Math.round(el.getBoundingClientRect().width)));
+  await next.click();await screenshot('install');
+  assert.equal(await page.locator('#crx-release-version').innerText(),'v'+version);
+  assert.equal(await page.locator('#crx-install-link').getAttribute('href'),release.url);
+  // The actual browser/OS consent is covered separately on macOS. Stub only
+  // the native download and extension handshake, never the page state machine.
+  const download=page.waitForEvent('download');await page.locator('#crx-install-link').click();await download;
+  await screenshot('verify');
+  await page.evaluate(()=>window.setOrnaReply({id:'c'.repeat(32)}));
+  await step('error').waitFor({timeout:35000});
+  await screenshot('error');
+  assert.ok(!await step('done').isVisible());
+  await step('error').getByRole('button',{name:'Try again'}).click();
+  await step('install').waitFor();
+  const second=page.waitForEvent('download');await page.locator('#crx-install-link').click();await second;
+  await page.evaluate(()=>window.setOrnaReply());
+  await screenshot('done');
+  assert.equal(await page.locator('#crx-installed-version').innerText(),'Version '+version+' · Verified');
+  await page.getByRole('button',{name:'Switch to light mode'}).click();
+  await page.screenshot({path:'artifacts/orna-crx-'+kind+'-done-light.png',fullPage:true});
+  assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light');
+  assert.ok(await page.evaluate(()=>window.ornaCalls.every(c=>c.target==='a'.repeat(32)&&c.msg.type==='orna-crx-install-status')));
+  assert.equal(profileCalls,2);assert.equal(packageCalls,2);assert.equal(legacyCalls,0);
+  assert.deepEqual(errors,[]);
+  // Existing and older installation states must be discovered, not assumed
+  // from a session flag. Install startup uses the exact running identity.
+  await page.evaluate(()=>{window.setOrnaReply();sessionStorage.setItem('crx-test-reply',JSON.stringify(window.ornaReply));});
+  await page.reload();await step('done').waitFor();
+  await page.evaluate(()=>{window.setOrnaReply({version:'0.0.56'});sessionStorage.setItem('crx-test-reply',JSON.stringify(window.ornaReply));});
+  await page.reload();await step('mismatch').waitFor();
+  assert.match(await page.locator('#crx-mismatch-text').innerText(),/0\.0\.56/);
+  available=false;await page.reload();await step('unavailable').waitFor();
+  assert.ok(!await page.locator('#crx-install-link').isVisible());
+  await page.close();
+  console.log('CRX install wizard passed:',kind,width);
+ }
+ const windows=await browser.newPage({userAgent:ua.replace('Macintosh; Intel Mac OS X 10_15_7','Windows NT 10.0; Win64; x64')});
+ let calls=0;await windows.route('**/api/products/orna/install/**',r=>{calls++;return r.abort();});
+ await windows.goto(url+'/products/orna/download/');
+ await windows.getByRole('heading',{name:'Windows installation is coming soon'}).waitFor();
+ assert.equal(await windows.locator('.download-card').count(),0);
+ assert.equal(await windows.locator('a[href^="/api/products/orna/download/"]').count(),0);
+ assert.equal(calls,0);await windows.close();
+}
