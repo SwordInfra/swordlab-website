@@ -261,10 +261,11 @@ try {
     assert.ok(page.url().endsWith('/products/orna/download/'));
     assert.equal(await downloadNav.getAttribute('aria-current'),'page');
     await page.getByRole('link',{name:'Download for macOS',exact:false}).waitFor();
-    await page.waitForFunction(()=>document.querySelector('#orna-download-version')?.textContent==='Version 0.0.9 · DMG');
-    assert.equal(await page.locator('#orna-download-version').innerText(),'Version 0.0.9 · DMG');
+    await page.waitForFunction(()=>document.querySelector('#orna-download-version')?.textContent==='· v0.0.9');
+    assert.equal(await page.locator('#orna-download-version').innerText(),'· v0.0.9');
+    assert.ok(await page.getByRole('link',{name:'Download for macOS · v0.0.9',exact:true}).isVisible());
     assert.ok(!await page.locator('#orna-download-status').isVisible());
-    assert.ok(await page.getByText('Open the installer and follow the on-screen instructions.',{exact:true}).isVisible());
+    assert.equal(await page.getByText('Open the installer and follow the on-screen instructions.',{exact:true}).count(),0);
     assert.ok(await page.getByText('Check for updates in the Orna Mac App.',{exact:true}).isVisible());
     assert.equal(await page.locator('.download-steps').count(),0);
     assert.equal(await page.locator('.download-browsers img').count(),2);
@@ -279,6 +280,15 @@ try {
       await page.screenshot({path:'artifacts/orna-download-light-'+width+'.png',fullPage:true});
       await page.getByRole('button',{name:'Switch to dark mode'}).click();
     }
+    await page.unroute('**/api/products/orna/download/version');
+    await page.route('**/api/products/orna/download/version', async route=>{
+      await route.fulfill({status:503});
+    });
+    await page.reload();
+    await page.getByRole('link',{name:'Download for macOS',exact:true}).waitFor();
+    await page.waitForFunction(()=>document.querySelector('#orna-direct-download')?.hidden===false);
+    assert.ok(!await page.locator('#orna-download-version').isVisible());
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.unroute('**/api/products/orna/download/version');
     await page.unroute('**/api/products/orna/download/macos');
     await page.route('**/api/products/orna/download/macos', route=>route.fulfill({status:404}));
