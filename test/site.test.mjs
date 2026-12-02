@@ -178,8 +178,13 @@ test('download navigation is product-scoped and the new installation page has br
   for(const page of ['index.html','products/orna/index.html'])assert.match(await read(page),/class="secondary" href="\/products\/orna\/download\/">Install Orna/);
   for(const page of ['products/orna/index.html','products/orna/download/index.html'])assert.match(header(await read(page)),/class="nav-download" href="\/products\/orna\/download\/"/);
   const download=await read('products/orna/download/index.html');
+  for(const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html']){
+    const html=await read(page);
+    assert.doesNotMatch(html,/\bChrome\b|browser-chrome\.svg/i,page);
+    assert.match(html,/Microsoft Edge/i,page);
+  }
   assert.match(header(download),/aria-current="page"/);
-  for(const browser of ['edge','chrome']){
+  for(const browser of ['edge']){
     assert.ok(download.includes('src="/assets/browser-'+browser+'.svg"'));
     const logo=await read('assets/browser-'+browser+'.svg');
     assert.match(logo,/<svg\b/);

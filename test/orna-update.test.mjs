@@ -5,7 +5,7 @@ import {downloadEnv,downloadObject} from './fixtures/download-signing.mjs';
 
 test('CRX payloads and profiles redirect to signed R2 URLs; update XML remains stable',async()=>{
  const hash='d'.repeat(64),artifact='orna/crx/releases/'+hash+'/Orna-0.0.57.crx';
- const paths=[artifact,'orna/crx/profiles/Orna-edge.mobileconfig','orna/crx/profiles/Orna-chrome.mobileconfig'];
+ const paths=[artifact,'orna/crx/profiles/Orna-edge.mobileconfig'];
  const seen=[];let missing=false;
  const env={...downloadEnv,DOWNLOADS:{get:async key=>{seen.push('get:'+key);return {size:3,body:'xml'}},head:async key=>{seen.push('head:'+key);return missing?null:downloadObject(key)}}};
  const request=(key,method='GET',query='')=>worker.fetch(new Request('https://assets.swordlab.dev/'+key+query,{method}),env);
@@ -21,7 +21,7 @@ test('CRX payloads and profiles redirect to signed R2 URLs; update XML remains s
   assert.equal((await request(key,'POST')).status,405);
  }
  assert.deepEqual(seen,['get:orna/crx/update.xml',...paths.flatMap(key=>['head:'+key,'head:'+key])]);
- for(const key of ['orna/crx/latest.crx','orna/crx/releases/'+hash+'/Orna-0.0.57.zip','orna/crx/profiles/Orna-safari.mobileconfig','orna/crx/profiles/private.pem','orna/crx/update.xml.bak'])assert.equal((await request(key)).status,404);
+ for(const key of ['orna/crx/latest.crx','orna/crx/releases/'+hash+'/Orna-0.0.57.zip','orna/crx/profiles/Orna-safari.mobileconfig','orna/crx/profiles/Orna-chrome.mobileconfig','orna/crx/profiles/private.pem','orna/crx/update.xml.bak'])assert.equal((await request(key)).status,404);
  missing=true;assert.equal((await request(artifact)).status,404);
  missing=false;delete env.ORNA_DOWNLOADS_R2_SECRET_ACCESS_KEY;assert.equal((await request(artifact)).status,503);
  env.ORNA_DOWNLOADS_R2_SECRET_ACCESS_KEY='test-secret';env.DOWNLOADS.head=async key=>({...downloadObject(key),httpMetadata:{contentType:'application/octet-stream'}});

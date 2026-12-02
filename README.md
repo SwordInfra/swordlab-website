@@ -75,7 +75,7 @@ All changes must use a dedicated branch and a pull request targeting `main`. Nev
 ## Orna installation (CRX3)
 
 The dedicated [Install page](https://swordlab.dev/products/orna/download/) is a
-single browser-native wizard. It detects macOS Edge or Chrome, downloads the
+single browser-native wizard. It detects Microsoft Edge on macOS, downloads the
 appropriate removable configuration profile, guides explicit macOS approval
 with a prominent Next button, then starts browser-native installation using the
 official immutable CRX URL. The running extension is verified against the
@@ -87,16 +87,16 @@ flow is accepted in SwordInfra/Orna#165. CRX3 is the only public installation an
 
 The same-origin GET `/api/products/orna/install/crx` reads the R2 update XML
 and checks that its app ID matches the independently configured
-`ORNA_CRX_EXTENSION_ID` Worker variable. The versioned CRX and both profiles
+`ORNA_CRX_EXTENSION_ID` Worker variable. The versioned CRX and Edge profile
 must exist. Browser-specific profile authorization uses
-`/api/products/orna/install/crx/profile/{edge,chrome}` and returns a short-lived
+`/api/products/orna/install/crx/profile/edge` and returns a short-lived
 R2 GET URL. The browser downloads the profile directly, without Worker body I/O. Only when
 `ORNA_CRX_INSTALL_ENABLED=true` is configured does the endpoint expose the
 channel. The default is unavailable (no old installer fallback).
 
 **Deployment gate:** Do not cut over the public Install page until the
 production signing identity and artifacts are published, the unified Worker is
-deployed with both custom domains, and actual macOS Edge/Chrome acceptance has passed. Set the public
+deployed with both custom domains, and actual macOS Edge acceptance has passed. Set the public
 ID and enable the channel only after these checks. Record these two non-secret
 variables in the production Worker configuration via PR so that future
 deployments do not overwrite dashboard-only settings. Do not substitute a test ID
@@ -105,8 +105,8 @@ responses and extension handshakes, not OS installation acceptance.
 
 The unified `swordlab-website` Worker serves allowlisted
 `/orna/crx/update.xml`, immutable
-`/orna/crx/releases/<sha256>/Orna-<version>.crx`, and the two browser-specific
-`/orna/crx/profiles/Orna-{edge,chrome}.mobileconfig` paths on
+`/orna/crx/releases/<sha256>/Orna-<version>.crx`, and the Edge
+`/orna/crx/profiles/Orna-edge.mobileconfig` path on
 `assets.swordlab.dev`. Update XML is small control-plane metadata; CRX artifacts and profiles
 are private R2 objects accessed by 600-second S3 presigned URLs. Stable
 asset URLs return 307 with no-store after a metadata-only existence check.
@@ -118,7 +118,7 @@ ORNA_DOWNLOADS_R2_SECRET_ACCESS_KEY, and pin the public
 ORNA_DOWNLOADS_R2_ACCOUNT_ID variable. Never reuse the private reading-data
 credentials. No general-purpose object-signing endpoint is exposed.
 There is no legacy installer or ZIP update endpoint. The CRX publisher,
-profile source allowlist and actual Edge/Chrome install/update acceptance
+profile source allowlist and actual Edge install/update acceptance
 must be updated and pass for the R2 redirect transport before enabling it. Both domains deploy together with the default Wrangler configuration.
 The assets hostname is routed exclusively to the public allowlist before any
 static-page, account or administration handling. All requests enter the Worker

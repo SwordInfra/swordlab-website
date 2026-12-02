@@ -7,7 +7,7 @@ export async function crxInstallRelease(request,env){
  if(request.method!=='GET')return fail(405,'method_not_allowed');
  if(env.ORNA_CRX_INSTALL_ENABLED!=='true')return fail(404,'crx_not_available');
  const path=new URL(request.url).pathname;
- const browser=path===prefix+'/profile/edge'?'edge':path===prefix+'/profile/chrome'?'chrome':null;
+ const browser=path===prefix+'/profile/edge'?'edge':null;
  if(path!==prefix&&!browser)return fail(404,'not_found');
  try{
   const store=env.DOWNLOADS,id=env.ORNA_CRX_EXTENSION_ID;
@@ -16,7 +16,7 @@ export async function crxInstallRelease(request,env){
   if(!object||!Number.isSafeInteger(object.size)||object.size<=0||object.size>4096)return fail(503,'crx_unavailable');
   const xml=await object.text(),release=parseCrxUpdate(xml,id);
   if(!release)return fail(503,'crx_unavailable');
-  const keys=[release.url.slice('https://assets.swordlab.dev/'.length),...['edge','chrome'].map(b=>'orna/crx/profiles/Orna-'+b+'.mobileconfig')];
+  const keys=[release.url.slice('https://assets.swordlab.dev/'.length),'orna/crx/profiles/Orna-edge.mobileconfig'];
   const objects=await Promise.all(keys.map(key=>store.head(key)));
   if(objects.some((o,i)=>!validDownloadObject(o,keys[i])))return fail(503,'crx_unavailable');
   if(path===prefix)return Response.json(release,{headers});

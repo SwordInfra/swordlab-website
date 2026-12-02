@@ -5,7 +5,7 @@ const release={id,version,url:'https://assets.swordlab.dev/orna/crx/releases/'+h
 const endpoint='**/api/products/orna/install/crx';
 const ua='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
 export async function testCrxWizard(browser,url){
- for(const [kind,width] of [['edge',1440],['chrome',375]]){
+ for(const [kind,width] of [['edge',1440],['edge',375]]){
   const page=await browser.newPage({viewport:{width,height:900},userAgent:ua+(kind==='edge'?' Edg/158.0.0.0':''),colorScheme:'dark',acceptDownloads:true});
   let profileFailed=true,available=true,profileCalls=0,packageCalls=0,legacyCalls=0;
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -30,7 +30,7 @@ export async function testCrxWizard(browser,url){
   const screenshot=async name=>{
    await step(name).waitFor();
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+kind+' '+name);
-   await page.screenshot({path:'artifacts/orna-crx-'+kind+'-'+name+'.png',fullPage:true});
+   await page.screenshot({path:'artifacts/orna-crx-'+kind+'-'+width+'-'+name+'.png',fullPage:true});
   };
   await page.goto(url+'/products/orna/download/?test=strip-me');
   await screenshot('download');
@@ -63,7 +63,7 @@ export async function testCrxWizard(browser,url){
   await screenshot('done');
   assert.equal(await page.locator('#crx-installed-version').innerText(),'Version '+version+' · Verified');
   await page.getByRole('button',{name:'Switch to light mode'}).click();
-  await page.screenshot({path:'artifacts/orna-crx-'+kind+'-done-light.png',fullPage:true});
+  await page.screenshot({path:'artifacts/orna-crx-'+kind+'-'+width+'-done-light.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light');
   assert.ok(await page.evaluate(()=>window.ornaCalls.every(c=>c.target==='a'.repeat(32)&&c.msg.type==='orna-crx-install-status')));
   assert.equal(profileCalls,2);assert.equal(packageCalls,2);assert.equal(legacyCalls,0);
@@ -80,7 +80,16 @@ export async function testCrxWizard(browser,url){
   await page.close();
   console.log('CRX install wizard passed:',kind,width);
  }
- const windows=await browser.newPage({userAgent:ua.replace('Macintosh; Intel Mac OS X 10_15_7','Windows NT 10.0; Win64; x64')});
+ const unsupported=await browser.newPage({userAgent:ua});
+ let unsupportedCalls=0;
+ await unsupported.route('**/api/products/orna/install/**',r=>{unsupportedCalls++;return r.abort();});
+ await unsupported.goto(url+'/products/orna/download/');
+ await unsupported.getByRole('heading',{name:'Open this page in Microsoft Edge on your Mac'}).waitFor();
+ assert.equal(await unsupported.locator('[data-crx-step="unsupported"]').isVisible(),true);
+ assert.equal(await unsupported.locator('#crx-install-link').isVisible(),false);
+ assert.equal(unsupportedCalls,0);
+ await unsupported.close();
+ const windows=await browser.newPage({userAgent:(ua+' Edg/158.0.0.0').replace('Macintosh; Intel Mac OS X 10_15_7','Windows NT 10.0; Win64; x64')});
  let calls=0;await windows.route('**/api/products/orna/install/**',r=>{calls++;return r.abort();});
  await windows.goto(url+'/products/orna/download/');
  await windows.getByRole('heading',{name:'Windows installation is coming soon'}).waitFor();

@@ -1,7 +1,7 @@
 import {AwsClient} from 'aws4fetch';
 
 const artifact=/^orna\/crx\/releases\/[a-f0-9]{64}\/Orna-[0-9]+(?:\.[0-9]+){2}\.crx$/;
-const profile=/^orna\/crx\/profiles\/Orna-(?:edge|chrome)\.mobileconfig$/;
+const profile=/^orna\/crx\/profiles\/Orna-edge\.mobileconfig$/;
 const fixtureArtifact=/^orna\/crx-ci\/[a-f0-9]{32}\/Orna-[0-9]+(?:\.[0-9]+){2}\.crx$/;
 const fixtureProfile=/^orna\/crx-ci\/[a-f0-9]{32}\/Orna-(?:edge|chrome)\.mobileconfig$/;
 export const validDirectDownload=key=>typeof key==='string'&&(artifact.test(key)||profile.test(key)||fixtureArtifact.test(key)||fixtureProfile.test(key));
