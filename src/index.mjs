@@ -6,7 +6,7 @@ import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna
 import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
-import { SAFARI_REDIRECT, authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension } from './shared/auth/extension.mjs';
+import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension } from './shared/auth/extension.mjs';
 import {profilePatch,passwordPatch,PROFILE_BODY_LIMIT} from './shared/auth/profile.mjs';
 const authPaths = new Set(['sign-up/email','sign-in/email','sign-out','get-session','verify-email','send-verification-email','request-password-reset','reset-password','update-user','change-password']);
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
@@ -80,14 +80,6 @@ async function handle(request,env,ctx) {
     const headers=new Headers(response.headers);
     headers.set('Cache-Control','no-store');headers.set('X-Robots-Tag','noindex, nofollow');
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
-  }
-  if(path===new URL(SAFARI_REDIRECT).pathname){
-    if(origin!==new URL(SAFARI_REDIRECT).origin)return error(403,'invalid_origin');
-    if(!['GET','HEAD'].includes(request.method))return error(405,'method_not_allowed');
-    // The code stays in the URL fragment. No assets, script or external requests.
-    return new Response(request.method==='HEAD'?null:'<!doctype html><html lang="en"><meta charset="utf-8"><title>Orna · Sign in</title><h1>Return to Orna</h1><p>Return to the extension to finish signing in. You can close this tab once connected.</p></html>',{headers:{
-      'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-    }});
   }
   if(!path.startsWith('/api/'))return env.ASSETS.fetch(request);
   if(path==='/api/products/orna/download/macos')return downloadMacOS(request,env.DOWNLOADS);

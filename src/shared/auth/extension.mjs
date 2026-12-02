@@ -4,15 +4,13 @@ export const digest = async value => base64url(new Uint8Array(await crypto.subtl
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const verifierPattern = /^[A-Za-z0-9._~-]{43,128}$/;
 const clientIdPattern = /^[a-p]{32}$/;
-export const SAFARI_CLIENT='orna-safari';
-export const SAFARI_REDIRECT='https://swordlab.dev/account/orna-safari-callback/';
 // Store identity verification is deferred until the official Chrome/Edge IDs
 // are assigned (issue #22). Keep the ID format and exact callback binding.
 function validClientId(id) {
-  return typeof id === 'string' && (clientIdPattern.test(id)||id===SAFARI_CLIENT);
+  return typeof id === 'string' && clientIdPattern.test(id);
 }
 function validRedirect(id,redirect){
-  return validClientId(id)&&redirect===(id===SAFARI_CLIENT?SAFARI_REDIRECT:`https://${id}.chromiumapp.org/swordlab`);
+  return validClientId(id)&&redirect===`https://${id}.chromiumapp.org/swordlab`;
 }
 // Keep the exact redirect and PKCE checks independent of server readiness.
 export function authorizationFailure(input) {
@@ -31,8 +29,7 @@ export async function issueCode(db, input, sessionId, now = Date.now()) {
     db.prepare('INSERT INTO extension_code VALUES (?, ?, ?, ?, ?, ?)').bind(await digest(code), input.client_id, input.redirect_uri, input.code_challenge, sessionId, now+120000)
   ]);
   const redirect = new URL(input.redirect_uri);
-  if(input.client_id===SAFARI_CLIENT)redirect.hash=new URLSearchParams({code,state:input.state}).toString();
-  else{redirect.searchParams.set('code',code);redirect.searchParams.set('state',input.state);}
+  redirect.searchParams.set('code',code);redirect.searchParams.set('state',input.state);
   return redirect.href;
 }
 export async function exchangeCode(db, input, now=Date.now()) {

@@ -56,19 +56,6 @@ after Chrome and Edge store approval and before wider public availability.
 Codes are hashed in D1 and consumed atomically, only with the matching client,
 redirect and verifier.
 
-Safari does not implement the Chromium identity API. The public client
-`orna-safari` uses the one exact HTTPS callback
-`https://swordlab.dev/account/orna-safari-callback/` in a normal browser tab.
-The authorization code and state are returned in the URL fragment (not a
-request query). The callback has no scripts or external resources and uses
-no-store, no-referrer, and a restrictive CSP. The extension must bind the
-callback to its initiated tab, state and PKCE verifier; the server still
-requires explicit consent, a verified web session and atomic single-use
-code exchange. This public client identifier is not installation attestation.
-No arbitrary redirects, weakened Chromium ID validation, native app, new
-API or database migration are needed. Safari production availability still
-requires extension-side implementation and real-browser verification.
-
 `POST /api/orna/v1/account/token` returns an opaque, scoped token
 after successful exchange. `GET /api/orna/v1/account/me` returns identity
 only; `POST /api/orna/v1/account/logout` revokes the extension token.
