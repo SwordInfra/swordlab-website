@@ -65,6 +65,19 @@ export function windowsAuthorizationCommands({id,account}){
  const command=parts=>'& { '+[...common,...parts].join('; ')+' }';
  return {apply:command(apply),remove:command(remove)};
 }
+export function windowsAuthorizationFile(metadata,action){
+ if(action!=='apply'&&action!=='remove')throw Error('Invalid authorization action');
+ const command=windowsAuthorizationCommands(metadata)[action];
+ if(/["%\r\n]/.test(command))throw Error('Invalid authorization command');
+ return ['@echo off','title Orna authorization - SwordLab','echo SwordLab - Orna','echo.', '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "'+command+'"','if errorlevel 1 (','  echo.','  echo Authorization could not be completed. No conflicting policies should be overwritten.','  pause','  exit /b 1',')','echo.','echo Return to the Orna installation page.','timeout /t 3 /nobreak >nul','exit /b 0',''].join('\r\n');
+}
+export async function readWindowsAuthorization(response,metadata,action){
+ const filename=action==='remove'?'Orna-remove-authorization.cmd':'Orna-authorize.cmd';
+ if(!response.ok||response.headers.get('content-type')!=='application/octet-stream'||response.headers.get('content-disposition')!=='attachment; filename="'+filename+'"')throw Error('Authorization download failed');
+ const body=await response.text();
+ if(body!==windowsAuthorizationFile(metadata,action))throw Error('Unexpected authorization file');
+ return body;
+}
 const cmp=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]-y[i];}return 0;};
 export function probeCrx(api,browser,release,{timeout=2500}={}){
  return new Promise(resolve=>{
@@ -152,15 +165,23 @@ export async function initCrxInstall(doc=document,win=window){
  }
  async function downloadProfile(){
   if(!release||profileBusy)return;
-  if(isWindows){
-   const a=doc.createElement('a');a.href=RELEASE_ENDPOINT+'/windows/authorize.cmd';a.download='Orna-authorize.cmd';doc.body.append(a);a.click();a.remove();
-   show('approve');return;
-  }
   profileBusy=true;
   const token=generation,button=by('crx-download-profile'),again=by('crx-download-again');
   button.disabled=true;again.disabled=true;
   by('crx-download-error').hidden=true;by('crx-approve-error').hidden=true;
   try{
+   if(isWindows){
+    // Only the small, same-origin authorization file is buffered. The signed
+    // CRX and macOS profile still use their original native download paths.
+    const response=await win.fetch(RELEASE_ENDPOINT+'/windows/authorize.cmd',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
+    const body=await readWindowsAuthorization(response,release,'apply');
+    if(token!==generation)return;
+    const url=win.URL.createObjectURL(new win.Blob([body],{type:'application/octet-stream'}));
+    try{
+     const a=doc.createElement('a');a.href=url;a.download='Orna-authorize.cmd';doc.body.append(a);a.click();a.remove();
+    }finally{win.setTimeout(()=>win.URL.revokeObjectURL(url),1000);}
+    show('approve');return;
+   }
    const response=await win.fetch(RELEASE_ENDPOINT+'/profile/'+browser,{cache:'no-store',signal:AbortSignal.timeout(10000)});
    if(!response.ok)throw Error('Profile authorization failed');
    const {url}=await response.json();

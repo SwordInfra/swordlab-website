@@ -71,7 +71,7 @@
             <strong id="crx-profile-name">Orna-edge.mobileconfig</strong>
             <small class="crx-macos-only">One-time authorization</small><small class="crx-windows-only">Current user only · No companion app</small>
           </div>
-          <p id="crx-download-error" class="crx-error" role="alert" hidden>Unable to download the profile. Please try again.</p>
+          <p id="crx-download-error" class="crx-error" role="alert" hidden>Unable to download authorization. Please try again.</p>
           <button id="crx-download-profile" class="primary crx-primary" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg><span class="crx-macos-only">Download Profile</span><span class="crx-windows-only">Download Authorization</span></button>
           <div class="crx-secondary crx-secondary-centered"><span>Already authorized?</span> <button type="button" data-crx-go="install">Skip this step</button></div>
           <details class="crx-permissions crx-macos-only"><summary>What does this profile do?</summary><p>It allows installation of Orna from SwordLab in your selected browser. macOS requires your approval, and your browser may show a managed-policy notice. The profile is removable; it does not enroll your Mac in MDM or force-install Orna.</p></details>
@@ -95,7 +95,7 @@
             <div class="crx-policy-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-4"/></svg><div><strong>One-time authorization</strong><small>Only your current user’s Orna policies are configured. No companion app or forced installation. Existing conflicting policies stop the setup.</small></div></div>
           </div>
           <p class="crx-note crx-macos-only">Once you have installed the profile, continue to the next step.</p>
-          <p id="crx-approve-error" class="crx-error crx-macos-only" role="alert" hidden>Unable to download the profile. Please try again.</p>
+          <p id="crx-approve-error" class="crx-error" role="alert" hidden>Unable to download authorization. Please try again.</p>
           <button class="primary crx-primary" data-crx-go="install" type="button">Next <span aria-hidden="true">→</span></button>
           <div class="crx-secondary"><button type="button" data-crx-go="download">← Back</button><button id="crx-download-again" type="button">Download again</button></div>
         </div>

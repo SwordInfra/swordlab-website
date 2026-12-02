@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {detectCrxPlatform,detectCrxBrowser,windowsAuthorizationCommands} from '../public/assets/orna-crx-install.js';
+import {detectCrxPlatform,detectCrxBrowser,windowsAuthorizationCommands,windowsAuthorizationFile,readWindowsAuthorization} from '../public/assets/orna-crx-install.js';
 import {crxInstallRelease} from '../src/products/orna/crx-install.mjs';
 import {downloadEnv,downloadObject} from './fixtures/download-signing.mjs';
 const id='a'.repeat(32),account='b'.repeat(32),version='0.0.58',url='https://assets.swordlab.dev/orna/crx/releases/'+'c'.repeat(64)+'/Orna-'+version+'.crx';
@@ -65,4 +65,20 @@ test('Windows attachment routes serve only generated authorization files',async(
   assert.equal((await crxInstallRelease(new Request(base+route,{method:'POST'}),env)).status,405);
  }
  assert.equal((await crxInstallRelease(new Request(base+'unrecognized.cmd'),env)).status,404);
+});
+
+
+test('Windows authorization download rejects HTTP errors, HTML, wrong filename and altered script',async()=>{
+ const metadata={id,account};
+ const body=windowsAuthorizationFile(metadata,'apply');
+ const headers={'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="Orna-authorize.cmd"'};
+ assert.equal(await readWindowsAuthorization(new Response(body,{headers}),metadata,'apply'),body);
+ for(const response of [
+  new Response(body,{headers,status:503}),
+  new Response(body,{headers:{...headers,'Content-Type':'text/html'}}),
+  new Response(body,{headers:{...headers,'Content-Disposition':'attachment; filename="wrong.cmd"'}}),
+  new Response('<html>Not found</html>',{headers}),
+  new Response(body+'echo unexpected\r\n',{headers}),
+  new Response(windowsAuthorizationFile({id:'d'.repeat(32),account},'apply'),{headers})
+ ])await assert.rejects(()=>readWindowsAuthorization(response,metadata,'apply'));
 });

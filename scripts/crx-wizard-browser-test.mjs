@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {windowsAuthorizationFile} from '../public/assets/orna-crx-install.js';
 
 const id='a'.repeat(32),version='0.0.57',hash='b'.repeat(64);
 const release={id,version,url:'https://assets.swordlab.dev/orna/crx/releases/'+hash+'/Orna-'+version+'.crx'};
@@ -13,7 +15,8 @@ export async function testCrxWizard(browser,url){
   await page.route('**/api/products/orna/download/**',r=>{legacyCalls++;return r.fulfill({status:500});});
   await page.route(endpoint,r=>available?r.fulfill({json:release}):r.fulfill({status:503}));
   await page.route(endpoint+'/windows',r=>available?r.fulfill({json:{...release,account:'a'.repeat(32)}}):r.fulfill({status:503}));
-  await page.route(endpoint+'/windows/authorize.cmd',r=>{profileCalls++;return r.fulfill({status:200,headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename=Orna-authorize.cmd'},body:'test authorization'});});
+  const authorization=windowsAuthorizationFile({id,account:'a'.repeat(32)},'apply');
+  await page.route(endpoint+'/windows/authorize.cmd',r=>{profileCalls++;return profileFailed?r.fulfill({status:503}):r.fulfill({status:200,headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename="Orna-authorize.cmd"'},body:authorization});});
   const directProfile='https://'+'a'.repeat(32)+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/profiles/Orna-'+kind+'.mobileconfig?X-Amz-Expires=600&X-Amz-Signature='+'b'.repeat(64);
   await page.route(endpoint+'/profile/'+kind,r=>{profileCalls++;return profileFailed?r.fulfill({status:503}):r.fulfill({json:{url:directProfile}});});
   await page.route(directProfile,r=>r.fulfill({status:200,headers:{'content-type':'application/x-apple-aspen-config','content-disposition':'attachment; filename=Orna-'+kind+'.mobileconfig'},body:'test profile'}));
@@ -49,11 +52,14 @@ export async function testCrxWizard(browser,url){
   await step('install').getByRole('button',{name:'Back'}).click();
   await step('download').waitFor();
   assert.equal(profileCalls,0);
-  if(!isWindows){await page.locator('#crx-download-profile').click();
+  await page.locator('#crx-download-profile').click();
   await page.locator('#crx-download-error').waitFor();
-  assert.ok(await step('download').isVisible());}
+  assert.ok(await step('download').isVisible());
   profileFailed=false;
-  const profile=page.waitForEvent('download');await page.locator('#crx-download-profile').click();assert.equal((await profile).suggestedFilename(),isWindows?'Orna-authorize.cmd':'Orna-'+kind+'.mobileconfig');
+  const profile=page.waitForEvent('download');await page.locator('#crx-download-profile').click();const file=await profile;
+  assert.equal(file.suggestedFilename(),isWindows?'Orna-authorize.cmd':'Orna-'+kind+'.mobileconfig');
+  assert.equal(await file.failure(),null);
+  if(isWindows)assert.equal(await readFile(await file.path(),'utf8'),authorization);
   await screenshot('approve');
   await page.reload();await step('approve').waitFor();
   const next=step('approve').getByRole('button',{name:'Next'});
@@ -83,7 +89,7 @@ export async function testCrxWizard(browser,url){
   await page.screenshot({path:'artifacts/orna-crx-'+platform+'-'+width+'-done-light.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light');
   assert.ok(await page.evaluate(()=>window.ornaCalls.every(c=>c.target==='a'.repeat(32)&&c.msg.type==='orna-crx-install-status')));
-  assert.equal(profileCalls,isWindows?1:2);assert.equal(packageCalls,2);assert.equal(legacyCalls,0);
+  assert.equal(profileCalls,2);assert.equal(packageCalls,2);assert.equal(legacyCalls,0);
   assert.deepEqual(errors,[]);
   // Existing and older installation states must be discovered, not assumed
   // from a session flag. Install startup uses the exact running identity.

@@ -1,4 +1,4 @@
-import {parseCrxUpdate,windowsAuthorizationCommands} from '../../../public/assets/orna-crx-install.js';
+import {parseCrxUpdate,windowsAuthorizationFile} from '../../../public/assets/orna-crx-install.js';
 import {downloadSigningReady,signDownload,validDownloadObject} from './download-signing.mjs';
 const prefix='/api/products/orna/install/crx';
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
@@ -25,12 +25,8 @@ export async function crxInstallRelease(request,env){
    const metadata={...release,account:env.ORNA_DOWNLOADS_R2_ACCOUNT_ID};
    if(path===prefix+'/windows')return Response.json(metadata,{headers});
    const remove=path.endsWith('/remove.cmd');
-   const command=windowsAuthorizationCommands(metadata)[remove?'remove':'apply'];
-   // All dynamic fields are strict hex/extension IDs. Reject CMD metacharacters
-   // that could break the quoted PowerShell argument; do not use encoded commands.
-   if(/[\"%\r\n]/.test(command))return fail(503,'crx_unavailable');
    const filename=remove?'Orna-remove-authorization.cmd':'Orna-authorize.cmd';
-   const body=['@echo off','title Orna authorization - SwordLab','echo SwordLab - Orna','echo.', '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "'+command+'"','if errorlevel 1 (','  echo.','  echo Authorization could not be completed. No conflicting policies should be overwritten.','  pause','  exit /b 1',')','echo.','echo Return to the Orna installation page.','timeout /t 3 /nobreak >nul','exit /b 0',''].join('\r\n');
+   const body=windowsAuthorizationFile(metadata,remove?'remove':'apply');
    return new Response(body,{headers:{...headers,'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+filename+'"'}});
   }
   if(path===prefix)return Response.json(release,{headers});
