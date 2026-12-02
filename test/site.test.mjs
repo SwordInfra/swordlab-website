@@ -167,9 +167,26 @@ test('installation has a single browser-native wizard and no legacy installer en
   assert.doesNotMatch(download,/Load unpacked|Enable Developer mode|Choose installation folder|orna-install\.js/);
   for(const state of ['download','approve','install','verify','done','error','mismatch','unavailable','unsupported'])assert.match(download,new RegExp('data-crx-step="'+state+'"'));
   assert.match(download,/id="crx-download-profile" class="primary crx-primary"/);
-  assert.match(download,/class="primary crx-primary" data-crx-go="install" type="button">Next/);
+  assert.match(download,/class="secondary" data-crx-go="install" type="button">Next/);
   assert.match(download,/id="crx-install-link" class="primary crx-primary" referrerpolicy="no-referrer-when-downgrade">Install Orna <span id="crx-release-version"/);
   assert.doesNotMatch(await read('assets/site.js'),/downloadPlatforms/);
+});
+
+test('profile approval offers a direct System Settings link and a manual fallback', async () => {
+  const html=await read('products/orna/download/index.html');
+  const approval=html.slice(html.indexOf('data-crx-step="approve"'),html.indexOf('data-crx-step="install"'));
+  assert.match(approval,/href="x-apple\.systempreferences:com\.apple\.Profiles-Settings\.extension"/);
+  assert.match(approval,/Open System Settings/);
+  assert.match(approval,/System Settings → General → <strong>Device Management<\/strong>/);
+  assert.match(approval,/<\/ol>[\s\S]*?<div class="crx-approval-actions">\s*<a class="primary" href="x-apple\.systempreferences:[^"]+"[\s\S]*?<\/a>\s*<button class="secondary" data-crx-go="install"/);
+  assert.equal([...approval.matchAll(/<li>/g)].length,3);
+  assert.doesNotMatch(approval.slice(approval.indexOf('<ol'),approval.indexOf('</ol>')),/<(?:a|button)\b/);
+  assert.doesNotMatch(approval,/Complete the authorization|Once you have installed|Download again|crx-download-again/);
+  assert.match(approval,/<button type="button" data-crx-go="download">← Back<\/button>/);
+  assert.doesNotMatch(await read('assets/orna-crx-install.js'),/crx-download-again|crx-approve-error/);
+  assert.match(approval,/older macOS versions, search for Profiles/);
+  const doc=await read('products/orna/documentation/index.html');
+  assert.match(doc,/System Settings → General → Device Management/);
 });
 
 test('download navigation is product-scoped and the new installation page has browser guidance', async () => {

@@ -78,16 +78,16 @@
         </div>
         <div data-crx-step="approve" class="crx-step" hidden>
           <h2 tabindex="-1">Install the profile</h2>
-          <p>Complete the authorization in macOS System Settings.</p>
-          <ol class="crx-instructions">
-            <li><span>1</span><div>Open the downloaded profile.</div></li>
-            <li><span>2</span><div>Open <strong>System Settings → Device Management</strong> (or search for Profiles on older macOS versions).</div></li>
-            <li><span>3</span><div>Select the Orna profile, review the settings and approve installation.</div></li>
+          <ol class="crx-instructions crx-profile-instructions">
+            <li><span>1</span><div><strong>Open the downloaded profile</strong><small>Orna-edge.mobileconfig</small></div></li>
+            <li><span>2</span><div><strong>Open Device Management</strong><div class="crx-settings-path">System Settings → General → <strong>Device Management</strong></div><small>On older macOS versions, search for Profiles.</small></div></li>
+            <li><span>3</span><div><strong>Install the Orna profile</strong><small>Select Orna, review the profile and click Install.</small></div></li>
           </ol>
-          <p class="crx-note">Once you have installed the profile, continue to the next step.</p>
-          <p id="crx-approve-error" class="crx-error" role="alert" hidden>Unable to download the profile. Please try again.</p>
-          <button class="primary crx-primary" data-crx-go="install" type="button">Next <span aria-hidden="true">→</span></button>
-          <div class="crx-secondary"><button type="button" data-crx-go="download">← Back</button><button id="crx-download-again" type="button">Download again</button></div>
+          <div class="crx-approval-actions">
+            <a class="primary" href="x-apple.systempreferences:com.apple.Profiles-Settings.extension"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9 7 7m10 10 2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/><circle cx="12" cy="12" r="8"/></svg>Open System Settings</a>
+            <button class="secondary" data-crx-go="install" type="button">Next <span aria-hidden="true">→</span></button>
+          </div>
+          <div class="crx-secondary"><button type="button" data-crx-go="download">← Back</button></div>
         </div>
         <div data-crx-step="install" class="crx-step" hidden>
           <h2 tabindex="-1">Install Orna</h2>

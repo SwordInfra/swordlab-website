@@ -107,11 +107,11 @@ export async function initCrxInstall(doc=document,win=window){
   else show('error');
  }
  async function downloadProfile(){
-  if(!release||profileBusy)return;
+  if(!release||profileBusy||state!=='download')return;
   profileBusy=true;
-  const token=generation,button=by('crx-download-profile'),again=by('crx-download-again');
-  button.disabled=true;again.disabled=true;
-  by('crx-download-error').hidden=true;by('crx-approve-error').hidden=true;
+  const token=generation,button=by('crx-download-profile');
+  button.disabled=true;
+  by('crx-download-error').hidden=true;
   try{
    const response=await win.fetch(RELEASE_ENDPOINT+'/profile/'+browser,{cache:'no-store',signal:AbortSignal.timeout(10000)});
    if(!response.ok)throw Error('Profile authorization failed');
@@ -124,11 +124,10 @@ export async function initCrxInstall(doc=document,win=window){
    a.href=url;a.referrerPolicy='no-referrer';doc.body.append(a);a.click();a.remove();
    show('approve');
   }catch{
-   if(token===generation)by(state==='approve'?'crx-approve-error':'crx-download-error').hidden=false;
-  }finally{profileBusy=false;button.disabled=false;again.disabled=false;}
+   if(token===generation)by('crx-download-error').hidden=false;
+  }finally{profileBusy=false;button.disabled=false;}
  }
  by('crx-download-profile').addEventListener('click',downloadProfile);
- by('crx-download-again').addEventListener('click',downloadProfile);
  for(const el of root.querySelectorAll('[data-crx-go]'))el.addEventListener('click',()=>{if(release)show(el.dataset.crxGo);});
  by('crx-install-link').addEventListener('click',event=>{
   if(!release||state!=='install'){event.preventDefault();return;}

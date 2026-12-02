@@ -44,7 +44,24 @@ export async function testCrxWizard(browser,url){
   await screenshot('approve');
   await page.reload();await step('approve').waitFor();
   const next=step('approve').getByRole('button',{name:'Next'});
-  assert.equal(await next.evaluate(el=>Math.round(el.getBoundingClientRect().width)),await step('approve').evaluate(el=>Math.round(el.getBoundingClientRect().width)));
+  const openSettings=step('approve').getByRole('link',{name:'Open System Settings'});
+  assert.equal(await openSettings.getAttribute('href'),'x-apple.systempreferences:com.apple.Profiles-Settings.extension');
+  assert.equal(await openSettings.getAttribute('class'),'primary');
+  assert.equal(await next.getAttribute('class'),'secondary');
+  assert.match(await step('approve').locator('.crx-settings-path').innerText(),/System Settings → General → Device Management/);
+  const left=await openSettings.boundingBox(),right=await next.boundingBox();
+  assert.ok(left&&right&&Math.abs(left.width-right.width)<1&&Math.abs(left.y-right.y)<1&&left.x<right.x,'equal-width, side-by-side actions');
+  // Linux browser CI cannot launch macOS settings; exercise the page's native
+  // link and ensure that clicking it does not advance or reset the wizard.
+  await openSettings.evaluate(el=>el.addEventListener('click',event=>event.preventDefault(),{once:true}));
+  await openSettings.click();assert.ok(await step('approve').isVisible());
+  assert.equal(await step('approve').getByRole('button',{name:'Download again'}).count(),0);
+  await step('approve').getByRole('button',{name:'Back'}).click();
+  await step('download').waitFor();
+  const redownload=page.waitForEvent('download');
+  await page.locator('#crx-download-profile').click();
+  assert.equal((await redownload).suggestedFilename(),'Orna-'+kind+'.mobileconfig');
+  await step('approve').waitFor();
   await next.click();await screenshot('install');
   assert.equal(await page.locator('#crx-release-version').innerText(),'v'+version);
   assert.equal(await page.locator('#crx-install-link').getAttribute('href'),release.url);
@@ -66,7 +83,7 @@ export async function testCrxWizard(browser,url){
   await page.screenshot({path:'artifacts/orna-crx-'+kind+'-'+width+'-done-light.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light');
   assert.ok(await page.evaluate(()=>window.ornaCalls.every(c=>c.target==='a'.repeat(32)&&c.msg.type==='orna-crx-install-status')));
-  assert.equal(profileCalls,2);assert.equal(packageCalls,2);assert.equal(legacyCalls,0);
+  assert.equal(profileCalls,3);assert.equal(packageCalls,2);assert.equal(legacyCalls,0);
   assert.deepEqual(errors,[]);
   // Existing and older installation states must be discovered, not assumed
   // from a session flag. Install startup uses the exact running identity.

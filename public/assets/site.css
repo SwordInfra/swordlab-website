@@ -473,6 +473,15 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .crx-instructions li { display:flex; align-items:flex-start; gap:12px; padding:12px 0; font-size:14px; }
 .crx-instructions li+li { border-top:1px solid var(--line); }
 .crx-instructions li > span { display:grid; place-items:center; flex:none; width:25px; height:25px; color:var(--accent); background:var(--accent-soft); border:1px solid var(--line-strong); border-radius:50%; font-size:12px; font-weight:650; }
+.crx-profile-instructions li > div { flex:1; min-width:0; }
+.crx-profile-instructions li > div > strong { display:block; font-weight:650; }
+.crx-profile-instructions small { display:block; margin-top:4px; color:var(--muted); font-size:12px; line-height:1.55; overflow-wrap:anywhere; }
+.crx-settings-path { margin-top:5px; font-size:12px; line-height:1.6; overflow-wrap:anywhere; }
+.crx-settings-path strong { font-weight:650; }
+.crx-approval-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:20px; }
+.crx-approval-actions > .primary,.crx-approval-actions > .secondary { width:100%; min-width:0; min-height:48px; padding:10px 8px; gap:7px; font-size:13px; line-height:1.3; text-align:center; white-space:normal; }
+.crx-approval-actions > .secondary { color:var(--accent); border-color:var(--accent); }
+.crx-approval-actions svg { flex:none; width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; }
 .crx-step .crx-note { font-size:12px; margin:12px 0 0; }
 .crx-centered { text-align:center; }
 .crx-centered .crx-primary { margin-top:24px; }
