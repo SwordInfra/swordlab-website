@@ -39,3 +39,18 @@ test('Windows signed feed and immutable EXE are exposed, not arbitrary R2 keys',
   assert.match(response.headers.get('cache-control'),/immutable/);
   for(const path of ['/orna/windows/latest.exe','/orna/windows/releases/'+hash+'/bad.exe','/orna/windows/releases/'+hash+'/Orna-Installer-1.0.0.dmg'])assert.equal((await fetch(path)).status,404);
 });
+
+test('same-origin browser installer serves only the existing signed extension release objects',async()=>{
+ const {default:site}=await import('../src/index.mjs');
+ const hash='b'.repeat(64),key='orna/extension/releases/'+hash+'/Orna-Extension-0.0.55.zip';
+ const prefix='https://swordlab.dev/api/products/orna/install/';
+ const seen=[];
+ const env={DOWNLOADS:{get:async k=>{seen.push(k);return {size:3,body:'zip'}},head:async k=>{seen.push(k);return {size:3}}}};
+ const call=(path,method='GET')=>site.fetch(new Request(prefix+path,{method}),env);
+ assert.equal((await call('update.json')).headers.get('cache-control'),'no-store');
+ assert.equal((await call('releases/'+hash+'/Orna-Extension-0.0.55.zip')).headers.get('content-type'),'application/zip');
+ assert.equal((await call('releases/'+hash+'/Orna-Extension-0.0.55.zip','HEAD')).headers.get('content-length'),'3');
+ assert.equal((await call('update.json','POST')).status,405);
+ for(const path of ['latest.zip','releases/'+hash+'/Orna-Installer-0.0.55.zip','releases/'+hash+'/private.txt','macos/latest.dmg'])assert.equal((await call(path)).status,404);
+ assert.deepEqual(seen,['orna/extension/update.json',key,key]);
+});
