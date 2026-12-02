@@ -75,24 +75,28 @@ All changes must use a dedicated branch and a pull request targeting `main`. Nev
 ## Orna installation (CRX3)
 
 The dedicated [Install page](https://swordlab.dev/products/orna/download/) is a
-single browser-native wizard. It detects Microsoft Edge on macOS, downloads the
-appropriate removable configuration profile, guides explicit macOS approval
-with a prominent Next button, then starts browser-native installation using the
-official immutable CRX URL. The running extension is verified against the
-published ID, browser, channel and version. No account is required.
-
-The page does not expose any legacy installer download, developer-mode setup,
-or folder picker. Windows shows an unavailable state until the native Windows
-flow is accepted in SwordInfra/Orna#165. CRX3 is the only public installation and update channel.
+single browser-native wizard. It detects Microsoft Edge and the desktop OS.
+macOS downloads the existing removable profile; Windows downloads a one-time
+authorization command file that users open explicitly. The Windows file checks
+for conflicting policy values, writes only the exact current-user policy keys,
+does not request elevation or install a companion app, and offers a removal
+file. A webpage cannot execute local commands or modify the registry itself.
+Windows may show download or execution warnings; do not bypass device policy.
+Other platforms show an unsupported state, without installation instructions.
+Both supported platforms share the same immutable CRX and exact runtime
+verification. No account, developer mode, legacy installer or folder picker
+is required. The Windows Server 2025 native Edge acceptance passed
+[run 46902998618](https://github.com/SwordInfra/Orna/actions/runs/46902998618);
+consumer Windows 11 acceptance remains outstanding.
 
 The same-origin GET `/api/products/orna/install/crx` reads the R2 update XML
-and checks that its app ID matches the independently configured
-`ORNA_CRX_EXTENSION_ID` Worker variable. The versioned CRX and Edge profile
-must exist. Browser-specific profile authorization uses
-`/api/products/orna/install/crx/profile/edge` and returns a short-lived
-R2 GET URL. The browser downloads the profile directly, without Worker body I/O. Only when
-`ORNA_CRX_INSTALL_ENABLED=true` is configured does the endpoint expose the
-channel. Missing or invalid release artifacts leave installation unavailable (no old installer fallback).
+and validates the pinned ID and published CRX and macOS profile.
+`/profile/edge` returns a short-lived R2 GET URL for the existing profile.
+`/api/products/orna/install/crx/windows` checks the CRX independently of the
+macOS profile. The `/windows/authorize.cmd` and `/windows/remove.cmd` routes
+return small generated attachments using only the validated production ID and
+R2 account. They do not proxy CRX bytes. All routes fail closed if installation
+is disabled or the relevant release artifacts are invalid or missing.
 
 **Pre-release owner acceptance:** The repository owner has authorized enabling
 the official Edge install page to verify the real installation flow before

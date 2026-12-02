@@ -64,27 +64,38 @@
         </div>
         <div data-crx-step="download" class="crx-step" hidden>
           <h2 tabindex="-1">Authorize Orna</h2>
-          <p>Download the configuration profile to allow installation from SwordLab.</p>
+          <p class="crx-macos-only">Download the configuration profile to allow installation from SwordLab.</p>
+          <p class="crx-windows-only">Allow Edge to install Orna directly from SwordLab with a one-time authorization.</p>
           <div class="crx-visual crx-file">
             <svg viewBox="0 0 48 48" width="42" height="42" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4h17l9 9v23a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4zM28 4v10h10M15 21h16M15 27h12"/><path d="m31 34 4 4 8-8"/></svg>
             <strong id="crx-profile-name">Orna-edge.mobileconfig</strong>
-            <small>One-time authorization</small>
+            <small class="crx-macos-only">One-time authorization</small><small class="crx-windows-only">Current user only · No companion app</small>
           </div>
           <p id="crx-download-error" class="crx-error" role="alert" hidden>Unable to download the profile. Please try again.</p>
-          <button id="crx-download-profile" class="primary crx-primary" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Download Profile</button>
+          <button id="crx-download-profile" class="primary crx-primary" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg><span class="crx-macos-only">Download Profile</span><span class="crx-windows-only">Download Authorization</span></button>
           <div class="crx-secondary crx-secondary-centered"><span>Already authorized?</span> <button type="button" data-crx-go="install">Skip this step</button></div>
-          <details class="crx-permissions"><summary>What does this profile do?</summary><p>It allows installation of Orna from SwordLab in your selected browser. macOS requires your approval, and your browser may show a managed-policy notice. The profile is removable; it does not enroll your Mac in MDM or force-install Orna.</p></details>
+          <details class="crx-permissions crx-macos-only"><summary>What does this profile do?</summary><p>It allows installation of Orna from SwordLab in your selected browser. macOS requires your approval, and your browser may show a managed-policy notice. The profile is removable; it does not enroll your Mac in MDM or force-install Orna.</p></details>
+          <details class="crx-permissions crx-windows-only"><summary>What does authorization change?</summary><p>It adds the exact Orna extension ID and SwordLab download sources to Edge’s current-user policies. It does not force-install extensions, disable browser security, or require device enrollment. Existing conflicting policies are not overwritten. Edge may show a managed-policy notice.</p></details>
         </div>
         <div data-crx-step="approve" class="crx-step" hidden>
-          <h2 tabindex="-1">Install the profile</h2>
-          <p>Complete the authorization in macOS System Settings.</p>
-          <ol class="crx-instructions">
+          <h2 tabindex="-1"><span class="crx-macos-only">Install the profile</span><span class="crx-windows-only">Authorize in Windows</span></h2>
+          <p class="crx-macos-only">Complete the authorization in macOS System Settings.</p>
+          <p class="crx-windows-only">Open the downloaded authorization file to allow Orna installation.</p>
+          <ol class="crx-instructions crx-macos-only">
             <li><span>1</span><div>Open the downloaded profile.</div></li>
             <li><span>2</span><div>Open <strong>System Settings → Device Management</strong> (or search for Profiles on older macOS versions).</div></li>
             <li><span>3</span><div>Select the Orna profile, review the settings and approve installation.</div></li>
           </ol>
-          <p class="crx-note">Once you have installed the profile, continue to the next step.</p>
-          <p id="crx-approve-error" class="crx-error" role="alert" hidden>Unable to download the profile. Please try again.</p>
+          <div class="crx-windows-only">
+            <ol class="crx-instructions">
+              <li><span>1</span><div><strong>Open Orna-authorize.cmd</strong><small>Find it in your browser’s downloads and open the file.</small></div></li>
+              <li><span>2</span><div><strong>Complete authorization</strong><small>Windows or Edge may ask for confirmation. Continue only if you trust SwordLab. Wait for “Orna authorization complete.”</small></div></li>
+              <li><span>3</span><div><strong>Return to this page</strong><small>After authorization completes, select Next. If Edge has not refreshed its policies, restart it first.</small></div></li>
+            </ol>
+            <div class="crx-policy-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-4"/></svg><div><strong>One-time authorization</strong><small>Only your current user’s Orna policies are configured. No companion app or forced installation. Existing conflicting policies stop the setup.</small></div></div>
+          </div>
+          <p class="crx-note crx-macos-only">Once you have installed the profile, continue to the next step.</p>
+          <p id="crx-approve-error" class="crx-error crx-macos-only" role="alert" hidden>Unable to download the profile. Please try again.</p>
           <button class="primary crx-primary" data-crx-go="install" type="button">Next <span aria-hidden="true">→</span></button>
           <div class="crx-secondary"><button type="button" data-crx-go="download">← Back</button><button id="crx-download-again" type="button">Download again</button></div>
         </div>
@@ -117,7 +128,8 @@
         <div data-crx-step="error" class="crx-step" hidden>
           <h2 tabindex="-1">Installation not confirmed</h2>
           <p>We couldn’t verify Orna in <span data-browser-name>Microsoft Edge</span>.</p>
-          <div class="crx-error crx-error-box"><strong>Check your configuration profile</strong><p>Make sure the Orna profile is installed and approved in System Settings. Reopen your browser if needed, and confirm the browser installation prompt.</p></div>
+          <div class="crx-error crx-error-box crx-macos-only"><strong>Check your configuration profile</strong><p>Make sure the Orna profile is installed and approved in System Settings. Reopen your browser if needed, and confirm the browser installation prompt.</p></div>
+          <div class="crx-error crx-error-box crx-windows-only"><strong>Check Windows authorization</strong><p>Make sure the authorization file completed successfully. Restart Edge if needed, then confirm the installation prompt.</p></div>
           <button class="primary crx-primary" data-crx-go="install" type="button">Try again <span aria-hidden="true">→</span></button>
           <div class="crx-secondary"><button data-crx-go="authorization" type="button">← Check authorization</button><button id="crx-retry" type="button">Check again</button></div>
         </div>
@@ -132,14 +144,18 @@
           <button id="crx-reload" class="primary crx-primary" type="button">Try again <span aria-hidden="true">↻</span></button>
         </div>
         <div data-crx-step="unsupported" class="crx-step crx-centered" hidden>
-          <h2 id="crx-unsupported-title" tabindex="-1">Open this page in Microsoft Edge on your Mac</h2>
-          <p id="crx-unsupported-text">Orna’s new installation is available for supported macOS browsers.</p>
+          <div class="crx-unsupported-symbol" aria-hidden="true"><svg viewBox="0 0 48 48"><rect x="6" y="9" width="36" height="26" rx="5"/><path d="M17 42h14m-7-7v7"/><circle cx="34" cy="29" r="9" fill="var(--surface)"/><path d="M34 25v8"/></svg></div>
+          <span id="crx-unsupported-device" class="crx-device-label" hidden></span>
+          <h2 id="crx-unsupported-title" tabindex="-1">This device isn’t supported yet</h2>
+          <p id="crx-unsupported-text">Orna is currently available on Microsoft Edge for macOS and Windows.</p>
           <div class="crx-supported"><span><img src="/assets/browser-edge.svg" width="24" height="24" alt="">Microsoft Edge</span></div>
+          <a id="crx-get-edge" class="primary crx-primary" href="https://www.microsoft.com/edge/download" hidden>Get Microsoft Edge <span aria-hidden="true">↗</span></a>
+          <p class="crx-note">Already have Edge? Open this page on a supported desktop device.</p>
         </div>
         <noscript><p>Enable JavaScript to install and verify Orna.</p></noscript>
       </div>
       <div id="crx-benefits" class="crx-benefits" hidden><span>✓ Automatic updates</span><span>✓ No developer mode</span><span>✓ No companion app</span></div>
-      <div class="crx-help"><a class="download-help" href="/products/orna/documentation/#installation">Installation help <span aria-hidden="true">↗</span></a></div>
+      <div class="crx-help"><a id="crx-remove-authorization" class="download-help crx-windows-only" hidden href="/api/products/orna/install/crx/windows/remove.cmd" download="Orna-remove-authorization.cmd">Remove authorization</a><a class="download-help" href="/products/orna/documentation/#installation">Installation help <span aria-hidden="true">↗</span></a></div>
     </section>
   </main>
   <footer class="shell footer"><div><a class="wordmark" href="/"><img src="/assets/swordlab.svg" width="26" height="26" alt=""><span class="brand-sword">Sword</span>Lab</a><p>Software, designed with humanity.</p></div><div class="footer-links"><a href="/products/orna/">Orna</a><a href="/privacy/">Privacy</a><a href="mailto:dj@swordlab.dev">Contact</a></div><small>© 2026 SwordLab</small></footer>

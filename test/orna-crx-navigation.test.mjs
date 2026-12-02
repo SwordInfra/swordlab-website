@@ -73,7 +73,7 @@ test('verification Back preserves the authorization path across refresh',async()
 });
 test('legacy install session with unknown authorization path returns to Authorize Orna',async()=>{
  const w=await wizard(new Map([[storageKey,JSON.stringify({state:'install',browser:'edge',id:release.id,version:release.version})]]));
- w.go('Back');assert.equal(w.state(),'download');
+ assert.equal(w.state(),'download');
 });
 test('failed verification can retry or return to the actual authorization screen',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});

@@ -22,6 +22,7 @@ test('internal links resolve and anchors exist', async () => {
   for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','privacy/index.html']) {
     const html = await read(page);
     for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+      if (link === '/api/products/orna/install/crx/windows/remove.cmd') continue; // Worker attachment route, covered by API tests.
       if (link.startsWith('/')) {
         const file = link.endsWith('/') ? link+'index.html' : link;
         await access(new URL('../public'+file, import.meta.url));
@@ -199,7 +200,7 @@ test('download navigation is product-scoped and the new installation page has br
   const doc=await read('products/orna/documentation/index.html');
   assert.match(doc,/id="installation"/);
   assert.match(doc,/Download Profile/);
-  assert.match(doc,/Windows installation through the new mechanism is not yet available/);
+  assert.match(doc,/Windows authorization file/);
   assert.match(doc,/not Apple-signed/);
   assert.match(doc,/Do not uninstall/);
   assert.doesNotMatch(doc,/Load unpacked|Developer mode/);
