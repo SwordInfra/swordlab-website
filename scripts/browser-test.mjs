@@ -309,6 +309,9 @@ try {
     await page.unroute('**/api/products/orna/download/macos');
     await page.unroute('**/api/products/orna/download/windows');
     await page.getByRole('link',{name:'Installation help',exact:false}).click();
+    // A navigation may have committed its URL before the document is parsed.
+    await page.waitForURL('**/products/orna/documentation/#installation',{waitUntil:'load'});
+    await page.locator('#installation').waitFor({state:'visible'});
     assert.ok(page.url().endsWith('/products/orna/documentation/#installation'));
     assert.ok(await page.locator('#installation').isVisible());
     assert.ok(await page.getByText('Some releases are not notarized by Apple.',{exact:false}).isVisible());
@@ -676,7 +679,9 @@ try {
     assert.ok(await page.locator('#macos-install').isVisible());
     assert.equal(await page.locator('[data-browser="'+kind+'"]').getAttribute('aria-pressed'),'true');
     assert.equal(await page.getByRole('link',{name:'Download setup tool'}).getAttribute('href'),'/api/products/orna/download/macos-setup');
-    assert.ok(await page.getByRole('link',{name:'Legacy installer',exact:false}).isVisible());
+    const legacyInstaller=page.getByRole('link',{name:'Legacy installer',exact:false});
+    await legacyInstaller.waitFor({state:'visible'});
+    assert.ok(await legacyInstaller.isVisible());
     await page.locator('[data-next="1"]').click();
     assert.equal(await page.locator('#web-extensions-url').inputValue(),kind+'://extensions/');
     await page.waitForFunction(()=>document.querySelector('#web-developer-image').naturalWidth>0);
