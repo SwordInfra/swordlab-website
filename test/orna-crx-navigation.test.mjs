@@ -36,6 +36,7 @@ async function wizard(storage=new Map(),runtime){
  return {storage,state:()=>root.dataset.state,download:()=>ids.get('crx-download-profile').click(),
   install:()=>ids.get('crx-install-link').click(),
   getStarted:()=>ids.get('crx-get-started').click(),openError:()=>ids.get('crx-open-error').hidden,
+  title:()=>ids.get('crx-done-title').textContent,action:()=>ids.get('crx-get-started-label').textContent,progressHidden:()=>ids.get('crx-progress').hidden,installedVersion:()=>ids.get('crx-installed-version').textContent,
   go(label){const c=controls.find(c=>c.step===root.dataset.state&&c.label.includes(label));assert.ok(c,'button '+label+' on '+root.dataset.state);return c.el.click();}};
 }
 
@@ -116,4 +117,25 @@ test('Get started opens the installed extension rather than documentation',async
  await w.getStarted();
  assert.equal(w.state(),'done');
  assert.equal(w.openError(),false);
+});
+
+
+test('revisiting the page shows an already installed view, not the install wizard',async()=>{
+ const runtime={sendMessage(id,message,reply){reply({ready:true,version:release.version,browser:'edge',id:release.id,channel:'crx'});}};
+ const w=await wizard(new Map(),runtime);
+ assert.equal(w.state(),'done');
+ assert.equal(w.title(),'Orna is installed');
+ assert.equal(w.action(),'Open Orna');
+ assert.equal(w.progressHidden(),true);
+ assert.equal(w.installedVersion(),'Version '+release.version+' · Verified');
+});
+
+test('resuming an in-flight installation retains the first-install success view',async()=>{
+ const runtime={sendMessage(id,message,reply){reply({ready:true,version:release.version,browser:'edge',id:release.id,channel:'crx'});}};
+ const storage=new Map([[storageKey,JSON.stringify({state:'verify',browser:'edge',id:release.id,version:release.version})]]);
+ const w=await wizard(storage,runtime);
+ assert.equal(w.state(),'done');
+ assert.equal(w.title(),'You’re all set!');
+ assert.equal(w.action(),'Get started');
+ assert.equal(w.progressHidden(),false);
 });

@@ -98,10 +98,14 @@ export async function initCrxInstall(doc=document,win=window){
   persist();
   if(focus)root.querySelector('[data-crx-step="'+state+'"] h2')?.focus({preventScroll:true});
  }
- function verified(result){
+ function verified(result,{alreadyInstalled=false}={}){
   by('crx-installed-version').textContent='Version '+result.version+' · Verified';
-  by('crx-done-title').textContent='You’re all set!';
+  by('crx-done-title').textContent=alreadyInstalled?'Orna is installed':'You’re all set!';
+  by('crx-get-started-label').textContent=alreadyInstalled?'Open Orna':'Get started';
+  by('crx-done-description').hidden=alreadyInstalled;
+  by('crx-done-note').hidden=alreadyInstalled;
   show('done');
+  if(alreadyInstalled)by('crx-progress').hidden=true;
  }
  function mismatch(result){
   by('crx-mismatch-title').textContent=result.status==='newer'?'A newer version is installed':'An update is available';
@@ -170,7 +174,10 @@ export async function initCrxInstall(doc=document,win=window){
   by('crx-install-link').href=release.url;by('crx-release-version').textContent='v'+release.version;
   let saved;try{saved=JSON.parse(win.sessionStorage.getItem(key));}catch{}
   const result=await probeCrx(win.chrome,browser,release);
-  if(result.status==='verified'){verified(result);return;}
+  if(result.status==='verified'){
+   const completingInstall=saved?.state==='verify'&&saved.browser===browser&&saved.id===release.id&&saved.version===release.version;
+   verified(result,{alreadyInstalled:!completingInstall});return;
+  }
   if(result.status==='outdated'||result.status==='newer'){mismatch(result);return;}
   if(saved?.browser===browser&&saved.id===release.id&&saved.version===release.version){
    // Older sessions do not identify the authorization route. Return to its start.

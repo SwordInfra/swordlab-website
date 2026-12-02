@@ -297,7 +297,7 @@ test('profile has compact independent editing controls rather than a product lis
 test('successful installation Get started opens Orna itself',async()=>{
  const html=await read('products/orna/download/index.html');
  const done=html.slice(html.indexOf('data-crx-step="done"'),html.indexOf('data-crx-step="error"'));
- assert.match(done,/<button id="crx-get-started" class="primary crx-primary" type="button">Get started/);
+ assert.match(done,/<button id="crx-get-started" class="primary crx-primary" type="button"><span id="crx-get-started-label">Get started/);
  assert.doesNotMatch(done,/href="[^"]*documentation/);
  assert.match(done,/id="crx-open-error"[^>]*hidden/);
 });

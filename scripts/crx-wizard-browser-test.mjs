@@ -27,10 +27,10 @@ export async function testCrxWizard(browser,url){
    window.setOrnaReply=(overrides={})=>window.ornaReply={ready:true,id,channel:'crx',browser:kind,version,...overrides};
   },{kind,id,version});
   const step=name=>page.locator('[data-crx-step="'+name+'"]');
-  const screenshot=async name=>{
+  const screenshot=async (name,label=name)=>{
    await step(name).waitFor();
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+kind+' '+name);
-   await page.screenshot({path:'artifacts/orna-crx-'+kind+'-'+width+'-'+name+'.png',fullPage:true});
+   await page.screenshot({path:'artifacts/orna-crx-'+kind+'-'+width+'-'+label+'.png',fullPage:true});
   };
   await page.goto(url+'/products/orna/download/?test=strip-me');
   await screenshot('download');
@@ -112,6 +112,12 @@ export async function testCrxWizard(browser,url){
   // from a session flag. Install startup uses the exact running identity.
   await page.evaluate(()=>{window.setOrnaReply();sessionStorage.setItem('crx-test-reply',JSON.stringify(window.ornaReply));});
   await page.reload();await step('done').waitFor();
+  assert.equal(await page.locator('#crx-done-title').innerText(),'Orna is installed');
+  assert.ok(await page.locator('#crx-progress').isHidden());
+  assert.ok(await step('done').getByRole('button',{name:'Open Orna'}).isVisible());
+  assert.ok(await page.locator('#crx-done-description').isHidden());
+  assert.ok(await page.locator('#crx-done-note').isHidden());
+  await screenshot('done','already-installed');
   await page.evaluate(()=>{window.setOrnaReply({version:'0.0.56'});sessionStorage.setItem('crx-test-reply',JSON.stringify(window.ornaReply));});
   await page.reload();await step('mismatch').waitFor();
   assert.match(await page.locator('#crx-mismatch-text').innerText(),/0\.0\.56/);
