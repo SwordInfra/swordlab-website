@@ -1,6 +1,20 @@
-import {signDownload,validDownloadObject} from './products/orna/download-signing.mjs';
-const crx=/^orna\/crx\/releases\/[a-f0-9]{64}\/Orna-[0-9]+(?:\.[0-9]+){2}\.crx$/;
-const profiles=new Set(['orna/crx/profiles/Orna-edge.mobileconfig','orna/crx/profiles/Orna-chrome.mobileconfig']);
+import {signDownload,validDownloadObject,validDirectDownload} from './products/orna/download-signing.mjs';
+const fixture=/^orna\/crx-ci\/[a-f0-9]{32}\/update\.xml$/;
+const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
+export async function fixturePage(request,env,nonce){
+ if(!/^[a-f0-9]{32}$/.test(nonce))return new Response(null,{status:404,headers});
+ if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405,headers:{...headers,Allow:'GET, HEAD'}});
+ const prefix='orna/crx-ci/'+nonce+'/';
+ try{
+ const object=await env.DOWNLOADS.get(prefix+'install.json');
+ if(!object)return new Response(null,{status:404,headers});
+ if(!Number.isSafeInteger(object.size)||object.size<1||object.size>512)throw Error('Invalid fixture metadata');
+ const {initial,browser}=JSON.parse(await object.text());
+ if(typeof initial!=='string'||!/^[0-9]{1,5}(?:\.[0-9]{1,5}){2}$/.test(initial)||!['edge','chrome'].includes(browser))throw Error('Invalid fixture metadata');
+ const html='<!doctype html><meta charset="utf-8"><title>Orna CI fixture</title><a id="install" referrerpolicy="no-referrer-when-downgrade" href="https://assets.swordlab.dev/'+prefix+'Orna-'+initial+'.crx">Install test extension</a>';
+ return new Response(request.method==='HEAD'?null:html,{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",'Referrer-Policy':'no-referrer-when-downgrade','X-Robots-Tag':'noindex, nofollow'}});
+ }catch{return new Response(null,{status:503,headers});}
+}
 export default {async fetch(request,env){
   const key=new URL(request.url).pathname.slice(1);
   if(key==='swordlab-email.png'){
@@ -8,11 +22,11 @@ export default {async fetch(request,env){
     // The public alias is stable; the actual PNG lives in the unified static tree.
     return env.ASSETS.fetch(new Request(new URL('/assets/swordlab-email.png',request.url),{method:request.method}));
   }
-  const crxPackage=crx.test(key),crxFeed=key==='orna/crx/update.xml',profile=profiles.has(key);
-  if(!crxPackage&&!crxFeed&&!profile)return new Response(null,{status:404});
+  const download=validDirectDownload(key),crxFeed=key==='orna/crx/update.xml'||fixture.test(key);
+  if(!download&&!crxFeed)return new Response(null,{status:404});
   if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
   try{
-    if(crxPackage||profile){
+    if(download){
       const object=await env.DOWNLOADS.head(key);
       if(!object)return new Response(null,{status:404,headers:{'Cache-Control':'no-store'}});
       if(!validDownloadObject(object,key))throw Error('Invalid download metadata');

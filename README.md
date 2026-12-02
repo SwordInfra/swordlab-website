@@ -138,3 +138,16 @@ Linux release workflow. Preserve the official installation page referrer for
 the CRX link; query strings are removed before navigation.
 
 - [SwordLab administration and administrator setup](docs/admin.md)
+
+
+### CRX native transport acceptance
+
+The existing Worker also serves a fixed, non-indexed CI install page at
+`/products/orna/download/ci/<128-bit-random-id>/` on swordlab.dev.
+The page reads only its bounded install descriptor. The companion
+`assets.swordlab.dev/orna/crx-ci/<id>/` namespace exposes only the update
+XML and signed CRX/profile downloads from the same private downloads bucket.
+No public mutation endpoint, arbitrary file signer, or additional Worker is
+introduced. Orna CI uses disposable identities, exact fixture names and
+per-run cleanup. Keep this prefix separate from production releases and
+configure an R2 lifecycle expiration for orphaned CI objects.

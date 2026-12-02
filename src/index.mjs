@@ -1,4 +1,4 @@
-import brandAssets from './brand-assets.mjs';
+import brandAssets,{fixturePage} from './brand-assets.mjs';
 import {crxInstallRelease} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
@@ -69,6 +69,8 @@ async function handle(request,env,ctx) {
   const url=new URL(request.url),path=url.pathname,origin=url.origin;
   // Asset-origin requests must never enter the website/auth/admin router.
   if(url.hostname==='assets.swordlab.dev')return brandAssets.fetch(request,env);
+  const fixture=/^\/products\/orna\/download\/ci\/([a-f0-9]{32})\/$/.exec(path);
+  if(fixture&&url.origin==='https://swordlab.dev')return fixturePage(request,env,fixture[1]);
   const adminPage=path==='/admin'||path.startsWith('/admin/');
   if(path==='/api/admin'||path.startsWith('/api/admin/'))return error(404,'not_found');
   if(adminPage){
