@@ -198,8 +198,7 @@ test('download navigation is product-scoped and the new installation page has br
 
 test('admin page is routed through the Worker and excluded from indexing', async () => {
   const config=JSON.parse(await readFile(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
-  assert.ok(config.assets.run_worker_first.includes('/admin'));
-  assert.ok(config.assets.run_worker_first.includes('/admin/*'));
+  assert.equal(config.assets.run_worker_first,true);
   const html=await read('admin/orna/index.html');
   assert.match(html,/name="robots" content="noindex, nofollow"/);
   assert.match(html,/id="admin-list" hidden/);

@@ -68,6 +68,8 @@ async function human(token,env,request) {
 }
 async function handle(request,env,ctx) {
   const url=new URL(request.url),path=url.pathname,origin=url.origin;
+  // Asset-origin requests must never enter the website/auth/admin router.
+  if(url.hostname==='assets.swordlab.dev')return brandAssets.fetch(request,env);
   const adminPage=path==='/admin'||path.startsWith('/admin/');
   if(path==='/api/admin'||path.startsWith('/api/admin/'))return error(404,'not_found');
   if(adminPage){
