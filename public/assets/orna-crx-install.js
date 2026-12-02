@@ -91,6 +91,16 @@ export function probeCrx(api,browser,release,{timeout=2500}={}){
   });}catch{finish({status:'missing'});}
  });
 }
+export function openCrxLibrary(api,browser,release,{timeout=5000}={}){
+ return new Promise(resolve=>{
+  if(browser!=='edge'||!validCrxRelease(release)||!api?.runtime?.sendMessage)return resolve(false);
+  const timer=setTimeout(()=>resolve(false),timeout);
+  const finish=result=>{clearTimeout(timer);resolve(result);};
+  try{api.runtime.sendMessage(release.id,{type:'orna-crx-open-library'},reply=>{
+   finish(!api.runtime.lastError&&reply?.opened===true);
+  });}catch{finish(false);}
+ });
+}
 export async function verifyCrxUntil(probe,{attempts=20,pause=()=>new Promise(r=>setTimeout(r,1000)),active=()=>true}={}){
  let observed={status:'missing'};
  for(let n=0;n<attempts;n++){
@@ -138,16 +148,18 @@ export async function initCrxInstall(doc=document,win=window){
    el.querySelector('.crx-step-number').textContent=number<step?'✓':number;
    if(number===step)el.setAttribute('aria-current','step');else el.removeAttribute('aria-current');
   }
-  by('crx-remove-authorization').hidden=!isWindows||!release||['loading','unsupported','unavailable'].includes(state);
   by('crx-progress').hidden=['loading','unavailable','unsupported'].includes(state);
-  by('crx-benefits').hidden=['loading','unavailable','unsupported'].includes(state);
   persist();
   if(focus)root.querySelector('[data-crx-step="'+state+'"] h2')?.focus({preventScroll:true});
  }
- function verified(result){
+ function verified(result,{alreadyInstalled=false}={}){
   by('crx-installed-version').textContent='Version '+result.version+' · Verified';
-  by('crx-done-title').textContent='You’re all set!';
+  by('crx-done-title').textContent=alreadyInstalled?'Orna is installed':'You’re all set!';
+  by('crx-get-started-label').textContent=alreadyInstalled?'Open Orna':'Get started';
+  by('crx-done-description').hidden=alreadyInstalled;
+  by('crx-done-note').hidden=alreadyInstalled;
   show('done');
+  if(alreadyInstalled)by('crx-progress').hidden=true;
  }
  function mismatch(result){
   by('crx-mismatch-title').textContent=result.status==='newer'?'A newer version is installed':'An update is available';
@@ -164,11 +176,11 @@ export async function initCrxInstall(doc=document,win=window){
   else show('error');
  }
  async function downloadProfile(){
-  if(!release||profileBusy)return;
+  if(!release||profileBusy||state!=='download')return;
   profileBusy=true;
-  const token=generation,button=by('crx-download-profile'),again=by('crx-download-again');
-  button.disabled=true;again.disabled=true;
-  by('crx-download-error').hidden=true;by('crx-approve-error').hidden=true;
+  const token=generation,button=by('crx-download-profile');
+  button.disabled=true;
+  by('crx-download-error').hidden=true;
   try{
    if(isWindows){
     // Only the small, same-origin authorization file is buffered. The signed
@@ -193,12 +205,10 @@ export async function initCrxInstall(doc=document,win=window){
    a.href=url;a.referrerPolicy='no-referrer';doc.body.append(a);a.click();a.remove();
    show('approve');
   }catch{
-   if(token===generation)by(state==='approve'?'crx-approve-error':'crx-download-error').hidden=false;
-  }finally{profileBusy=false;button.disabled=false;again.disabled=false;}
+   if(token===generation)by('crx-download-error').hidden=false;
+  }finally{profileBusy=false;button.disabled=false;}
  }
  by('crx-download-profile').addEventListener('click',downloadProfile);
- by('crx-download-again').addEventListener('click',downloadProfile);
-
  for(const el of root.querySelectorAll('[data-crx-go]'))el.addEventListener('click',()=>{if(release)show(el.dataset.crxGo==='authorization'?authorizationFrom:el.dataset.crxGo);});
  by('crx-install-link').addEventListener('click',event=>{
   if(!release||state!=='install'){event.preventDefault();return;}
@@ -207,7 +217,14 @@ export async function initCrxInstall(doc=document,win=window){
   if(win.location.search||win.location.hash)win.history.replaceState(null,'',win.location.pathname);
   void verify();
  });
- by('crx-retry').addEventListener('click',()=>{if(release)void verify();});
+ by('crx-get-started').addEventListener('click',async()=>{
+  const button=by('crx-get-started'),error=by('crx-open-error');
+  if(state!=='done'||!release||button.disabled)return;
+  button.disabled=true;error.hidden=true;
+  if(win.location.search||win.location.hash)win.history.replaceState(null,'',win.location.pathname);
+  try{error.hidden=await openCrxLibrary(win.chrome,browser,release);}
+  finally{button.disabled=false;}
+ });
  by('crx-check-update').addEventListener('click',()=>win.location.reload());
  by('crx-reload').addEventListener('click',()=>win.location.reload());
  if(!browser||win.navigator.brave){
@@ -227,7 +244,10 @@ export async function initCrxInstall(doc=document,win=window){
   by('crx-install-link').href=release.url;by('crx-release-version').textContent='v'+release.version;
   let saved;try{saved=JSON.parse(win.sessionStorage.getItem(key));}catch{}
   const result=await probeCrx(win.chrome,browser,release);
-  if(result.status==='verified'){verified(result);return;}
+  if(result.status==='verified'){
+   const completingInstall=saved?.state==='verify'&&saved.browser===browser&&saved.platform===platform&&saved.id===release.id&&saved.version===release.version;
+   verified(result,{alreadyInstalled:!completingInstall});return;
+  }
   if(result.status==='outdated'||result.status==='newer'){mismatch(result);return;}
   if(saved?.browser===browser&&saved.platform===platform&&saved.id===release.id&&saved.version===release.version){
    // Older sessions do not identify the authorization route. Return to its start.

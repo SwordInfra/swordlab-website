@@ -173,9 +173,49 @@ test('installation has a single browser-native wizard and no legacy installer en
   assert.doesNotMatch(download,/Load unpacked|Enable Developer mode|Choose installation folder|orna-install\.js/);
   for(const state of ['download','approve','install','verify','done','error','mismatch','unavailable','unsupported'])assert.match(download,new RegExp('data-crx-step="'+state+'"'));
   assert.match(download,/id="crx-download-profile" class="primary crx-primary"/);
-  assert.match(download,/class="primary crx-primary" data-crx-go="install" type="button">Next/);
+  assert.match(download,/class="secondary" data-crx-go="install" type="button">Next/);
   assert.match(download,/id="crx-install-link" class="primary crx-primary" referrerpolicy="no-referrer-when-downgrade">Install Orna <span id="crx-release-version"/);
   assert.doesNotMatch(await read('assets/site.js'),/downloadPlatforms/);
+});
+
+test('extension installation omits redundant instructions', async () => {
+  const html=await read('products/orna/download/index.html');
+  const install=html.slice(html.indexOf('data-crx-step="install"'),html.indexOf('data-crx-step="verify"'));
+  assert.doesNotMatch(install,/Click Install and confirm the installation|Browser-native extension/);
+  assert.match(install,/Orna for <span data-browser-name>Microsoft Edge<\/span>/);
+  assert.match(install,/id="crx-install-link"/);
+});
+
+test('installation failure has one retry action and a consistent Back button', async () => {
+  const html=await read('products/orna/download/index.html');
+  const error=html.slice(html.indexOf('data-crx-step="error"'),html.indexOf('data-crx-step="mismatch"'));
+  assert.match(error,/<button class="primary crx-primary" data-crx-go="install" type="button">Try again/);
+  assert.match(error,/<div class="crx-secondary"><button data-crx-go="authorization" type="button">← Back<\/button><\/div>/);
+  assert.equal([...error.matchAll(/<button\b/g)].length,2);
+  assert.doesNotMatch(error,/Check authorization|Check again|crx-retry/);
+  assert.match(error,/If retrying fails, restart Microsoft Edge/);
+  assert.match(error,/⌘Q/);
+  assert.doesNotMatch(await read('assets/orna-crx-install.js'),/crx-retry/);
+});
+
+test('profile approval offers a direct System Settings link and a manual fallback', async () => {
+  const html=await read('products/orna/download/index.html');
+  const approval=html.slice(html.indexOf('data-crx-step="approve"'),html.indexOf('data-crx-step="install"'));
+  assert.match(approval,/href="x-apple\.systempreferences:com\.apple\.Profiles-Settings\.extension"/);
+  assert.match(approval,/Open System Settings/);
+  assert.match(approval,/System Settings → General → <strong>Device Management<\/strong>/);
+  assert.match(approval,/<\/ol>[\s\S]*?<div class="crx-approval-actions">\s*<a class="primary" href="x-apple\.systempreferences:[^"]+"[\s\S]*?<\/a>\s*<button class="secondary" data-crx-go="install"/);
+  assert.equal([...approval.matchAll(/<li>/g)].length,6); // Three instructions per platform.
+  assert.match(approval,/class="crx-macos-only"[\s\S]*?crx-profile-instructions/);
+  assert.match(approval,/class="crx-windows-only"[\s\S]*?Open Orna-authorize\.cmd/);
+  assert.doesNotMatch(approval,/Restart Microsoft Edge/);
+  assert.doesNotMatch(approval.slice(approval.indexOf('<ol'),approval.indexOf('</ol>')),/<(?:a|button)\b/);
+  assert.doesNotMatch(approval,/Complete the authorization|Once you have installed|Download again|crx-download-again/);
+  assert.match(approval,/<button type="button" data-crx-go="download">← Back<\/button>/);
+  assert.doesNotMatch(await read('assets/orna-crx-install.js'),/crx-download-again|crx-approve-error/);
+  assert.match(approval,/older macOS versions, search for Profiles/);
+  const doc=await read('products/orna/documentation/index.html');
+  assert.match(doc,/System Settings → General → Device Management/);
 });
 
 test('download navigation is product-scoped and the new installation page has browser guidance', async () => {
@@ -196,7 +236,8 @@ test('download navigation is product-scoped and the new installation page has br
     assert.match(logo,/<svg\b/);
     assert.doesNotMatch(logo,/<script\b|<foreignObject\b|https?:[^"']+\.(?:png|jpg|svg)/i);
   }
-  assert.match(download,/href="\/products\/orna\/documentation\/#installation"[^>]*>Installation help/);
+  assert.doesNotMatch(download,/Automatic updates|No developer mode|No companion app|Installation help|crx-benefits|crx-help/);
+  assert.doesNotMatch(await read('assets/orna-crx-install.js'),/crx-benefits/);
   const doc=await read('products/orna/documentation/index.html');
   assert.match(doc,/id="installation"/);
   assert.match(doc,/Download Profile/);
@@ -253,4 +294,13 @@ test('profile has compact independent editing controls rather than a product lis
   assert.match(profile,/id="profile-file"[^>]*type="file"/);
   assert.match(profile,/id="profile-password-form" hidden/);
   assert.doesNotMatch(profile,/Save changes|id="account-products"/);
+});
+
+
+test('successful installation Get started opens Orna itself',async()=>{
+ const html=await read('products/orna/download/index.html');
+ const done=html.slice(html.indexOf('data-crx-step="done"'),html.indexOf('data-crx-step="error"'));
+ assert.match(done,/<button id="crx-get-started" class="primary crx-primary" type="button"><span id="crx-get-started-label">Get started/);
+ assert.doesNotMatch(done,/href="[^"]*documentation/);
+ assert.match(done,/id="crx-open-error"[^>]*hidden/);
 });

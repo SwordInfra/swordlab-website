@@ -262,12 +262,13 @@ try {
     await page.locator('[data-crx-step="unsupported"]').waitFor();
     assert.equal(await page.locator('.download-card').count(),0);
     assert.equal(await page.locator('a[href^="/api/products/orna/download/"]').count(),0);
-    assert.equal(await page.getByRole('link',{name:'Installation help',exact:false}).getAttribute('href'),'/products/orna/documentation/#installation');
+    assert.equal(await page.getByRole('link',{name:'Installation help',exact:false}).count(),0);
+    assert.equal(await page.getByText('No developer mode',{exact:false}).count(),0);
     await assertNavigationFits();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'download page overflow '+width);
     await page.screenshot({path:'artifacts/orna-download-'+width+'.png',fullPage:true});
-    await page.getByRole('link',{name:'Installation help',exact:false}).click();
-    await page.waitForURL('**/products/orna/documentation/#installation',{waitUntil:'load'});
+    await page.locator('.site-header').getByRole('link',{name:'Documentation',exact:true}).click();
+    await page.waitForURL('**/products/orna/documentation/',{waitUntil:'load'});
     await page.locator('#installation').waitFor({state:'visible'});
     assert.ok(await page.getByText('The page automatically detects your system and shows only the relevant instructions.',{exact:false}).isVisible());
     assert.ok(await page.getByText('No companion app is installed.',{exact:false}).isVisible());
