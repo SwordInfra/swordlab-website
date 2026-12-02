@@ -36,7 +36,7 @@ for (const download of document.querySelectorAll('[data-orna-download]')) {
   if (!config) continue;
   const status = document.querySelector(config.status);
   const version = document.querySelector(config.version);
-  const unavailable = () => { if (status) status.textContent = 'Download temporarily unavailable. Please try again later.'; };
+  const unavailable = () => { if (status && (platform !== 'macos' || document.querySelector('#orna-web-entry')?.hidden !== false)) status.textContent = 'Download temporarily unavailable. Please try again later.'; };
   fetch('/api/products/orna/download/' + platform, { method: 'HEAD', cache: 'no-store' })
     .then(response => {
       if (!response.ok || response.headers.get('content-type') !== config.type) return unavailable();

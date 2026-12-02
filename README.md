@@ -83,3 +83,7 @@ The separate public brand-assets Worker serves the signed native update feed at 
 Windows installers use independent `orna/windows/update.json` and immutable `orna/windows/releases/<sha256>/Orna-Installer-<version>.exe` assets, with the website download route reading the private `orna/windows/latest.exe` pointer. The Windows and macOS download cards both display the shared extension release version; each checks its installer availability independently.
 
 Website downloads always use platform-qualified native installer filenames (`Orna-Installer-macOS-<native-version>.dmg`, `Orna-Installer-Windows-<native-version>.exe`), including older R2 objects with legacy filename metadata. Signed updater paths remain stable; the download button still shows the shared extension version.
+
+### Orna macOS web installation
+
+The existing product installation page at `/products/orna/download/` offers the web wizard when both the one-time macOS setup DMG and a verification-capable extension (0.0.53 or later) are published. The dedicated `/api/products/orna/download/macos-setup` endpoint serves only the setup artifact. Until both are available the existing macOS installer remains the primary fallback; Windows is unchanged. Verification is performed in the selected browser and cannot succeed merely from navigating the wizard.

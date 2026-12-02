@@ -452,3 +452,30 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 @media(max-width:440px) {
   .nav:has(.nav-docs) > nav { gap:6px 9px; font-size:12px; }
 }
+
+/* Browser-native install wizard; keep the existing light/dark brand tokens. */
+.web-install { margin-top:24px; padding:28px; border:1px solid var(--line-strong); border-radius:16px; background:var(--surface); scroll-margin-top:90px; }
+.web-install-top { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
+.web-install-top h2 { margin:0; font-size:26px; letter-spacing:-.035em; }
+.web-install-top p,.web-install p { color:var(--muted); }
+.web-browser { display:flex; flex-wrap:wrap; gap:10px; margin:18px 0; }
+.web-browser button { display:inline-flex; align-items:center; gap:8px; }
+.web-browser button[aria-pressed="true"] { color:var(--accent); border-color:var(--accent); }
+.web-progress { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; list-style:none; padding:0; margin:0 0 26px; }
+.web-progress li { border-top:3px solid var(--line); padding-top:8px; color:var(--muted); font-size:13px; }
+.web-progress li[aria-current],.web-progress li.complete { border-color:var(--accent); color:var(--accent); }
+.web-progress li[aria-current] { font-weight:650; }
+.web-install h3 { font-size:21px; margin:0 0 10px; }
+.web-install [data-step] { max-width:650px; margin:auto; }
+.web-install [data-step] > .primary,.web-install [data-step] > .secondary { margin:10px 0; }
+.web-install .web-note { font-size:13px; }
+.web-copy { display:flex; align-items:center; gap:8px; margin:16px 0; }
+.web-copy input { background:var(--surface); color:var(--ink); border:1px solid var(--line-strong); border-radius:8px; padding:10px; width:100%; min-width:0; font-size:12px; font-family:monospace; }
+.web-guide-image { display:block; width:100%; max-width:500px; height:auto; margin:14px 0; border:1px solid var(--line); border-radius:10px; }
+.web-install details { margin:14px 0; color:var(--muted); font-size:14px; }
+.web-install summary { cursor:pointer; color:var(--accent); }
+.web-install-foot { display:flex; align-items:center; gap:16px; }
+.web-install-foot p { margin:0; font-size:12px; }
+.legacy-download:not([hidden]) { margin-top:9px!important; }
+.legacy-download a.primary { color:var(--accent); background:transparent; border-color:transparent; min-height:0; padding:3px; font-size:12px; }
+@media(max-width:520px) { .web-install { padding:16px; } .web-progress li { font-size:11px; } }
