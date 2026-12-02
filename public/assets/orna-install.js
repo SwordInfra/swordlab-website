@@ -1,4 +1,4 @@
-import {EXTENSION_ID,fetchRelease,fetchTree,installRelease,validVersion,supportsRelease,archivePath} from './orna-browser-package.js';
+import {EXTENSION_ID,fetchRelease,fetchTree,installRelease,validVersion,supportsRelease,supportsReceipt,validInstallToken,archivePath} from './orna-browser-package.js';
 export {EXTENSION_ID};
 const versionAtLeast=v=>validVersion(v)&&v.split('.').some((n,i)=>Number(n)>(i===2?52:0));
 export const browserFromUA=ua=>/\bEdg\//.test(ua)?'edge':/\bChrome\//.test(ua)?'chrome':null;
@@ -6,13 +6,13 @@ export const isMacEdge=ua=>/Macintosh/.test(ua)&&browserFromUA(ua)==='edge';
 export function isWebInstallAvailable(response,version){
  return response?.ok&&response.headers.get('content-type')==='application/x-apple-diskimage'&&versionAtLeast(version);
 }
-export function verifyInstallation(api,browser,{timeout=6000,expectedVersion=null}={}){
+export function verifyInstallation(api,browser,{timeout=6000,expectedVersion=null,token=null}={}){
  return new Promise(resolve=>{
   const timer=setTimeout(()=>resolve(null),timeout);
   const finish=value=>{clearTimeout(timer);resolve(value);};
   try{
    if(!api?.runtime?.sendMessage)return finish(null);
-   api.runtime.sendMessage(EXTENSION_ID,{type:expectedVersion?'orna-browser-install-status':'orna-install-status'},reply=>{
+   api.runtime.sendMessage(EXTENSION_ID,{type:expectedVersion?'orna-browser-install-status':'orna-install-status',...(expectedVersion&&validInstallToken(token)?{token}:{})},reply=>{
     if(api.runtime.lastError||reply?.ready!==true||reply.browser!==browser||!versionAtLeast(reply.version)||(expectedVersion&&reply.version!==expectedVersion))return finish(null);
     finish({version:reply.version,browser:reply.browser});
    });
@@ -77,12 +77,13 @@ export async function initWebInstall(doc=document,win=window){
    verify.disabled=false;checking=false;return;
   }
   status.textContent='Checking this browser…';
-  const result=await verifyInstallation(win.chrome,browser,native?{expectedVersion:prepared?.version}:{});
+  const result=await verifyInstallation(win.chrome,browser,native?{expectedVersion:prepared?.version,token:prepared?.token}:{});
   if(id!==generation||step!==3||wizard.hidden)return;
   checking=false;verify.disabled=false;
   if(result){
    doc.querySelector('#web-verify-title').textContent='You’re all set!';
    status.textContent='Orna '+result.version+' is installed and ready.';
+   if(native&&prepared?.token)doc.querySelector('#web-done-message').textContent='Pin Orna to your toolbar. Future updates are available in Orna’s About page; allow access to the same installation folder when prompted.';
    verify.hidden=true;done.hidden=false;
   }else status.textContent='Orna is not ready in this browser yet. Finish loading the prepared folder, then check again. Refresh this page if you just installed Orna.';
  }
@@ -99,8 +100,8 @@ export async function initWebInstall(doc=document,win=window){
    prepareStatus.textContent='Verifying the signed Orna release…';
    const tree=await fetchTree(release,win.fetch.bind(win));
    writing=true;progress.max=tree.size;progress.value=0;progress.hidden=false;
-   await installRelease(folder,tree,{onProgress:(n,total)=>{progress.value=n;prepareStatus.textContent='Preparing Orna… '+n+' / '+total+' files';}});
-   prepared={folder:folder.name,version:release.version};
+   const receipt=await installRelease(folder,tree,{release,onProgress:(n,total)=>{progress.value=n;prepareStatus.textContent='Preparing Orna… '+n+' / '+total+' files';}});
+   prepared={folder:folder.name,version:release.version,...(receipt?{token:receipt.token}:{})};
    prepareStatus.textContent='Files prepared.';show(1);
   }catch(error){
    prepareStatus.textContent=error?.name==='AbortError'?'Folder selection cancelled. Choose a folder to continue.':writing?'Installation files could not be completed. Choose a new empty folder to retry.':(error.message||'Unable to prepare Orna. Try again.');
@@ -142,7 +143,7 @@ export async function initWebInstall(doc=document,win=window){
   try{
    const saved=JSON.parse(win.sessionStorage.getItem(storageKey));
    if(saved&&['edge','chrome'].includes(saved.browser)&&Number.isInteger(saved.step)&&saved.step>=0&&saved.step<=3){
-    if(native&&saved.browser==='edge'&&saved.prepared&&typeof saved.prepared.folder==='string'&&saved.prepared.folder.length<=255&&supportsRelease(saved.prepared.version))prepared=saved.prepared;
+    if(native&&saved.browser==='edge'&&saved.prepared&&typeof saved.prepared.folder==='string'&&saved.prepared.folder.length<=255&&supportsRelease(saved.prepared.version)&&(!supportsReceipt(saved.prepared.version)||validInstallToken(saved.prepared.token)))prepared=saved.prepared;
     wizard.hidden=false;choose(saved.browser);show(saved.step);
    }
   }catch{}

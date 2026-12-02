@@ -39,3 +39,15 @@ test('requires empty directory and writes manifest only after all other files',a
  const target=directory();await installRelease(target.handle,tree);
  assert.equal(target.writes.at(-1),'manifest.json');assert.equal(target.disk.size,tree.size);
 });
+
+test('web install records a unique local receipt before publishing manifest',async()=>{
+ const entries={...files,'manifest.json':files['manifest.json'].replace('0.0.55','0.0.56'),'installed-version.json':'{"version":"0.0.56"}'};
+ const bytes=zip(entries),release=await verifyRelease(envelope(bytes,'0.0.56'),pinned),tree=await extractRelease(bytes,release,id);
+ const a=directory(),b=directory();
+ const one=await installRelease(a.handle,tree,{release}),two=await installRelease(b.handle,tree,{release});
+ assert.notEqual(one.token,two.token);
+ assert.deepEqual(JSON.parse(new TextDecoder().decode(a.disk.get('orna-browser-install.json'))),{schema:1,token:one.token,release});
+ assert.equal(a.writes.at(-1),'manifest.json');
+ assert.equal(a.writes.at(-2),'orna-browser-install.json');
+ assert.equal(a.disk.size,tree.size+1);
+});
