@@ -223,8 +223,8 @@ try {
       if(width<=600) assert.ok(layout.stacked, 'Expected two-row navigation at '+width);
     }
     await assertNavigationFits();
-    assert.equal(await page.locator('.site-header').getByRole('link',{name:'Download',exact:true}).count(),0);
-    assert.equal(await page.getByRole('link',{name:'Download Orna',exact:false}).getAttribute('href'),'/products/orna/download/');
+    assert.equal(await page.locator('.site-header').getByRole('link',{name:'Install',exact:true}).count(),0);
+    assert.equal(await page.getByRole('link',{name:'Install Orna',exact:false}).getAttribute('href'),'/products/orna/download/');
     await page.getByRole('link',{name:'Explore Orna',exact:false}).click();
     assert.equal(new URL(page.url()).pathname,'/products/orna/');
     assert.ok(await page.locator('.site-header').getByRole('link',{name:'Documentation',exact:true}).isVisible());
@@ -253,8 +253,9 @@ try {
     await page.getByRole('button',{name:'Switch to dark mode'}).click();
     await assertSlogansFit();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'overflow '+width);
-    const downloadNav=page.locator('.site-header').getByRole('link',{name:'Download',exact:true});
+    const downloadNav=page.locator('.site-header').getByRole('link',{name:'Install',exact:true});
     assert.ok(await downloadNav.isVisible());
+    await page.route('**/api/products/orna/download/macos-setup', route=>route.fulfill({status:404}));
     await page.route('**/api/products/orna/download/macos', route=>route.fulfill({status:200,headers:{'content-type':'application/x-apple-diskimage','content-disposition':'attachment; filename=Orna-Installer-0.0.1.dmg'}}));
     await page.route('**/api/products/orna/download/windows', route=>route.fulfill({status:200,headers:{'content-type':'application/octet-stream'}}));
     await page.route('**/api/products/orna/download/version', route=>route.fulfill({status:200,json:{version:'0.0.9'}}));
@@ -266,11 +267,12 @@ try {
     assert.equal(await page.locator('#orna-download-version').innerText(),'· v0.0.9');
     assert.ok(await page.getByRole('link',{name:'Download for macOS · v0.0.9',exact:true}).isVisible());
     assert.ok(!await page.locator('#orna-download-status').isVisible());
+    assert.ok(!await page.locator('#orna-web-entry').isVisible());
     await page.getByRole('link',{name:'Download for Windows',exact:false}).waitFor();
     await page.waitForFunction(()=>document.querySelector('#orna-windows-version')?.textContent==='· v0.0.9');
     assert.ok(await page.getByRole('link',{name:'Download for Windows · v0.0.9',exact:true}).isVisible());
     assert.equal(await page.locator('.download-hint').count(),0);
-    assert.ok(await page.getByText('Check for updates in the Orna app.',{exact:true}).isVisible());
+    assert.ok(await page.getByText('On macOS, check for updates in Orna’s About page. On Windows, use the Orna app.',{exact:true}).isVisible());
     assert.equal(await page.locator('.download-steps').count(),0);
     assert.equal(await page.locator('.download-browsers img').count(),4);
     assert.ok(await page.locator('.download-browsers img').evaluateAll(images=>images.every(img=>img.complete&&img.naturalWidth>0)));
@@ -301,7 +303,7 @@ try {
     await page.unroute('**/api/products/orna/download/macos');
     await page.route('**/api/products/orna/download/macos', route=>route.fulfill({status:404}));
     await page.goto(url+'/');
-    await page.getByRole('link',{name:'Download Orna',exact:false}).click();
+    await page.getByRole('link',{name:'Install Orna',exact:false}).click();
     await page.waitForFunction(()=>document.querySelector('#orna-download-status')?.textContent==='Download temporarily unavailable. Please try again later.');
     assert.ok(!await page.getByRole('link',{name:'Download for macOS',exact:false}).isVisible());
     await page.unroute('**/api/products/orna/download/macos');
@@ -644,6 +646,52 @@ try {
     assert.equal(errors.length,0);
     await page.close();
     console.log('Browser passed:',width);
+  }
+  // Website acceptance uses a simulated external-message response. Actual
+  // native messaging and developer-mode registration need real Mac browsers.
+  for(const [kind,width] of [['chrome',1440],['edge',375]]){
+    const ua='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36'+(kind==='edge'?' Edg/150.0.0.0':'');
+    const page=await browser.newPage({viewport:{width,height:900},userAgent:ua,colorScheme:'dark'});
+    await page.addInitScript(()=>{
+      window.ornaProbeReady=false;
+      window.ornaProbeCalls=[];
+      window.chrome.runtime={sendMessage(id,message,callback){
+        window.ornaProbeCalls.push({id,message});
+        callback(window.ornaProbeReady?{ready:true,version:'0.0.53',browser:navigator.userAgent.includes('Edg/')?'edge':'chrome'}:{ready:false});
+      }};
+    });
+    await page.route('**/api/products/orna/download/macos-setup',route=>route.fulfill({status:200,contentType:'application/x-apple-diskimage'}));
+    await page.route('**/api/products/orna/download/macos',route=>route.fulfill({status:200,contentType:'application/x-apple-diskimage'}));
+    await page.route('**/api/products/orna/download/windows',route=>route.fulfill({status:200,contentType:'application/octet-stream'}));
+    await page.route('**/api/products/orna/download/version',route=>route.fulfill({json:{version:'0.0.53'}}));
+    await page.goto(url+'/products/orna/download/');
+    await page.locator('#orna-install-start').click();
+    assert.ok(await page.locator('#macos-install').isVisible());
+    assert.equal(await page.locator('[data-browser="'+kind+'"]').getAttribute('aria-pressed'),'true');
+    assert.equal(await page.getByRole('link',{name:'Download setup tool'}).getAttribute('href'),'/api/products/orna/download/macos-setup');
+    assert.ok(await page.getByRole('link',{name:'Legacy installer',exact:false}).isVisible());
+    await page.locator('[data-next="1"]').click();
+    assert.equal(await page.locator('#web-extensions-url').inputValue(),kind+'://extensions/');
+    await page.waitForFunction(()=>document.querySelector('#web-developer-image').naturalWidth>0);
+    await page.screenshot({path:'artifacts/orna-install-'+kind+'-enable.png',fullPage:true});
+    await page.locator('[data-next="2"]').click();
+    assert.match(await page.locator('#web-folder-path').inputValue(),/SwordLab\/Orna\/Extension$/);
+    await page.waitForFunction(()=>document.querySelector('#web-drag-image').naturalWidth>0);
+    await page.locator('[data-next="3"]').click();
+    await page.getByText('Orna is not ready in this browser yet.',{exact:false}).waitFor();
+    assert.ok(!await page.locator('#web-install-done').isVisible());
+    // Reloading must restore the verification step, not report success.
+    await page.reload();
+    await page.getByText('Orna is not ready in this browser yet.',{exact:false}).waitFor();
+    assert.ok(!await page.locator('#web-install-done').isVisible());
+    await page.evaluate(()=>{window.ornaProbeReady=true;});
+    await page.locator('#web-verify').click();
+    await page.getByText('Orna 0.0.53 is installed and ready.',{exact:true}).waitFor();
+    assert.ok(await page.locator('#web-install-done').isVisible());
+    assert.ok(await page.evaluate(()=>window.ornaProbeCalls.every(call=>call.id==='ilpahamkhcndfjpjjoolljlidffdfgof'&&call.message.type==='orna-install-status')));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.screenshot({path:'artifacts/orna-install-'+kind+'-verified.png',fullPage:true});
+    await page.close();
   }
 } finally {
   if(browser) await browser.close();
