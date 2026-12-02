@@ -172,6 +172,14 @@ test('installation has a single browser-native wizard and no legacy installer en
   assert.doesNotMatch(await read('assets/site.js'),/downloadPlatforms/);
 });
 
+test('extension installation omits redundant instructions', async () => {
+  const html=await read('products/orna/download/index.html');
+  const install=html.slice(html.indexOf('data-crx-step="install"'),html.indexOf('data-crx-step="verify"'));
+  assert.doesNotMatch(install,/Click Install and confirm the installation|Browser-native extension/);
+  assert.match(install,/Orna for <span data-browser-name>Microsoft Edge<\/span>/);
+  assert.match(install,/id="crx-install-link"/);
+});
+
 test('profile approval offers a direct System Settings link and a manual fallback', async () => {
   const html=await read('products/orna/download/index.html');
   const approval=html.slice(html.indexOf('data-crx-step="approve"'),html.indexOf('data-crx-step="install"'));
