@@ -657,10 +657,12 @@ try {
   // fixture; substitute only the test keys, folder handle and runtime reply.
   for(const [kind,width] of [['chrome',1440],['edge',375]]){
     const native=kind==='edge';
-    const version=native?'0.0.55':'0.0.53';
+    const version=native?'0.0.56':'0.0.53';
     const ua='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36'+(native?' Edg/150.0.0.0':'');
     const page=await browser.newPage({viewport:{width,height:900},userAgent:ua,colorScheme:'dark'});
-    const archive=installZip(installFiles),signed=installEnvelope(archive);
+    const expectedFiles={...installFiles,'manifest.json':installFiles['manifest.json'].replace('0.0.55','0.0.56'),'installed-version.json':'{"version":"0.0.56"}'};
+    const archive=installZip(expectedFiles),signed=installEnvelope(archive,'0.0.56');
+    let expectedToken;
     let nativeDownloads=0, unavailable=false;
     await page.route(url+'/products/orna/download/',async route=>{
       const response=await route.fetch();
@@ -736,7 +738,12 @@ try {
       await page.locator('#web-select-folder').click();
       await page.getByRole('heading',{name:'Enable Developer mode'}).waitFor();
       const result=await page.evaluate(()=>({disk:window.ornaDisk,writes:window.ornaWrites}));
-      assert.deepEqual(result.disk,Object.fromEntries(Object.entries(installFiles).map(([key,value])=>[key,[...Buffer.from(value)]])));
+      const receipt=JSON.parse(Buffer.from(result.disk['orna-browser-install.json']).toString());
+      expectedToken=receipt.token;
+      assert.equal(receipt.schema,1);assert.equal(receipt.release.version,version);
+      delete result.disk['orna-browser-install.json'];
+      assert.deepEqual(result.disk,Object.fromEntries(Object.entries(expectedFiles).map(([key,value])=>[key,[...Buffer.from(value)]])));
+      assert.equal(result.writes.at(-2),'orna-browser-install.json');
       assert.equal(result.writes.at(-1),'manifest.json');
     }else{
       assert.equal(await page.getByRole('link',{name:'Download setup tool'}).getAttribute('href'),'/api/products/orna/download/macos-setup');
@@ -766,14 +773,14 @@ try {
       await page.locator('#web-verify').click();
       await page.getByText('Orna is not ready in this browser yet.',{exact:false}).waitFor();
       assert.ok(!await page.locator('#web-install-done').isVisible());
-      await page.evaluate(()=>{window.ornaProbeVersion='0.0.55';});
+      await page.evaluate(()=>{window.ornaProbeVersion='0.0.56';});
     }
     await page.evaluate(()=>{window.ornaProbeReady=true;});
     await page.locator('#web-verify').click();
     await page.getByText('Orna '+version+' is installed and ready.',{exact:true}).waitFor();
     assert.ok(await page.locator('#web-install-done').isVisible());
     const calls=await page.evaluate(()=>window.ornaProbeCalls);
-    assert.ok(calls.some(call=>call.ready)&&calls.every(call=>call.id===(native?installId:'ilpahamkhcndfjpjjoolljlidffdfgof')&&call.message.type===(native?'orna-browser-install-status':'orna-install-status')));
+    assert.ok(calls.some(call=>call.ready)&&calls.every(call=>call.id===(native?installId:'ilpahamkhcndfjpjjoolljlidffdfgof')&&call.message.type===(native?'orna-browser-install-status':'orna-install-status')&&(!native||call.message.token===expectedToken)));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.screenshot({path:'artifacts/orna-install-'+kind+'-verified.png',fullPage:true});
     if(native){

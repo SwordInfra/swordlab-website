@@ -2,6 +2,7 @@
 // established direct distribution. No native installer or helper is used.
 export const EXTENSION_ID='ilpahamkhcndfjpjjoolljlidffdfgof';
 export const UPDATE_KEY='06fNLU0GMOtdb3igXzsmVv3V2tkUVzcGWyCeLam6HVc=';
+export const INSTALL_RECORD='orna-browser-install.json';
 export const FEED='/api/products/orna/install/update.json';
 const maxBytes=64*1024*1024,maxFiles=2000;
 const decoder=new TextDecoder('utf-8',{fatal:true});
@@ -12,6 +13,8 @@ export function validVersion(v){
  return typeof v==='string'&&/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(v)&&v.split('.').every(n=>Number(n)<=65535);
 }
 export const supportsRelease=v=>validVersion(v)&&v.split('.').some((n,i)=>Number(n)>(i===2?54:0));
+export const supportsReceipt=v=>validVersion(v)&&v.split('.').some((n,i)=>Number(n)>(i===2?55:0));
+export const validInstallToken=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
 export async function verifyRelease(envelope,pinned=UPDATE_KEY){
  if(typeof envelope?.payload!=='string'||envelope.payload.length>8192||typeof envelope.signature!=='string'||envelope.signature.length>128)throw Error('Invalid signed release');
  const payload=from64(envelope.payload),signature=from64(envelope.signature);
@@ -101,20 +104,27 @@ async function fileHandle(root,path,create){
  return dir.getFileHandle(name,{create});
 }
 async function writeVerified(root,path,data){
- const file=await fileHandle(root,path,true),writer=await file.createWritable();
+ const file=path===INSTALL_RECORD?await root.getFileHandle(path,{create:true}):await fileHandle(root,path,true),writer=await file.createWritable();
  try{await writer.write(data);await writer.close();}
  catch(error){await writer.abort().catch(()=>{});throw error;}
  const actual=new Uint8Array(await (await file.getFile()).arrayBuffer());
  if(actual.length!==data.length||actual.some((b,i)=>b!==data[i]))throw Error('File verification failed: '+path);
 }
-export async function installRelease(root,tree,{onProgress=()=>{}}={}){
+export async function installRelease(root,tree,{onProgress=()=>{},release}={}){
  // Never overwrite a previous installation or arbitrary user files.
  for await(const _ of root.values())throw Error('Choose an empty folder for Orna.');
+ const receipt=release&&supportsReceipt(release.version)?{schema:1,token:crypto.randomUUID(),release:{kind:release.kind,version:release.version,sha256:release.sha256,size:release.size}}:null;
+ const total=tree.size+(receipt?1:0);
  const paths=[...tree.keys()].filter(path=>path!=='manifest.json');
  let completed=0;
  for(let i=0;i<paths.length;i+=12){
-  const results=await Promise.allSettled(paths.slice(i,i+12).map(async path=>{await writeVerified(root,path,tree.get(path));onProgress(++completed,tree.size);}));
+  const results=await Promise.allSettled(paths.slice(i,i+12).map(async path=>{await writeVerified(root,path,tree.get(path));onProgress(++completed,total);}));
   const failed=results.find(result=>result.status==='rejected');if(failed)throw failed.reason;
  }
- await writeVerified(root,'manifest.json',tree.get('manifest.json'));onProgress(++completed,tree.size);
+ if(receipt){
+  await writeVerified(root,INSTALL_RECORD,new TextEncoder().encode(JSON.stringify(receipt)));
+  onProgress(++completed,total);
+ }
+ await writeVerified(root,'manifest.json',tree.get('manifest.json'));onProgress(++completed,total);
+ return receipt;
 }
