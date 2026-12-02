@@ -86,6 +86,14 @@ Website downloads always use platform-qualified native installer filenames (`Orn
 
 ### Orna macOS web installation
 
-The Install page at `/products/orna/download/` detects macOS Edge and offers browser-only installation for signed extension releases 0.0.55 or later. The same-origin public endpoints `/api/products/orna/install/update.json` and `/api/products/orna/install/releases/<sha256>/Orna-Extension-<version>.zip` serve the existing R2 release objects, without a second signing or publishing pipeline. The page verifies the pinned Ed25519 signature, archive size and SHA-256, extension identity and safe ZIP paths before writing to a user-selected empty folder via File System Access API. The user loads the same folder in Edge; the page confirms the expected running version via the restricted browser-native verification protocol. There is no native installer fallback on this path. If preparation fails, use a new empty folder rather than overwriting existing files. For release 0.0.56 or later, the website also writes a unique local installation receipt before the manifest and verifies the matching token. This enables the browser-native updater to identify the exact installation. Existing 0.0.55 installations lack the update-capable runtime and receipt.
+The Install page at `/products/orna/download/` detects macOS Edge and offers browser-only installation for signed extension releases 0.0.55 or later. The same-origin public endpoints `/api/products/orna/install/update.json` and `/api/products/orna/install/releases/<sha256>/Orna-Extension-<version>.zip` serve the existing R2 release objects, without a second signing or publishing pipeline. The page verifies the pinned Ed25519 signature, archive size and SHA-256, extension identity and safe ZIP paths before writing to a user-selected empty folder via File System Access API. The user loads the same folder in Edge; the page confirms the expected running version via the restricted browser-native verification protocol. There is no native installer fallback on this path. If preparation fails, use a new empty folder rather than overwriting existing files. Browser-native upgrades are not implemented in this phase.
 
 Chrome on macOS retains its installer-backed setup path and Windows is unchanged until the subsequent phases of [Orna #157](https://github.com/SwordInfra/Orna/issues/157).
+
+The staged CRX3 distribution (#164 in Orna) exposes only the allowlisted
+`/orna/crx/update.xml`, immutable
+`/orna/crx/releases/<sha256>/Orna-<version>.crx`, and the two browser-specific
+`/orna/crx/profiles/Orna-{edge,chrome}.mobileconfig` paths on
+`assets.swordlab.dev`. XML and profiles use no-store; content-addressed CRX
+artifacts are immutable. Production signing and publication are owned by
+Orna's Linux release workflow; the installation UI is tracked separately in #67.

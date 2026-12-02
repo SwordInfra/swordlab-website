@@ -54,3 +54,23 @@ test('same-origin browser installer serves only the existing signed extension re
  for(const path of ['latest.zip','releases/'+hash+'/Orna-Installer-0.0.55.zip','releases/'+hash+'/private.txt','macos/latest.dmg'])assert.equal((await call(path)).status,404);
  assert.deepEqual(seen,['orna/extension/update.json',key,key]);
 });
+
+test('CRX channel exposes only immutable signed artifacts, update XML and two removable profiles',async()=>{
+ const hash='d'.repeat(64),artifact='orna/crx/releases/'+hash+'/Orna-0.0.57.crx';
+ const paths=[['orna/crx/update.xml','text/xml','no-store'],[artifact,'application/x-chrome-extension','public, max-age=31536000, immutable'],['orna/crx/profiles/Orna-edge.mobileconfig','application/x-apple-aspen-config','no-store'],['orna/crx/profiles/Orna-chrome.mobileconfig','application/x-apple-aspen-config','no-store']];
+ const seen=[];
+ const env={DOWNLOADS:{get:async key=>{seen.push(key);return {size:3,body:'crx'}},head:async key=>{seen.push(key);return {size:3}}}};
+ const request=(key,method='GET',query='')=>worker.fetch(new Request('https://assets.swordlab.dev/'+key+query,{method}),env);
+ for(const [key,mime,cache] of paths){
+  const response=await request(key,'GET',key.endsWith('.xml')?'?x=id%3Dtest%26v%3D0.0.56':'');
+  assert.equal(response.status,200);assert.equal(response.headers.get('content-type'),mime);
+  assert.equal(response.headers.get('cache-control'),cache);assert.equal(response.headers.get('content-length'),'3');
+  assert.equal(await response.text(),'crx');
+  const head=await request(key,'HEAD');assert.equal(head.status,200);assert.equal(await head.text(),'');
+  assert.equal((await request(key,'POST')).status,405);
+ }
+ assert.deepEqual(seen,paths.flatMap(([key])=>[key,key]));
+ for(const key of ['orna/crx/latest.crx','orna/crx/releases/'+hash+'/Orna-0.0.57.zip','orna/crx/releases/abc/Orna-0.0.57.crx','orna/crx/profiles/Orna-safari.mobileconfig','orna/crx/profiles/private.pem','orna/crx/update.xml.bak'])assert.equal((await request(key)).status,404);
+ env.DOWNLOADS.get=async()=>null;
+ assert.equal((await request('orna/crx/update.xml')).status,404);
+});

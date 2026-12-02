@@ -30,11 +30,3 @@ test('browser-native installation requires the exact signed release version and 
  assert.equal(isMacEdge('Macintosh Chrome/150 Edg/150'),true);
  for(const ua of ['Macintosh Chrome/150','Windows Chrome/150 Edg/150','Macintosh Safari/605','iPhone EdgiOS/150'])assert.equal(isMacEdge(ua),false);
 });
-
-test('receipt-aware installation confirmation includes the exact local token',async()=>{
- const token='00000000-0000-4000-8000-000000000000';
- let sent;
- const api={runtime:{sendMessage:(_id,msg,cb)=>{sent=msg;cb({ready:true,version:'0.0.56',browser:'edge'});}}};
- assert.deepEqual(await verifyInstallation(api,'edge',{expectedVersion:'0.0.56',token}),{version:'0.0.56',browser:'edge'});
- assert.deepEqual(sent,{type:'orna-browser-install-status',token});
-});
