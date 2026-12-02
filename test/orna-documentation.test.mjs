@@ -39,3 +39,10 @@ test('studio Explore Orna opens the product page with Documentation navigation',
   assert.match(product,/<a class="primary" href="#features">Explore Orna/);
   assert.match(product,/<a class="nav-docs" href="\/products\/orna\/documentation\/">Documentation/);
 });
+
+test('documentation describes only current browser-managed installation and updates',async()=>{
+  const doc=await read('products/orna/documentation/index.html');
+  assert.doesNotMatch(doc,/unpacked extension|developer mode|native host|companion app|legacy installer|\.dmg/i);
+  assert.match(doc,/browser checks for signed updates/);
+  assert.match(doc,/Microsoft Edge on macOS or Windows/);
+});
