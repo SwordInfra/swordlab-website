@@ -20,7 +20,7 @@ Email logos use `https://assets.swordlab.dev/swordlab-email.png`. The public
 assets hostname is bound to the same `swordlab-website` Worker as the website,
 but routed to an exclusive public allowlist before any account, administration
 or general static handling. The private R2 download binding is restricted to
-signed Orna update feeds and immutable installer paths.
+the CRX3 update feed, configuration profiles and immutable signed CRX packages.
 The main website may be protected by Cloudflare Access, so email clients must
 not fetch images from that origin. Keep the assets hostname publicly accessible.
 Update the approved PNG at `public/assets/swordlab-email.png` through the
