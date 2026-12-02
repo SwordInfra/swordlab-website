@@ -23,8 +23,8 @@ if (menu) {
 
 
 const downloadPlatforms = {
-  macos: { status: '#orna-download-status', version: '#orna-download-version', type: 'application/x-apple-diskimage', format: 'DMG' },
-  windows: { status: '#orna-windows-status', version: '#orna-windows-version', type: 'application/octet-stream', format: 'EXE' }
+  macos: { status: '#orna-download-status', version: '#orna-download-version', type: 'application/x-apple-diskimage' },
+  windows: { status: '#orna-windows-status', version: '#orna-windows-version', type: 'application/octet-stream' }
 };
 let extensionRelease;
 function getExtensionRelease() {
@@ -41,10 +41,13 @@ for (const download of document.querySelectorAll('[data-orna-download]')) {
     .then(response => {
       if (!response.ok || response.headers.get('content-type') !== config.type) return unavailable();
       if (version) {
-        version.textContent = config.format + ' installer';
+        version.hidden = true;
+        // A failed version lookup must not block a valid installer or expose
+        // the native installer version as the shared extension version.
         getExtensionRelease().then(release => {
           if (release && /^(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}$/.test(release.version)) {
-            version.textContent = 'Version ' + release.version + ' · ' + config.format;
+            version.textContent = '· v' + release.version;
+            version.hidden = false;
           }
         });
       }

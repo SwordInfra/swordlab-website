@@ -168,7 +168,7 @@ test('macOS installer is available only on the dedicated download page', async (
   const download=await read('products/orna/download/index.html');
   assert.match(download,/id="orna-direct-download" hidden/);
   assert.match(download,/href="\/api\/products\/orna\/download\/macos">Download for macOS/);
-  assert.match(download,/Open the installer and follow the on-screen instructions\./);
+  assert.doesNotMatch(download,/Open the installer and follow the on-screen instructions/);
   const js=await read('assets/site.js');
   assert.match(js,/method: 'HEAD'/);
   assert.match(js,/response\.headers\.get\('content-type'\) !== config\.type/);
@@ -189,7 +189,8 @@ test('download navigation is product-scoped and the download page offers a live 
   const download = await read('products/orna/download/index.html');
   assert.match(header(download), /aria-current="page"/);
   assert.match(download, /id="orna-direct-download" hidden/);
-  assert.match(download, /id="orna-download-version"/);
+  assert.match(download, /<a class="primary" href="\/api\/products\/orna\/download\/macos">Download for macOS[\s\S]*?<span id="orna-download-version"[^>]*hidden><\/span>[\s\S]*?<\/a>/);
+  assert.doesNotMatch(download, /<p id="orna-download-version"/);
   assert.match(download, /id="orna-download-status"[^>]*role="status"/);
   assert.match(download, /macOS 12\+ · Apple silicon &amp; Intel/);
   for (const browser of ['edge','chrome']) {
@@ -201,7 +202,7 @@ test('download navigation is product-scoped and the download page offers a live 
   assert.match(download, /href="\/api\/products\/orna\/download\/macos"/);
   assert.match(download, /href="\/api\/products\/orna\/download\/windows"/);
   assert.match(download, /Windows 10\/11 · x64/);
-  assert.match(download, /Open the installer and follow the on-screen instructions\./);
+  assert.doesNotMatch(download, /follow the on-screen instructions|download-hint/);
   assert.match(download, /Check for updates in the Orna app\./);
   assert.match(download, /href="\/products\/orna\/documentation\/#installation"[^>]*>Installation help/);
   assert.doesNotMatch(download, /download-steps|Developer mode|Load unpacked|not notarized|Run the new installer/);

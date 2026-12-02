@@ -393,10 +393,9 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .download-browsers span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .download-browsers img { width: 20px; height: 20px; object-fit: contain; flex: none; }
 .download-card-action { margin-top: auto; width: 100%; text-align: center; }
-.download-card-action .primary { width: 100%; justify-content: center; white-space: nowrap; }
+.download-card-action .primary { width: 100%; justify-content: center; gap: 7px; flex-wrap: wrap; white-space: nowrap; padding-inline: 10px; }
 .download-card-action #orna-direct-download { margin: 0; }
-.download-card-action .download-version { margin-top: 9px; font-variant-numeric: tabular-nums; }
-.download-card-action .download-hint { margin-top: 15px; }
+.download-card-action .download-version { font-variant-numeric: tabular-nums; font-weight: inherit; }
 .download-support { margin-top: 25px; padding-top: 23px; border-top: 1px solid var(--line); }
 .download-update { display: flex; align-items: center; gap: 13px; }
 .download-update svg { width: 23px; height: 23px; flex: none; color: var(--accent); fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
