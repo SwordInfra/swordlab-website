@@ -1,4 +1,4 @@
-const platforms={macos:{key:'orna/macos/latest.dmg',type:'application/x-apple-diskimage',name:/^attachment; filename=Orna-Installer-[0-9]+(?:\.[0-9]+){0,3}\.dmg$/},windows:{key:'orna/windows/latest.exe',type:'application/octet-stream',name:/^attachment; filename=Orna-Installer-[0-9]+(?:\.[0-9]+){2}\.exe$/}};
+const platforms={macos:{key:'orna/macos/latest.dmg',type:'application/x-apple-diskimage',label:'macOS',ext:'dmg',name:/^attachment; filename=Orna-Installer-(?:macOS-)?([0-9]+(?:\.[0-9]+){0,3})\.dmg$/},windows:{key:'orna/windows/latest.exe',type:'application/octet-stream',label:'Windows',ext:'exe',name:/^attachment; filename=Orna-Installer-(?:Windows-)?([0-9]+(?:\.[0-9]+){2})\.exe$/}};
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const unavailable=(status)=>new Response(null,{status,headers});
 export const downloadMacOS=(request,bucket)=>downloadInstaller(request,bucket,platforms.macos);
@@ -9,13 +9,13 @@ async function downloadInstaller(request,bucket,platform){
   try{
     const object=await (request.method==='HEAD'?bucket.head(platform.key):bucket.get(platform.key));
     if(!object)return unavailable(404);
-    const disposition=object.httpMetadata?.contentDisposition;
-    if(!platform.name.test(disposition||'') || !Number.isSafeInteger(object.size)||object.size<=0){
+    const version=platform.name.exec(object.httpMetadata?.contentDisposition||'')?.[1];
+    if(!version||version.split('.').some(n=>Number(n)>65535) || !Number.isSafeInteger(object.size)||object.size<=0){
       await object.body?.cancel();
       return unavailable(503);
     }
     return new Response(request.method==='HEAD'?null:object.body,{headers:{
-      ...headers,'Content-Type':platform.type,'Content-Disposition':disposition,'Content-Length':String(object.size)
+      ...headers,'Content-Type':platform.type,'Content-Disposition':'attachment; filename=Orna-Installer-'+platform.label+'-'+version+'.'+platform.ext,'Content-Length':String(object.size)
     }});
   }catch{return unavailable(503);}
 }

@@ -18,7 +18,7 @@ test('download route is public, streams only the known installer and handles HEA
   const res=await worker.fetch(new Request(url),env);
   assert.equal(res.status,200);
   assert.equal(res.headers.get('content-type'),'application/x-apple-diskimage');
-  assert.equal(res.headers.get('content-disposition'),'attachment; filename=Orna-Installer-0.0.1.dmg');
+  assert.equal(res.headers.get('content-disposition'),'attachment; filename=Orna-Installer-macOS-0.0.1.dmg');
   assert.equal(res.headers.get('cache-control'),'no-store');
   assert.deepEqual(new Uint8Array(await res.arrayBuffer()),bytes);
   assert.equal((await worker.fetch(new Request(url,{method:'POST'}),env)).status,405);
@@ -48,7 +48,7 @@ test('website reports the extension version independently of the installer file'
   r=await worker.fetch(new Request(versionURL),env);
   assert.deepEqual(await r.json(),{version:'0.0.10'});
   r=await worker.fetch(new Request(url,{method:'HEAD'}),env);
-  assert.equal(r.headers.get('content-disposition'),'attachment; filename=Orna-Installer-0.0.1.dmg');
+  assert.equal(r.headers.get('content-disposition'),'attachment; filename=Orna-Installer-macOS-0.0.1.dmg');
   assert.deepEqual(seen,['orna/extension/update.json','orna/extension/update.json',key]);
   assert.equal((await worker.fetch(new Request(versionURL,{method:'POST'}),env)).status,405);
   assert.equal((await worker.fetch(new Request(versionURL),{DOWNLOADS:{head:async()=>null}})).status,404);
@@ -61,8 +61,21 @@ test('Windows download streams only the Windows installer and handles availabili
   const head=await worker.fetch(new Request(path,{method:'HEAD'}),env);
   assert.equal(head.status,200);assert.equal(head.headers.get('content-type'),'application/octet-stream');assert.equal(await head.text(),'');
   const result=await worker.fetch(new Request(path),env);
-  assert.equal(result.status,200);assert.equal(result.headers.get('content-disposition'),'attachment; filename=Orna-Installer-1.0.0.exe');assert.deepEqual(new Uint8Array(await result.arrayBuffer()),bytes);
+  assert.equal(result.status,200);assert.equal(result.headers.get('content-disposition'),'attachment; filename=Orna-Installer-Windows-1.0.0.exe');assert.deepEqual(new Uint8Array(await result.arrayBuffer()),bytes);
   assert.equal((await worker.fetch(new Request(path,{method:'POST'}),env)).status,405);
   assert.equal((await worker.fetch(new Request(path),{DOWNLOADS:{get:async()=>null}})).status,404);
   assert.equal((await worker.fetch(new Request(path),{DOWNLOADS:{get:async()=>metadata}})).status,503);
+});
+
+test('download filenames accept canonical or legacy metadata but never the wrong platform',async()=>{
+  for(const [platform,label,ext,other] of [['macos','macOS','dmg','Windows'],['windows','Windows','exe','macOS']]){
+    const path='https://swordlab.dev/api/products/orna/download/'+platform;
+    const response=name=>worker.fetch(new Request(path,{method:'HEAD'}),{DOWNLOADS:{head:async()=>({size:4,httpMetadata:{contentDisposition:'attachment; filename='+name}})}});
+    for(const name of ['Orna-Installer-1.2.3.'+ext,'Orna-Installer-'+label+'-1.2.3.'+ext]){
+      const r=await response(name);
+      assert.equal(r.status,200);
+      assert.equal(r.headers.get('content-disposition'),'attachment; filename=Orna-Installer-'+label+'-1.2.3.'+ext);
+    }
+    assert.equal((await response('Orna-Installer-'+other+'-1.2.3.'+ext)).status,503);
+  }
 });
