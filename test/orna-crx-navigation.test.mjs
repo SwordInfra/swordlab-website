@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {initCrxInstall} from '../public/assets/orna-crx-install.js';
+
+const html=readFileSync(new URL('../public/products/orna/download/index.html',import.meta.url),'utf8');
+const release={id:'a'.repeat(32),version:'0.0.57',url:'https://assets.swordlab.dev/orna/crx/releases/'+'b'.repeat(64)+'/Orna-0.0.57.crx'};
+const profile='https://'+'c'.repeat(32)+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/profiles/Orna-edge.mobileconfig?X-Amz-Signature='+'d'.repeat(64)+'&X-Amz-Expires=600';
+const storageKey='orna-crx-install-v1';
+function element(dataset={}){
+ const listeners={};
+ return {dataset,hidden:false,classList:{toggle(){}},querySelector:()=>({focus(){}}),setAttribute(){},removeAttribute(){},focus(){},remove(){},
+  addEventListener:(name,fn)=>{listeners[name]=fn;},click:()=>listeners.click?.({preventDefault(){}})};
+}
+async function wizard(storage=new Map()){
+ const ids=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],element()]));
+ const steps=[...html.matchAll(/data-crx-step="([^"]+)"/g)].map(m=>element({crxStep:m[1]}));
+ const controls=[];
+ for(const [i,m] of [...html.matchAll(/data-crx-step="([^"]+)"/g)].entries()){
+  const section=html.slice(m.index,[...html.matchAll(/data-crx-step="([^"]+)"/g)][i+1]?.index);
+  for(const b of section.matchAll(/<button\b[^>]*data-crx-go="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g))
+   controls.push({step:m[1],label:b[2],el:element({crxGo:b[1]})});
+ }
+ const root=element();
+ root.querySelectorAll=selector=>({
+  '[data-crx-step]':steps,
+  '[data-crx-go]':controls.map(c=>c.el),
+  '[data-crx-progress]':[element({crxProgress:'1'}),element({crxProgress:'2'})],
+  '[data-browser-name]':[]
+ }[selector]);
+ const doc={querySelector:()=>root,getElementById:id=>ids.get(id),createElement:()=>element(),body:{append(){}}};
+ const win={navigator:{userAgent:'Mozilla/5.0 (Macintosh) Edg/158.0.0.0'},location:{search:'',hash:''},
+  sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+  fetch:async url=>({ok:true,json:async()=>url.endsWith('/profile/edge')?{url:profile}:release})};
+ await initCrxInstall(doc,win);
+ return {storage,state:()=>root.dataset.state,download:()=>ids.get('crx-download-profile').click(),
+  install:()=>ids.get('crx-install-link').click(),
+  go(label){const c=controls.find(c=>c.step===root.dataset.state&&c.label.includes(label));assert.ok(c,'button '+label+' on '+root.dataset.state);return c.el.click();}};
+}
+
+test('skipping authorization returns directly to Authorize Orna',async()=>{
+ const w=await wizard();
+ assert.equal(w.state(),'download');
+ w.go('Skip this step');assert.equal(w.state(),'install');
+ w.go('Back');assert.equal(w.state(),'download');
+});
+test('normal authorization returns to the profile instructions, then to Authorize Orna',async()=>{
+ const w=await wizard();
+ await w.download();assert.equal(w.state(),'approve');
+ w.go('Next');assert.equal(w.state(),'install');
+ w.go('Back');assert.equal(w.state(),'approve');
+ w.go('Back');assert.equal(w.state(),'download');
+ w.go('Skip this step');w.go('Back');assert.equal(w.state(),'download');
+});
+test('refresh preserves the actual authorization path for both routes',async()=>{
+ for(const skipped of [true,false]){
+  const w=await wizard();
+  if(skipped)w.go('Skip this step');else{await w.download();w.go('Next');}
+  const resumed=await wizard(w.storage);assert.equal(resumed.state(),'install');
+  resumed.go('Back');assert.equal(resumed.state(),skipped?'download':'approve');
+ }
+});
+test('verification Back preserves the authorization path across refresh',async()=>{
+ for(const skipped of [true,false]){
+  const w=await wizard();
+  if(skipped)w.go('Skip this step');else{await w.download();w.go('Next');}
+  w.install();assert.equal(w.state(),'verify');
+  const resumed=await wizard(w.storage);assert.equal(resumed.state(),'verify');
+  resumed.go('Back');assert.equal(resumed.state(),'install');
+  resumed.go('Back');assert.equal(resumed.state(),skipped?'download':'approve');
+  w.go('Back');
+ }
+});
+test('legacy install session with unknown authorization path returns to Authorize Orna',async()=>{
+ const w=await wizard(new Map([[storageKey,JSON.stringify({state:'install',browser:'edge',id:release.id,version:release.version})]]));
+ w.go('Back');assert.equal(w.state(),'download');
+});
+test('failed verification can retry or return to the actual authorization screen',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ for(const skipped of [true,false]){
+  const w=await wizard();
+  if(skipped)w.go('Skip this step');else{await w.download();w.go('Next');}
+  w.install();
+  for(let i=0;i<20;i++){
+   await Promise.resolve();await Promise.resolve();
+   t.mock.timers.tick(1000);
+  }
+  await Promise.resolve();await Promise.resolve();
+  assert.equal(w.state(),'error');
+  w.go('Try again');assert.equal(w.state(),'install');
+  w.install();
+  for(let i=0;i<20;i++){
+   await Promise.resolve();await Promise.resolve();
+   t.mock.timers.tick(1000);
+  }
+  await Promise.resolve();await Promise.resolve();
+  assert.equal(w.state(),'error');
+  w.go('Check authorization');assert.equal(w.state(),skipped?'download':'approve');
+ }
+});
