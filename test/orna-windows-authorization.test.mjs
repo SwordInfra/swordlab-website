@@ -91,6 +91,8 @@ test('Windows authorization directly refreshes the existing Edge process before 
  assert.match(apply,/Start-Process -FilePath .* -ArgumentList .* -PassThru/);
  assert.match(apply,/--user-data-dir=/);
  assert.match(apply,/WaitForExit/);
+ assert.match(apply,/\$refresh\.ExitCode -notin @\(0,24\)/);
+ assert.match(apply,/Edge refresh exit code/);
  assert.match(apply,/Start-Sleep -Seconds 6/);
  assert.match(apply,/Exact.*policy.*Orna authorization complete/);
  assert.doesNotMatch(apply,/gpupdate|\/logoff|\/boot|Stop-Process|Restart-Computer|--remote-debugging|--disable-/);
