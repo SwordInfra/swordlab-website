@@ -72,10 +72,11 @@ export async function testPaddleManagement(browser){
   const page=await browser.newPage();
   const origin='https://swordlab.dev';
   const portal='https://sandbox-customer-portal.paddle.com/cpl_fixture?token=fixture';
-  let plan='plus',version=100,previews=0,changes=0,syncs=0,portals=0,cancel=false;
+  let plan='plus',version=100,previews=0,changes=0,syncs=0,portals=0,cancel=false,pending=false;
+  const renewalAt=Date.now()+86400000;
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
-  const quoteFor=to=>({from:plan,to,version,action:to==='pro'?'charge':'credit',amount_cents:to==='pro'?250:125,currency:'USD'});
+  const quoteFor=to=>({from:plan,to,version,action:to==='pro'&&!pending?'charge':'none',amount_cents:to==='pro'&&!pending?250:0,currency:'USD',effective_at:to==='plus'?renewalAt:null});
   try{
     await page.route('**/*',async route=>{
       const req=route.request(),url=new URL(req.url());
@@ -84,7 +85,7 @@ export async function testPaddleManagement(browser){
       if(url.origin===origin&&url.pathname.startsWith(root)){
         const tail=url.pathname.slice(root.length);
         if(tail==='catalog')return route.fulfill({json:{plus:{ok:true},pro:{ok:true}}});
-        if(tail==='status')return route.fulfill({json:{ready:true,checkout:{requested_plan:'plus',plan,status:'active',effective_plan:plan,transaction_id:'txn_fixture',period_end_at:Date.now()+86400000,cancel_at_period_end:cancel}}});
+        if(tail==='status')return route.fulfill({json:{ready:true,checkout:{requested_plan:'plus',plan,status:'active',effective_plan:pending?'pro':plan,pending_plan:pending?'plus':null,pending_effective_at:pending?renewalAt:null,transaction_id:'txn_fixture',period_end_at:renewalAt,cancel_at_period_end:cancel}}});
         if(tail==='change-preview'){
           previews++;
           assert.equal(req.method(),'POST');
@@ -96,8 +97,8 @@ export async function testPaddleManagement(browser){
           changes++;
           const to=plan==='plus'?'pro':'plus';
           assert.deepEqual(req.postDataJSON(),{quote:quoteFor(to),confirm:true});
-          plan=to;version++;
-          return route.fulfill({json:{plan}});
+          plan=to;pending=to==='plus';version++;
+          return route.fulfill({json:{plan,pending_plan:pending?'plus':null}});
         }
         if(tail==='sync'){syncs++;cancel=true;return route.fulfill({json:{plan,cancel_at_period_end:true}});}
         if(tail==='portal'){portals++;return route.fulfill({json:{url:portal}});}
@@ -118,12 +119,19 @@ export async function testPaddleManagement(browser){
     await page.getByRole('button',{name:'Downgrade to Plus'}).waitFor();
     assert.equal(changes,1);
     await page.getByRole('button',{name:'Downgrade to Plus'}).click();
-    await page.getByText('PRO → PLUS · Estimated prorated credit: $1.25.',{exact:false}).waitFor();
+    await page.getByText('No charge or credit today.',{exact:false}).waitFor();
     await page.getByRole('button',{name:'Confirm plan change'}).click();
-    await page.getByRole('button',{name:'Upgrade to Pro'}).waitFor();
+    await page.getByRole('button',{name:'Keep Pro'}).waitFor();
+    await page.getByText('Pro remains active. Renews as Plus on ',{exact:false}).waitFor();
+    assert.equal(await page.locator('#state').innerText(),'active · PRO (sandbox only)');
     assert.equal(changes,2);assert.equal(previews,3);
+    await page.getByRole('button',{name:'Keep Pro'}).click();
+    await page.getByText('Keep Pro. Cancel the scheduled downgrade.',{exact:false}).waitFor();
+    await page.getByRole('button',{name:'Confirm plan change'}).click();
+    await page.getByRole('button',{name:'Downgrade to Plus'}).waitFor();
+    assert.equal(changes,3);assert.equal(previews,4);
     await page.getByRole('button',{name:'Sync from Paddle'}).click();
-    await page.getByRole('button',{name:'Upgrade to Pro'}).waitFor({state:'hidden'});
+    await page.getByRole('button',{name:'Downgrade to Plus'}).waitFor({state:'hidden'});
     await page.getByText('Cancels on ',{exact:false}).waitFor();
     assert.equal(syncs,1);
     await Promise.all([page.waitForURL(portal),page.getByRole('button',{name:'Manage billing'}).click()]);
