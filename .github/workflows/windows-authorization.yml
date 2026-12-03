@@ -7,6 +7,8 @@ on:
       - 'src/products/orna/download-signing.mjs'
       - 'scripts/windows-authorization-test.mjs'
       - 'scripts/windows-default-profile-test.mjs'
+      - 'scripts/windows-observer-state.mjs'
+      - 'test/windows-observer-state.test.mjs'
       - 'scripts/silent-refresh-result.mjs'
       - 'scripts/authorization-process.mjs'
       - 'test/orna-windows-authorization.test.mjs'

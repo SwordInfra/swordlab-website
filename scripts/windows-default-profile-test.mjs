@@ -9,6 +9,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {windowsAuthorizationFile} from '../public/assets/orna-crx-install.js';
 import {runAuthorizationProcess} from './authorization-process.mjs';
+import {browserWindowReady,policyObserverReady} from './windows-observer-state.mjs';
 assert.equal(process.platform,'win32');
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.equal(process.env.RUNNER_OS,'Windows');
@@ -38,13 +39,14 @@ async function snapshot(){
  function IsBrowserTab($item){if($item.Current.ControlType -ne $ct::TabItem){return $false};$parent=$walker.GetParent($item);while($null -ne $parent){if($parent.Current.ControlType -eq $ct::Document){return $false};if($parent.Current.ControlType -eq $ct::Window){return $true};$parent=$walker.GetParent($parent)};return $false}
  $cond=[System.Windows.Automation.PropertyCondition]::new($ae::ProcessIdProperty,[int]${child.pid});
  $windows=@($ae::RootElement.FindAll($scope::Children,$cond) | Where-Object {$_.Current.NativeWindowHandle -gt 0 -and $_.Current.ClassName -eq 'Chrome_WidgetWin_1'});
- $rows=@(foreach($w in $windows){$c=@($w.FindAll($scope::Descendants,$all)); [pscustomobject]@{handle=$w.Current.NativeWindowHandle; tabs=@($c | Where-Object {IsBrowserTab $_} | ForEach-Object {$_.GetRuntimeId() -join '-'}); profile=@($c | Where-Object {$_.Current.Name -match 'Profile,|Profile button|Profile settings'} | ForEach-Object {$_.Current.Name}); documents=@($c | Where-Object {$_.Current.ControlType -eq $ct::Document -and $_.Current.AutomationId -eq 'RootWebArea'} | ForEach-Object {$_.Current.Name}); names=@($c | ForEach-Object {$_.Current.Name} | Where-Object {$_})}}); ConvertTo-Json -InputObject $rows -Depth 5 -Compress`;
+ $value=[System.Windows.Automation.ValuePattern]::Pattern;
+ $rows=@(foreach($w in $windows){$c=@($w.FindAll($scope::Descendants,$all)); $addresses=@(foreach($e in $c){if($e.Current.ControlType -eq $ct::Edit -and $e.Current.ProcessId -eq ${child.pid} -and $e.Current.Name -eq 'Address and search bar'){try{$e.GetCurrentPattern($value).Current.Value}catch{}}}); [pscustomobject]@{addresses=$addresses;handle=$w.Current.NativeWindowHandle; tabs=@($c | Where-Object {IsBrowserTab $_} | ForEach-Object {$_.GetRuntimeId() -join '-'}); profile=@($c | Where-Object {$_.Current.Name -match 'Profile,|Profile button|Profile settings'} | ForEach-Object {$_.Current.Name}); documents=@($c | Where-Object {$_.Current.ControlType -eq $ct::Document -and $_.Current.AutomationId -eq 'RootWebArea'} | ForEach-Object {$_.Current.Name}); names=@($c | ForEach-Object {$_.Current.Name} | Where-Object {$_})}}); ConvertTo-Json -InputObject $rows -Depth 5 -Compress`;
  const result=await ps(command);assert.ifError(result.error);assert.equal(result.status,0,result.stderr);
  const rows=JSON.parse(result.stdout.trim());
  await writeFile(join(evidence,'latest-snapshot.json'),JSON.stringify(rows,null,2));
  return rows;
 }
-const policyWindows=rows=>rows.filter(w=>w.documents.some(d=>d==='Policies') || w.names.some(n=>n==='Reload Policies'||n==='Reload policies'));
+const policyWindows=rows=>rows.filter(policyObserverReady);
 const ready=w=>keys.every(k=>w.names.includes(k))&&expected.every(v=>w.names.includes(v))&&['Platform','Current user','Mandatory','OK'].every(v=>w.names.includes(v));
 const identities=rows=>rows.map(w=>[w.handle,[...w.tabs].sort()]).sort((a,b)=>a[0]-b[0]);
 async function until(fn,message,ms=45000){
@@ -70,7 +72,7 @@ async function navigateObserver(handle){
  if([TestWindow]::GetForegroundWindow() -ne $handle -or $address.Current.ProcessId -ne ${child.pid} -or $address.Current.ControlType -ne $ct::Edit){throw 'Observer address bar not focused'};
  $shell.SendKeys('^a'); $shell.SendKeys('edge://policy/'); Start-Sleep -Milliseconds 300;
  $address=$ae::FocusedElement; if([TestWindow]::GetForegroundWindow() -ne $handle -or $address.Current.ProcessId -ne ${child.pid} -or $address.GetCurrentPattern($value).Current.Value -notmatch '^edge://policy/?$'){throw 'Observer policy URL was not entered'};
- $shell.SendKeys('{ENTER}'); Start-Sleep -Milliseconds 700; Write-Output 'Observer URL entered'`;
+ $shell.SendKeys('{ENTER}'); Start-Sleep -Milliseconds 1000; if([TestWindow]::GetForegroundWindow() -eq $handle){$shell.SendKeys('{F6}')}; Write-Output 'Observer URL entered'`;
  const result=await ps(command);
  await writeFile(join(evidence,'navigation-'+handle+'.txt'),result.stdout+'\n'+result.stderr);
  assert.ifError(result.error);assert.equal(result.status,0,result.stderr);
@@ -86,7 +88,7 @@ async function preparePolicyObserver(profile,previousCount){
   const result=await runAuthorizationProcess(exe,['--no-first-run','--no-default-browser-check','--profile-directory=Profile 1','--new-window','about:blank'],{timeout:20000});
   await writeFile(join(evidence,'observer-'+profile.replaceAll(' ','-')+'.txt'),result.stdout+'\n'+result.stderr);
   assert.ifError(result.error);assert.ok([0,24].includes(result.status),result.stderr);
-  target=await until(async()=>{const rows=await snapshot();const added=rows.filter(w=>!priorHandles.has(w.handle));return added.length===1&&added[0].tabs.length>0&&added[0].documents.length>0?added[0]:null;},'Secondary profile window did not open',25000);
+  target=await until(async()=>{const rows=await snapshot();const added=rows.filter(w=>!priorHandles.has(w.handle));return added.length===1&&browserWindowReady(added[0])?added[0]:null;},'Secondary profile window did not open',25000);
  }
  await navigateObserver(target.handle);
  return until(async()=>{const rows=await snapshot();const policies=policyWindows(rows);return policies.length===previousCount+1&&policies.some(w=>w.handle===target.handle)?rows:null;},'Policy observer did not open for '+profile,25000);
@@ -96,7 +98,7 @@ try{
  const log=openSync(join(evidence,'browser.log'),'a');
  try{child=spawn(exe,['--no-first-run','--no-default-browser-check','--force-renderer-accessibility','--enable-logging=stderr','--profile-directory=Default','about:blank'],{stdio:['ignore',log,log]});}finally{closeSync(log);}
  console.log('Default Edge startup PID',child.pid);
- await until(async()=>{assert.equal(child.exitCode,null,'default browser exited before observer opened');const rows=await snapshot();console.log('Observer startup',++samples,JSON.stringify(rows.map(w=>({handle:w.handle,documents:w.documents,tabs:w.tabs,profile:w.profile}))));return rows.some(w=>w.tabs.length>0&&w.documents.length>0)?rows:null;},'Default browser did not finish startup');
+ await until(async()=>{assert.equal(child.exitCode,null,'default browser exited before observer opened');const rows=await snapshot();console.log('Observer startup',++samples,JSON.stringify(rows.map(w=>({handle:w.handle,documents:w.documents,tabs:w.tabs,profile:w.profile,addresses:w.addresses}))));return rows.some(browserWindowReady)?rows:null;},'Default browser did not finish startup');
  await preparePolicyObserver('Default',0);
  const before=await preparePolicyObserver('Profile 1',1);
  assert.ok(policyWindows(before).every(w=>!keys.some(k=>w.names.includes(k))));
