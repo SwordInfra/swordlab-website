@@ -6,6 +6,7 @@ import {existsSync,openSync,closeSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
+import {runAuthorizationProcess} from './authorization-process.mjs';
 import {crxInstallRelease} from '../src/products/orna/crx-install.mjs';
 import {downloadEnv,downloadObject} from '../test/fixtures/download-signing.mjs';
 assert.equal(process.platform,'win32');
@@ -191,10 +192,11 @@ async function download(route,name){
  await writeFile(join(dir,name),await r.text());
 }
 async function run(name,expected){
- const r=spawnSync('cmd.exe',['/d','/c',name],{cwd:dir,encoding:'utf8',input:'\r\n',timeout:90000});
+ const r=await runAuthorizationProcess('cmd.exe',['/d','/c',name],{cwd:dir,input:'\r\n',timeout:90000});
  console.log(r.stdout,r.stderr);
  await writeFile(join(evidence,name+'-'+expected+'.txt'),String(r.stdout??'')+'\n'+String(r.stderr??''));
- assert.equal(r.status,expected,r.error?.message);
+ assert.ifError(r.error);
+ assert.equal(r.status,expected);
  return r.stdout;
 }
 try{
@@ -217,6 +219,7 @@ try{
  await install.bringToFront();
  const beforePages=context.pages().length;
  const started=Date.now();
+ context.on('page',p=>{console.log('Native window attached during authorization',p.url());p.on('framenavigated',frame=>{if(frame===p.mainFrame())console.log('Native window navigated',frame.url());});});
  let output;
  try{output=await run('authorize.cmd',0);}catch(error){await diagnose(policy);throw error;}
  console.log('Authorization script elapsed ms',Date.now()-started);

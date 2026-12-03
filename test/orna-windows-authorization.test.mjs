@@ -125,3 +125,20 @@ test('native refresh acceptance uses a normally launched desktop Edge and preser
  assert.match(harness,/assert.equal\(browserProcessId\(\),originalPid/);
  assert.doesNotMatch(harness,/launchPersistentContext|await reload.click\(/);
 });
+
+test('Windows authorization execution never blocks the live CDP event loop',async()=>{
+ const {runAuthorizationProcess}=await import('../scripts/authorization-process.mjs');
+ const started=Date.now();
+ let ticked=false;
+ const timer=setTimeout(()=>{ticked=true;},20);
+ try{
+  const result=await runAuthorizationProcess(process.execPath,['-e',"setTimeout(()=>console.log('done'),150)"],{timeout:3000});
+  assert.equal(result.status,0);
+  assert.match(result.stdout,/done/);
+  assert.ok(ticked,'browser event loop must run while the subprocess is active');
+  assert.ok(Date.now()-started>=100);
+ }finally{clearTimeout(timer);}
+ const harness=readFileSync(new URL('../scripts/windows-authorization-test.mjs',import.meta.url),'utf8');
+ assert.match(harness,/await runAuthorizationProcess\('cmd\.exe'/);
+ assert.doesNotMatch(harness,/spawnSync\('cmd\.exe'/);
+});

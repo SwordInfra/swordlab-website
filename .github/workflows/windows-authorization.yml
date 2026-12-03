@@ -6,6 +6,7 @@ on:
       - 'src/products/orna/crx-install.mjs'
       - 'src/products/orna/download-signing.mjs'
       - 'scripts/windows-authorization-test.mjs'
+      - 'scripts/authorization-process.mjs'
       - 'test/orna-windows-authorization.test.mjs'
       - 'test/fixtures/download-signing.mjs'
       - '.github/workflows/windows-authorization.yml'
