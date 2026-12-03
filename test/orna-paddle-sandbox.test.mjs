@@ -175,7 +175,7 @@ test('sandbox management: authenticated portal, quoted two-way changes, failure,
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'management'},compatibilityDate:'2026-11-28'}));
   try{
     const db=await mf.getD1Database('AUTH_DB'),env={...envConfig,AUTH_DB:db};
-    for(const file of ['0001_auth.sql','0013_orna_billing.sql','0015_orna_paddle_sandbox.sql','0016_orna_paddle_sandbox_management.sql']){
+    for(const file of ['0001_auth.sql','0013_orna_billing.sql','0015_orna_paddle_sandbox.sql','0016_orna_paddle_sandbox_management.sql','0018_orna_paddle_sandbox_downgrade.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -196,11 +196,11 @@ test('sandbox management: authenticated portal, quoted two-way changes, failure,
       assert.ok(u.pathname==='/subscriptions/sub_test'||u.pathname==='/subscriptions/sub_test/preview');
       if(options.method==='GET'){const data=snapshot();if(missingActualId)delete data.id;return Response.json({data});}
       assert.equal(options.method,'PATCH');
-      const target=body.items[0].price_id.slice(4);assert.deepEqual(body,{items:[{price_id:priceId(target),quantity:1}],proration_billing_mode:'prorated_immediately',on_payment_failure:'prevent_change'});
+      const target=body.items[0].price_id.slice(4);assert.deepEqual(body,{items:[{price_id:priceId(target),quantity:1}],proration_billing_mode:target==='plus'||body.proration_billing_mode==='do_not_bill'?'do_not_bill':'prorated_immediately',on_payment_failure:'prevent_change'});
       if(u.pathname.endsWith('/preview')){
         // Paddle's documented SubscriptionPreview has no top-level ID.
         const {id: omitted,...projected}=snapshot(target);
-        return Response.json({data:{...projected,update_summary:{result:{action:target==='pro'?'charge':'credit',amount:target==='pro'?charge:'-125',currency_code:'USD'}},...previewOverride}});
+        return Response.json({data:{...projected,immediate_transaction:body.proration_billing_mode==='do_not_bill'?null:{},update_summary:body.proration_billing_mode==='do_not_bill'?null:{result:{action:'charge',amount:charge,currency_code:'USD'}},...previewOverride}});
       }
       patches++;
       if(uncertain)throw new DOMException('lost response','TimeoutError');
@@ -228,8 +228,21 @@ test('sandbox management: authenticated portal, quoted two-way changes, failure,
     fail=false;assert.equal((await applySandboxPlanChange(env,'a',quote,provider)).plan,'pro');
     assert.equal((await sandboxStatus(env,'a')).checkout.effective_plan,'pro');
     await assert.rejects(applySandboxPlanChange(env,'a',quote,provider),/sandbox_/);
-    const down=await previewSandboxPlanChange(env,'a','plus',provider);assert.equal(down.action,'credit');assert.equal(down.amount_cents,125);
+    const down=await previewSandboxPlanChange(env,'a','plus',provider);assert.equal(down.action,'none');assert.equal(down.amount_cents,0);assert.equal(down.effective_at,periodEnd);
     assert.equal((await applySandboxPlanChange(env,'a',down,provider)).plan,'plus');
+    assert.equal((await sandboxStatus(env,'a')).checkout.effective_plan,'pro');
+    assert.equal((await sandboxStatus(env,'a')).checkout.pending_plan,'plus');
+    assert.equal((await syncSandboxSubscription(env,'a',provider)).effective_plan,'pro');
+    const undo=await previewSandboxPlanChange(env,'a','pro',provider);assert.equal(undo.action,'none');assert.equal(undo.amount_cents,0);
+    assert.equal((await applySandboxPlanChange(env,'a',undo,provider)).effective_plan,'pro');
+    assert.equal((await sandboxStatus(env,'a')).checkout.pending_plan,null);
+    const again=await previewSandboxPlanChange(env,'a','plus',provider);
+    await applySandboxPlanChange(env,'a',again,provider);
+    assert.equal((await sandboxStatus(env,'a')).checkout.effective_plan,'pro');
+    // Simulate reaching the original period boundary without waiting a month.
+    await db.prepare('UPDATE orna_paddle_sandbox_checkout SET downgrade_effective_at=? WHERE user_id=?').bind(Date.now()-1,'a').run();
+    assert.equal((await sandboxStatus(env,'a')).checkout.effective_plan,'plus');
+
     scheduled={action:'cancel'};version++;assert.equal((await syncSandboxSubscription(env,'a',provider)).cancel_at_period_end,true);
     await assert.rejects(previewSandboxPlanChange(env,'a','pro',provider),/sandbox_change_not_available/);
     scheduled=null;version++;status='past_due';assert.equal((await syncSandboxSubscription(env,'a',provider)).effective_plan,'free');

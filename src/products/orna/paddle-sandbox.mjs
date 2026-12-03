@@ -78,10 +78,13 @@ export async function checkSandboxCatalog(env,transport=fetch){
   }));
   return Object.fromEntries(entries);
 }
+function pendingDowngrade(row,now=Date.now()){return row.plan==='plus'&&Number.isSafeInteger(row.period_start_at)&&Number.isSafeInteger(row.downgrade_effective_at)&&row.period_start_at<row.downgrade_effective_at&&now<row.downgrade_effective_at;}
 function view(row){
   if(!row)return null;
+  const pending=pendingDowngrade(row);
   return {requested_plan:row.requested_plan,transaction_id:row.transaction_id,status:row.status,plan:row.plan,period_end_at:row.period_end_at,cancel_at_period_end:!!row.cancel_at_period_end,
-    effective_plan:row.status==='active'&&row.period_start_at<=Date.now()&&Date.now()<row.period_end_at?row.plan:'free'};
+    pending_plan:pending?'plus':null,pending_effective_at:pending?row.downgrade_effective_at:null,
+    effective_plan:row.status==='active'&&row.period_start_at<=Date.now()&&Date.now()<row.period_end_at?(pending?'pro':row.plan):'free'};
 }
 const readCheckout=(env,userId)=>env.AUTH_DB.prepare('SELECT * FROM orna_paddle_sandbox_checkout WHERE user_id=?').bind(userId).first();
 export async function sandboxStatus(env,userId){
@@ -225,8 +228,8 @@ export async function createSandboxPortal(env,userId,transport=fetch){
   // Temporary authenticated URL, returned to the owner only; never cached.
   return {url:url.href};
 }
-function changeBody(env,to){
-  return {items:[{price_id:priceIds(env)[to],quantity:1}],proration_billing_mode:'prorated_immediately',on_payment_failure:'prevent_change'};
+function changeBody(env,to,noBill){
+  return {items:[{price_id:priceIds(env)[to],quantity:1}],proration_billing_mode:noBill?'do_not_bill':'prorated_immediately',on_payment_failure:'prevent_change'};
 }
 async function quoteSandboxChange(env,userId,to,transport){
   if(!['plus','pro'].includes(to))throw Error('sandbox_change_not_available');
@@ -235,7 +238,10 @@ async function quoteSandboxChange(env,userId,to,transport){
   if(sub.status!=='active'||sub.plan===to||raw.scheduled_change!==null||sub.start>Date.now()||sub.end-Date.now()<=30*60000)throw Error('sandbox_change_not_available');
   if(row.provider_updated_at>sub.updated)throw Error('sandbox_quote_changed');
   await validatePrice(env,to,transport);
-  const body=changeBody(env,to);
+  const downgrade=to==='plus';
+  const undo=to==='pro'&&pendingDowngrade({...row,plan:sub.plan,period_start_at:sub.start});
+  const noBill=downgrade||undo;
+  const body=changeBody(env,to,noBill);
   const preview=await paddle(env,path+'/preview','PATCH',body,transport);
   // The preview response is not a persisted Subscription entity: Paddle
   // omits its top-level id. The requested subscription was already bound and
@@ -248,14 +254,18 @@ async function quoteSandboxChange(env,userId,to,transport){
   }catch{throw Error('sandbox_preview_response');}
   const summary=preview.update_summary?.result;
   const amount=typeof summary?.amount==='string'&&/^-?\d{1,12}$/.test(summary.amount)?Math.abs(Number(summary.amount)):NaN;
-  if(projected.plan!==to||projected.status!=='active'||summary?.currency_code!=='USD'||!['credit','charge'].includes(summary.action)||!Number.isSafeInteger(amount))throw Error('sandbox_preview_response');
-  return {bound,body,quote:{from:sub.plan,to,version:sub.updated,action:summary.action,amount_cents:amount,currency:'USD'}};
+  if(projected.plan!==to||projected.status!=='active')throw Error('sandbox_preview_response');
+  if(noBill){
+    // No immediate transaction or nonzero proration is permitted.
+    if(preview.immediate_transaction!==null||(preview.update_summary!==null&&(summary?.currency_code!=='USD'||amount!==0)))throw Error('sandbox_preview_response');
+  }else if(summary?.currency_code!=='USD'||summary.action!=='charge'||!Number.isSafeInteger(amount))throw Error('sandbox_preview_response');
+  return {bound,body,quote:{from:sub.plan,to,version:sub.updated,action:noBill?'none':summary.action,amount_cents:noBill?0:amount,currency:'USD',effective_at:downgrade?sub.end:null}};
 }
 export async function previewSandboxPlanChange(env,userId,to,transport=fetch){
   return (await quoteSandboxChange(env,userId,to,transport)).quote;
 }
 function sameQuote(a,b){
-  return !!a&&Object.keys(a).length===6&&['from','to','version','action','amount_cents','currency'].every(k=>a[k]===b[k]);
+  return !!a&&Object.keys(a).length===7&&['from','to','version','action','amount_cents','currency','effective_at'].every(k=>a[k]===b[k]);
 }
 export async function applySandboxPlanChange(env,userId,quote,transport=fetch){
   if(!quote||!['plus','pro'].includes(quote.to)||!Number.isSafeInteger(quote.version))throw Error('sandbox_quote_changed');
@@ -267,22 +277,37 @@ export async function applySandboxPlanChange(env,userId,quote,transport=fetch){
   const lock=await db.prepare('INSERT INTO orna_paddle_sandbox_changes(user_id,attempt_id,target_plan,source_version,created_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO NOTHING').bind(userId,attempt,quote.to,quote.version,Date.now()).run();
   if(lock.meta.changes!==1)throw Error('sandbox_change_pending');
   const release=()=>db.prepare('DELETE FROM orna_paddle_sandbox_changes WHERE user_id=? AND attempt_id=?').bind(userId,attempt).run();
-  let mutationSent=false;
+  let mutationSent=false,markerWritten=false;
+  const oldMarker=row.downgrade_effective_at??null;
   try{
     const prepared=await quoteSandboxChange(env,userId,quote.to,transport);
     if(!sameQuote(quote,prepared.quote))throw Error('sandbox_quote_changed');
+    if(quote.to==='plus'){
+      // Persist the paid entitlement boundary before Paddle can emit the
+      // subscription.updated webhook. The per-account mutation fence is held.
+      const marked=await db.prepare(`UPDATE orna_paddle_sandbox_checkout SET downgrade_effective_at=?
+        WHERE user_id=? AND subscription_id=? AND provider_updated_at<=?
+        AND EXISTS(SELECT 1 FROM orna_paddle_sandbox_changes WHERE user_id=? AND attempt_id=?)`)
+        .bind(quote.effective_at,userId,row.subscription_id,quote.version,userId,attempt).run();
+      if(marked.meta.changes!==1)throw Error('sandbox_quote_changed');
+      markerWritten=true;
+    }
     mutationSent=true;
     const result=await paddle(env,prepared.bound.path,'PATCH',prepared.body,transport);
     const sub=normalizeSubscription(result,env,row.subscription_id,row.customer_id);
     if(sub.plan!==quote.to||sub.status!=='active'||sub.updated<=quote.version)throw Error('sandbox_change_unresolved');
     const saved=await saveSandboxSnapshot(env,row,sub);
     if(saved?.plan!==quote.to||saved.status!=='active'||saved.provider_updated_at<sub.updated)throw Error('sandbox_change_unresolved');
+    if(quote.to==='pro')await db.prepare('UPDATE orna_paddle_sandbox_checkout SET downgrade_effective_at=NULL WHERE user_id=? AND plan=? AND provider_updated_at=?').bind(userId,'pro',saved.provider_updated_at).run();
     await release();
-    return view(saved);
+    return view(await readCheckout(env,userId));
   }catch(e){
     // Explicit client error responses (except conflict) do not apply this
     // update; uncertain network/server failures keep the mutation fence.
-    if(!mutationSent||[400,401,403,404,422,429].includes(e.providerStatus))await release();
+    if(!mutationSent||[400,401,403,404,422,429].includes(e.providerStatus)){
+      if(markerWritten)await db.prepare('UPDATE orna_paddle_sandbox_checkout SET downgrade_effective_at=? WHERE user_id=? AND downgrade_effective_at=? AND plan=?').bind(oldMarker,userId,quote.effective_at,'pro').run();
+      await release();
+    }
     throw e;
   }
 }
@@ -334,7 +359,7 @@ const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta nam
 const css=`.sandbox{max-width:800px;margin:48px auto;padding:0 20px 48px}.sandbox header{display:flex;align-items:center;gap:14px}.sandbox h1{font-size:30px}.sandbox .notice{padding:12px 16px;border:1px solid #9372d9;border-radius:8px}.sandbox .plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.sandbox article,.sandbox section:not(.plans){padding:20px;border:1px solid #8886;border-radius:12px;margin:12px 0}.sandbox button{background:#7653c5;color:white;padding:10px 16px;border:0;border-radius:8px;font:inherit;cursor:pointer}.sandbox button:disabled{opacity:.45;cursor:not-allowed}.sandbox strong{font-size:28px}.sandbox .orna-sandbox-checkout-frame{margin-top:20px}.sandbox #management{margin-top:16px}.sandbox #quote{margin-top:16px;padding:12px;border:1px solid #9372d9;border-radius:8px}.sandbox [hidden]{display:none!important}@media(max-width:600px){.sandbox .plans{grid-template-columns:1fr}}`;
 const js=`(()=>{const root=${JSON.stringify(paddleSandboxBase)},by=id=>document.getElementById(id),buttons=[...document.querySelectorAll('[data-plan]')];let initialized=false;let catalog=null;let selectedQuote=null;let currentPlan=null;let managementBusy=false;
 async function get(path,opts){const r=await fetch(root+path,{credentials:'same-origin',...opts});const data=await r.json();if(!r.ok)throw Error(data.error||'Request failed');return data;}
-async function refresh(){try{const data=await get('status');by('configuration').textContent=data.ready?'Sandbox configured.': 'Missing or invalid configuration: '+Object.entries(data.configuration).filter(([,v])=>!v).map(([k])=>k).join(', ');const s=data.checkout;by('recover').hidden=s?.status!=='creating';currentPlan=s?.plan||null;by('management').hidden=!currentPlan;by('change-plan').hidden=s?.status!=='active'||!!s?.cancel_at_period_end;by('change-plan').textContent=currentPlan==='plus'?'Upgrade to Pro':'Downgrade to Plus';by('billing-period').textContent=s?.period_end_at?(s.cancel_at_period_end?'Cancels on ':'Next renewal: ')+new Date(s.period_end_at).toLocaleDateString():'';by('state').textContent=s?s.status+' · '+s.effective_plan.toUpperCase()+' (sandbox only)':'No sandbox checkout yet';for(const b of buttons)b.disabled=!data.ready||!catalog?.[b.dataset.plan]?.ok||!!(s&&(s.requested_plan!==b.dataset.plan||!s.transaction_id||!['awaiting_payment'].includes(s.status)));}catch(e){by('configuration').textContent=e.message==='sign_in_required'?'Sign in to SwordLab, then return here.':e.message;}}
+async function refresh(){try{const data=await get('status');by('configuration').textContent=data.ready?'Sandbox configured.': 'Missing or invalid configuration: '+Object.entries(data.configuration).filter(([,v])=>!v).map(([k])=>k).join(', ');const s=data.checkout;by('recover').hidden=s?.status!=='creating';currentPlan=s?.plan||null;by('management').hidden=!currentPlan;by('change-plan').hidden=s?.status!=='active'||!!s?.cancel_at_period_end;by('change-plan').textContent=s?.pending_plan?'Keep Pro':currentPlan==='plus'?'Upgrade to Pro':'Downgrade to Plus';by('billing-period').textContent=s?.period_end_at?(s.cancel_at_period_end?'Cancels on ':'Next renewal: ')+new Date(s.period_end_at).toLocaleDateString():'';if(s?.pending_plan&&!s.cancel_at_period_end)by('billing-period').textContent='Pro remains active. Renews as Plus on '+new Date(s.pending_effective_at).toLocaleDateString();by('state').textContent=s?s.status+' · '+s.effective_plan.toUpperCase()+' (sandbox only)':'No sandbox checkout yet';for(const b of buttons)b.disabled=!data.ready||!catalog?.[b.dataset.plan]?.ok||!!(s&&(s.requested_plan!==b.dataset.plan||!s.transaction_id||!['awaiting_payment'].includes(s.status)));}catch(e){by('configuration').textContent=e.message==='sign_in_required'?'Sign in to SwordLab, then return here.':e.message;}}
 for(const b of buttons)b.addEventListener('click',async()=>{for(const x of buttons)x.disabled=true;try{const data=await get('checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({plan:b.dataset.plan})});if(!initialized){if(!window.Paddle)throw Error('Paddle.js unavailable');history.replaceState(null,'',root);Paddle.Environment.set('sandbox');Paddle.Initialize({token:data.client_token,eventCallback:e=>{if(e.name==='checkout.completed'){by('message').textContent='Test payment submitted. Refresh after the verified webhook arrives.';refresh();}}});initialized=true;}Paddle.Checkout.open({transactionId:data.transaction_id,settings:{displayMode:'inline',frameTarget:'orna-sandbox-checkout-frame',frameInitialHeight:450,frameStyle:'width:100%; min-width:312px; background-color:transparent; border:none;'}});by('message').textContent='Use Paddle sandbox test payment details only.';}catch(e){by('message').textContent=messages[e.message]||e.message;}finally{refresh();}});
 const messages={sandbox_api_key_rejected:'API key rejected. Verify the Sandbox key.',sandbox_price_permission_denied:'API key lacks price.read permission.',sandbox_transaction_permission_denied:'API key lacks transaction.write permission.',sandbox_price_not_found:'Price ID not found in this Sandbox account.',sandbox_price_mismatch:'Price must be active, USD, monthly, correct amount and no trial.',sandbox_default_payment_link_missing:'Set the Sandbox default payment link.',sandbox_provider_timeout:'Paddle API timed out. Retry the connection check.',sandbox_provider_network_error:'Could not reach Paddle API.',sandbox_provider_unexpected_redirect:'Paddle returned an unexpected redirect.',sandbox_provider_rate_limited:'Paddle rate limit. Retry later.',sandbox_provider_unavailable:'Paddle API temporarily unavailable.',sandbox_configuration:'Sandbox configuration incomplete.',sandbox_provider_request_rejected:'Paddle rejected the API request.',sandbox_provider_response:'Unexpected Paddle response.',sandbox_checkout_domain_not_approved:'Checkout URL domain is not approved; check the default payment link.',sandbox_transaction_creation_blocked:'Paddle blocked transaction creation; check account setup.',sandbox_transaction_quantity_invalid:'Price does not permit quantity 1.',sandbox_transaction_price_invalid:'Paddle rejected the transaction price or product.',sandbox_transaction_invalid_field:'Paddle rejected a transaction field.',sandbox_product_tax_category_not_approved:'Product tax category is not approved.',sandbox_payout_account_required:'Paddle requires payout account setup.',sandbox_recovery_too_early:'Please retry recovery after two minutes.',sandbox_recovery_unresolved:'Could not safely resolve the previous checkout. Do not create a duplicate.',sandbox_subscription_required:'A linked Sandbox subscription is required.',sandbox_change_not_available:'Plan changes are unavailable for this subscription right now.',sandbox_quote_changed:'The quote or subscription changed. Preview again before confirming.',sandbox_change_pending:'A previous change is unresolved. Sync from Paddle after two minutes before retrying.',sandbox_change_unresolved:'The change could not be confirmed. Sync from Paddle; do not retry blindly.',sandbox_portal_permission_denied:'API key lacks customer_portal_session.write permission.',sandbox_subscription_permission_denied:'API key lacks subscription.read or subscription.write permission.',sandbox_portal_response:'Unexpected Sandbox portal response.',sandbox_preview_response:'Paddle returned an invalid subscription preview.',sandbox_subscription_mismatch:'Paddle subscription identity or currency does not match the linked account.',sandbox_items_mismatch:'Paddle subscription items do not match the configured plan.',sandbox_subscription_state:'Unexpected Paddle subscription state.',sandbox_subscription_period:'Invalid Paddle subscription billing period.'};
 async function checkCatalog(){by('check-catalog').disabled=true;for(const b of buttons)b.disabled=true;try{catalog=await get('catalog');by('catalog').textContent=['plus','pro'].map(p=>p.toUpperCase()+': '+(catalog[p].ok?'Verified':(messages[catalog[p].error]||catalog[p].error))).join(' · ');}catch(e){catalog=null;by('catalog').textContent=e.message;}finally{by('check-catalog').disabled=false;await refresh();}}
@@ -344,9 +369,9 @@ const closeQuote=()=>{selectedQuote=null;by('quote').hidden=true;};
 async function managementAction(fn){if(managementBusy)return;managementBusy=true;const controls=['portal','sync','change-plan','confirm-change','cancel-change'].map(by);for(const c of controls)c.disabled=true;try{await fn();}catch(e){by('message').textContent=messages[e.message]||e.message;}finally{managementBusy=false;for(const c of controls)c.disabled=false;await refresh();}}
 by('portal').addEventListener('click',()=>managementAction(async()=>{const result=await post('portal');location.assign(result.url);}));
 by('sync').addEventListener('click',()=>managementAction(async()=>{closeQuote();await post('sync');by('message').textContent='Sandbox subscription refreshed from Paddle.';}));
-by('change-plan').addEventListener('click',()=>managementAction(async()=>{closeQuote();selectedQuote=await post('change-preview',{plan:currentPlan==='plus'?'pro':'plus'});const q=selectedQuote;by('quote-text').textContent=q.from.toUpperCase()+' → '+q.to.toUpperCase()+' · Estimated prorated '+q.action+': '+new Intl.NumberFormat('en-US',{style:'currency',currency:q.currency}).format(q.amount_cents/100)+'. Change takes effect immediately; sandbox only.';by('quote').hidden=false;}));
+by('change-plan').addEventListener('click',()=>managementAction(async()=>{closeQuote();selectedQuote=await post('change-preview',{plan:currentPlan==='plus'?'pro':'plus'});const q=selectedQuote;by('quote-text').textContent=q.effective_at?'Keep Pro until '+new Date(q.effective_at).toLocaleDateString()+'. Renews as Plus at $5/month. No charge or credit today.':q.action==='none'?'Keep Pro. Cancel the scheduled downgrade. No charge or credit today.':q.from.toUpperCase()+' → '+q.to.toUpperCase()+' · Estimated prorated '+q.action+': '+new Intl.NumberFormat('en-US',{style:'currency',currency:q.currency}).format(q.amount_cents/100)+'. Change takes effect immediately; sandbox only.';by('quote').hidden=false;}));
 by('cancel-change').addEventListener('click',closeQuote);
-by('confirm-change').addEventListener('click',()=>managementAction(async()=>{if(!selectedQuote)return;const q=selectedQuote;closeQuote();const result=await post('change-plan',{quote:q,confirm:true});by('message').textContent='Sandbox plan changed to '+result.plan.toUpperCase()+'.';}));
+by('confirm-change').addEventListener('click',()=>managementAction(async()=>{if(!selectedQuote)return;const q=selectedQuote;closeQuote();const result=await post('change-plan',{quote:q,confirm:true});by('message').textContent=result.pending_plan?'Downgrade scheduled. Pro remains active until renewal.':'Sandbox plan changed to '+result.plan.toUpperCase()+'.';}));
 by('check-catalog').addEventListener('click',checkCatalog);by('refresh').addEventListener('click',refresh);checkCatalog();})();`;
 export async function sandboxPageRequest(request,env,userId,transport=fetch){
   const path=new URL(request.url).pathname;

@@ -571,10 +571,3 @@ html:lang(ja) .benefit-copy h3 { white-space: normal; text-wrap: balance; overfl
 .preview-record-actions > span:last-child { border:0; padding:0; line-height:1; }
 .preview-pagination { display:flex; justify-content:space-between; border-top:1px solid var(--line); padding-top:6px; color:var(--muted); font-size:8px; }
 @container (max-width:350px) { .preview-sidebar > div { font-size:8px; padding-inline:3px; } .preview-library .tabs { gap:6px; font-size:8px; } .preview-library .library-body { padding-inline:7px; } .preview-library .record { gap:5px; } .preview-library .cover { width:29px; height:42px; } .preview-record-actions { font-size:7px; } .preview-record-actions > span { padding-inline:2px; } }
-.crx-wizard[data-platform="macos"] #crx-policy-continue {
-  background:transparent; color:var(--accent); border:0; box-shadow:none;
-  min-height:36px; padding:6px 0; margin:12px 0 0; font-size:13px;
-}
-.crx-wizard[data-platform="macos"] #crx-policy-continue:hover { text-decoration:underline; transform:none; }
-.crx-restart-fallback { margin-top:14px; padding:10px 12px; border:1px solid var(--line); border-radius:9px; background:var(--surface-raised); }
-.crx-restart-fallback p { color:var(--muted); font-size:12px; line-height:1.6; margin:0; }

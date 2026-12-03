@@ -1,11 +1,9 @@
 // English source strings with localized application copy. Product names and system identifiers remain unchanged.
 globalThis.SwordLabTranslations = {
   "zh-CN": {
-    "Restart Microsoft Edge to apply the authorization.": "重启 Microsoft Edge 以使授权生效。",
-    "Restarted, continue installation": "已重启，继续安装",
-    "If Edge did not restart, press Command + Q (⌘Q) to quit completely, then reopen Edge.": "如果 Edge 未重启，请按 Command + Q (⌘Q) 完全退出，再重新打开。",
+    "Press Command + Q (⌘Q) to quit Microsoft Edge completely, then reopen the browser to apply the authorization.": "请按 Command + Q（⌘Q）完全退出 Microsoft Edge，然后重新打开浏览器，使授权生效。",
+    "Continue after restart": "重启后继续",
     "Restart browser": "重启浏览器",
-    ". On macOS, choose Restart browser. If Edge does not restart, quit it completely with Command + Q (⌘Q) and reopen it. Return to the Install page and select": "。在 macOS 上，选择重启浏览器。如果 Edge 未重启，按 Command + Q (⌘Q) 完全退出 Edge 并重新打开。返回安装页面并选择",
     "Make sure the Orna profile is installed, then quit and reopen Edge.": "确认已安装 Orna 描述文件，然后完全退出并重新打开 Edge。",
     ". On macOS, quit Edge completely with Command + Q (⌘Q), reopen Edge and return to the Install page. Select": "。在 macOS 上，按 Command + Q (⌘Q) 完全退出 Edge，重新打开 Edge 并返回安装页面。选择",
     "and confirm Edge’s permission prompt. The website verifies the running extension and version automatically. If installation fails, follow the retry instructions.": "，确认 Edge 的权限提示。网站将自动验证正在运行的扩展及版本。安装失败时请按重试提示操作。",
@@ -578,11 +576,9 @@ globalThis.SwordLabTranslations = {
     "dj@swordlab.dev": "dj@swordlab.dev"
   },
   "zh-TW": {
-    "Restart Microsoft Edge to apply the authorization.": "重新啟動 Microsoft Edge 以使授權生效。",
-    "Restarted, continue installation": "已重新啟動，繼續安裝",
-    "If Edge did not restart, press Command + Q (⌘Q) to quit completely, then reopen Edge.": "如果 Edge 未重新啟動，請按 Command + Q (⌘Q) 完全結束，再重新開啟。",
+    "Press Command + Q (⌘Q) to quit Microsoft Edge completely, then reopen the browser to apply the authorization.": "請按 Command + Q（⌘Q）完全結束 Microsoft Edge，然後重新開啟瀏覽器，使授權生效。",
+    "Continue after restart": "重新啟動後繼續",
     "Restart browser": "重新啟動瀏覽器",
-    ". On macOS, choose Restart browser. If Edge does not restart, quit it completely with Command + Q (⌘Q) and reopen it. Return to the Install page and select": "。在 macOS 上，選擇重新啟動瀏覽器。如果 Edge 未重新啟動，按 Command + Q (⌘Q) 完全結束 Edge 並重新開啟。返回安裝頁面並選擇",
     "Make sure the Orna profile is installed, then quit and reopen Edge.": "確認已安裝 Orna 描述檔，然後完全結束並重新開啟 Edge。",
     ". On macOS, quit Edge completely with Command + Q (⌘Q), reopen Edge and return to the Install page. Select": "。在 macOS 上，按 Command + Q (⌘Q) 完全結束 Edge，重新開啟 Edge 並返回安裝頁面。選擇",
     "and confirm Edge’s permission prompt. The website verifies the running extension and version automatically. If installation fails, follow the retry instructions.": "，確認 Edge 的權限提示。網站將自動驗證正在執行的擴充套件及版本。安裝失敗時請依照重試提示操作。",
@@ -1155,11 +1151,9 @@ globalThis.SwordLabTranslations = {
     "dj@swordlab.dev": "dj@swordlab.dev"
   },
   "ja": {
-    "Restart Microsoft Edge to apply the authorization.": "Microsoft Edge を再起動して許可設定を反映します。",
-    "Restarted, continue installation": "再起動済み、インストールを続行",
-    "If Edge did not restart, press Command + Q (⌘Q) to quit completely, then reopen Edge.": "Edge が再起動しない場合は、Command + Q (⌘Q) で完全に終了し、開き直してください。",
+    "Press Command + Q (⌘Q) to quit Microsoft Edge completely, then reopen the browser to apply the authorization.": "Command + Q（⌘Q）で Microsoft Edge を完全に終了し、ブラウザーを開き直して許可設定を反映してください。",
+    "Continue after restart": "再起動後に続行",
     "Restart browser": "ブラウザーを再起動",
-    ". On macOS, choose Restart browser. If Edge does not restart, quit it completely with Command + Q (⌘Q) and reopen it. Return to the Install page and select": "。macOS ではブラウザーを再起動します。Edge が再起動しない場合は Command + Q (⌘Q) で完全に終了し、開き直します。インストールページに戻って",
     "Make sure the Orna profile is installed, then quit and reopen Edge.": "Orna プロファイルがインストール済みであることを確認し、Edge を終了して開き直してください。",
     ". On macOS, quit Edge completely with Command + Q (⌘Q), reopen Edge and return to the Install page. Select": "。macOS では Command + Q (⌘Q) で Edge を完全に終了し、開き直してインストールページに戻ります。次に",
     "and confirm Edge’s permission prompt. The website verifies the running extension and version automatically. If installation fails, follow the retry instructions.": "を選択し、Edge の権限確認に応じます。ウェブサイトが実行中の拡張機能とバージョンを自動確認します。インストールに失敗した場合は再試行の案内に従ってください。",

@@ -40,7 +40,7 @@ shipping it; the website policy already describes the expanded consent.
   account sequence. A missing row means full-library consent has not been given.
 - `orna_library`: user ID + record key (primary key), JSON payload (NULL means
   deleted), record revision, account sequence (unique per user), mutation UUID
-  and server update time. Migration 0018 adds nullable JSON `field_times` for independent UTC operation timestamps. Record and category rows share one change stream.
+  and server update time. Migration 0019 adds nullable JSON `field_times` for independent UTC operation timestamps. Record and category rows share one change stream.
 
 The sequence index makes a first-device restore and incremental pulls the same
 operation. A record or category may be updated during pagination; its latest
