@@ -1,2 +1,0 @@
-#!/bin/sh
-exec "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge" --refresh-platform-policy --no-startup-window

@@ -197,21 +197,10 @@ export async function initCrxInstall(doc=document,win=window){
  const os=platform==='macos'?'macOS':platform==='windows'?'Windows':/Android/i.test(ua)?'Android':/iPhone|iPad|iPod/i.test(ua)||/Macintosh/.test(ua)&&win.navigator.maxTouchPoints>=2?'iOS / iPadOS':/Linux/i.test(ua)?'Linux':'This device';
  const key='orna-crx-install-v1';
  const isWindows=platform==='windows';
- // macOS uses the native refresh command by default. Windows already
- // refreshes during authorization; its policy step is a recovery route.
- let nativeRefresh=platform==='macos'&&browser==='edge';
- const renderRefreshMethod=()=>{
-  by('crx-native-refresh').hidden=!nativeRefresh;
-  by('crx-manual-refresh').hidden=nativeRefresh;
-  setCopy(by('crx-policy-continue-label'),nativeRefresh?'Continue after refresh':'Policies are ready');
- };
- renderRefreshMethod();
- by('crx-manual-refresh-fallback').addEventListener('click',()=>{
-  if(state!=='policy'||!nativeRefresh)return;
-  nativeRefresh=false;
-  renderRefreshMethod();
-  persist();
- });
+ // Preserve only the pending restart step across a complete browser exit.
+ const restartKey='orna-crx-restart-v1',restartMaxAge=24*60*60*1000;
+ const isMac=platform==='macos'&&browser==='edge';
+ setCopy(by('crx-policy-continue-label'),isMac?'Restarted, continue installation':'Policies are ready');
 
  root.dataset.platform=platform||'unsupported';
  let release=null,installedVersion=null,state='loading',generation=0,profileBusy=false,authorizationFrom='download',installReturn='policy';
@@ -222,16 +211,21 @@ export async function initCrxInstall(doc=document,win=window){
  for(const el of root.querySelectorAll('[data-browser-name]'))setCopy(el,browserName);
  by('crx-profile-name').textContent=isWindows?'Orna-authorize.cmd':'Orna-edge.mobileconfig';
  setCopy(by('crx-detected'),'✓ Detected');
- const persist=()=>{try{
-  if(release&&['approve','policy','install','verify'].includes(state))win.sessionStorage.setItem(key,JSON.stringify({state,browser,platform,id:release.id,version:release.version,authorizationFrom,installReturn,manualRefresh:!nativeRefresh,policyConfirmed:state==='install'||state==='verify'}));
-  else win.sessionStorage.removeItem(key);
- }catch{}};
+ const persist=()=>{
+  const saved=release&&['approve','policy','install','verify'].includes(state)?{state,browser,platform,id:release.id,version:release.version,authorizationFrom,installReturn,policyConfirmed:state==='install'||state==='verify'}:null;
+  try{
+   if(saved)win.sessionStorage.setItem(key,JSON.stringify(saved));
+   else win.sessionStorage.removeItem(key);
+  }catch{}
+  if(isMac)try{
+   if(saved&&state==='policy')win.localStorage.setItem(restartKey,JSON.stringify({...saved,savedAt:Date.now()}));
+   else if(state!=='unavailable')win.localStorage.removeItem(restartKey);
+  }catch{}
+ };
  function show(next,{focus=true}={}){
   // Windows uses the authorization command's automatic refresh on the normal
-  // route; the manual policy page remains a recovery route on both platforms.
-  if(next==='policy'&&state==='error'){nativeRefresh=false;renderRefreshMethod();}
+  // route; macOS restarts Edge to load the installed profile.
   if(next==='policy'&&(state==='download'||state==='approve')){
-   nativeRefresh=platform==='macos'&&browser==='edge';renderRefreshMethod();
    authorizationFrom=state;
    if(isWindows)next='install';
   }
@@ -240,6 +234,7 @@ export async function initCrxInstall(doc=document,win=window){
    else if(state==='policy')installReturn='policy';
   }
   state=next;generation++;
+  by('crx-restart-fallback').hidden=true;
   const link=by('crx-install-link');
   if(state==='install'&&release)link.href=release.url;
   // Keep the href until the native link's click default action has run.
@@ -326,6 +321,18 @@ export async function initCrxInstall(doc=document,win=window){
   }finally{profileBusy=false;button.disabled=false;}
  }
  by('crx-download-profile').addEventListener('click',downloadProfile);
+ // Request the native handler only on a direct user click. Edge may reject
+ // this URI; neither the request nor returning focus proves a restart.
+ by('crx-restart-browser').addEventListener('click',event=>{
+  if(!isMac||state!=='policy'||!release){event.preventDefault();return;}
+  persist();
+  const restartGeneration=generation;
+  // A surviving page is not proof of failure (the OS prompt may be open).
+  // Offer the manual recovery only after an attempted restart.
+  win.setTimeout(()=>{
+   if(state==='policy'&&generation===restartGeneration)by('crx-restart-fallback').hidden=false;
+  },3000);
+ });
  by('crx-copy-policy').addEventListener('click',async()=>{
   try{
    await win.navigator.clipboard.writeText('edge://policy');
@@ -403,9 +410,17 @@ export async function initCrxInstall(doc=document,win=window){
   release=await latest;
   if(!release){show('unavailable',{focus:false});return;}
   by('crx-release-version').textContent='v'+release.version;
+  // A newly opened tab after quitting Edge has no sessionStorage.
+  // The short-lived checkpoint must match the current release and device.
+  if(isMac&&!saved)try{
+   const pending=JSON.parse(win.localStorage.getItem(restartKey));
+   const age=Date.now()-pending?.savedAt;
+   if(pending?.state==='policy'&&pending.browser===browser&&pending.platform===platform&&pending.id===release.id&&pending.version===release.version&&Number.isFinite(age)&&age>=0&&age<=restartMaxAge){
+    saved={...pending,policyConfirmed:false};
+   }else win.localStorage.removeItem(restartKey);
+  }catch{}
   if(saved?.browser===browser&&saved.platform===platform&&saved.id===release.id&&saved.version===release.version){
    // Older sessions do not identify the authorization route. Return to its start.
-   nativeRefresh=platform==='macos'&&browser==='edge'&&saved.manualRefresh!==true;renderRefreshMethod();
    authorizationFrom=saved.authorizationFrom==='approve'?'approve':'download';
    installReturn=isWindows&&saved.installReturn==='authorization'?'authorization':'policy';
    if(saved.state==='verify'&&saved.policyConfirmed===true){void verify();return;}

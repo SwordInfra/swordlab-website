@@ -104,15 +104,16 @@
           <div class="crx-secondary"><button type="button" data-crx-go="download">← Back</button></div>
         </div>
         <div data-crx-step="policy" class="crx-step" hidden>
-          <h2 tabindex="-1">Refresh browser authorization</h2>
-          <p>Edge must load the new authorization before installing Orna.</p>
-          <div id="crx-native-refresh" hidden>
-            <div class="crx-policy-note"><div><strong>Automatic refresh</strong><small>Keep Edge open. Download and extract the one-time refresh command, then open Orna-refresh-policy.command in Finder.</small></div></div>
-            <p class="crx-note">The command only asks Edge to reload its policies. It does not install an app, restart Edge, or require administrator privileges. Open it only if you trust SwordLab.</p>
-            <a class="secondary crx-refresh-download" href="/assets/orna-refresh-policy.zip" download="Orna-refresh-policy.zip">Download refresh command</a>
-            <div class="crx-secondary"><button id="crx-manual-refresh-fallback" type="button">Use manual refresh instead</button></div>
+          <h2 tabindex="-1"><span class="crx-macos-only">Restart browser</span><span class="crx-windows-only">Refresh browser authorization</span></h2>
+          <p class="crx-macos-only">Restart Microsoft Edge to apply the authorization.</p>
+          <p class="crx-windows-only">Edge must load the new authorization before installing Orna.</p>
+          <div class="crx-macos-only">
+            <a id="crx-restart-browser" class="primary crx-primary" href="microsoft-edge:edge://restart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.5 7a8 8 0 0 1 13-2L20 7M4 17l1.5 2a8 8 0 0 0 13-2"/></svg>Restart browser</a>
+            <div id="crx-restart-fallback" class="crx-restart-fallback" role="status" hidden>
+              <p>If Edge did not restart, press Command + Q (⌘Q) to quit completely, then reopen Edge.</p>
+            </div>
           </div>
-          <div id="crx-manual-refresh">
+          <div class="crx-windows-only">
           <div class="crx-policy-address"><code>edge://policy</code><button id="crx-copy-policy" type="button" class="secondary">Copy address</button></div>
           <ol class="crx-instructions">
             <li><span>1</span><div><strong>Open the policy page</strong><small>Paste the address above into a new Edge tab.</small></div></li>
@@ -120,7 +121,7 @@
             <li><span>3</span><div><strong>Return to this page</strong><small>Confirm both policies are ready before continuing.</small></div></li>
           </ol>
           </div>
-          <button class="primary crx-primary" data-crx-go="install" type="button"><span id="crx-policy-continue-label">Policies are ready</span> <span aria-hidden="true">→</span></button>
+          <button id="crx-policy-continue" class="primary crx-primary" data-crx-go="install" type="button"><span id="crx-policy-continue-label">Policies are ready</span> <span aria-hidden="true">→</span></button>
           <div class="crx-secondary"><button type="button" data-crx-go="authorization">← Back</button></div>
         </div>
         <div data-crx-step="install" class="crx-step" hidden>
@@ -153,7 +154,7 @@
         <div data-crx-step="error" class="crx-step" hidden>
           <h2 tabindex="-1">Installation not confirmed</h2>
           <p>We couldn’t verify Orna in <span data-browser-name>Microsoft Edge</span>.</p>
-          <div class="crx-error crx-error-box crx-macos-only"><strong>Check your configuration profile</strong><p>Make sure the Orna profile is installed and reload policies in Edge.</p></div>
+          <div class="crx-error crx-error-box crx-macos-only"><strong>Check your configuration profile</strong><p>Make sure the Orna profile is installed, then quit and reopen Edge.</p></div>
           <div class="crx-error crx-error-box crx-windows-only"><strong>Check Windows authorization</strong><p>Make sure the authorization file completed successfully and reload policies in Edge.</p></div>
           <button class="primary crx-primary" data-crx-go="policy" type="button">Try again <span aria-hidden="true">→</span></button>
           <div class="crx-secondary"><button data-crx-go="authorization" type="button">← Back</button></div>

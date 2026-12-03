@@ -34,27 +34,39 @@ export async function testCrxWizard(browser,url){
    window.setOrnaReply=(overrides={})=>window.ornaReply={ready:true,id,channel:'crx',browser:kind,version,...overrides};
   },{kind,id,version,platform});
   const step=name=>page.locator('[data-crx-step="'+name+'"]');
-  const confirmPolicy=async({manual=isWindows}={})=>{
+  const confirmPolicy=async()=>{
    await step('policy').waitFor();
    assert.equal(await page.locator('#crx-install-link').getAttribute('href'),null);
    assert.equal(await step('policy').locator('[data-crx-go=install]').count(),1);
-   assert.equal(await page.locator('#crx-native-refresh').isVisible(),!manual);
-   assert.equal(await page.locator('#crx-manual-refresh').isVisible(),manual);
-   if(manual){
+   if(isWindows){
+    assert.ok(await page.locator('#crx-restart-browser').isHidden());
     assert.ok(await step('policy').getByText('edge://policy',{exact:true}).isVisible());
     assert.ok(await step('policy').getByText('ExtensionInstallSources',{exact:true}).isVisible());
     assert.ok(await step('policy').getByText('ExtensionInstallAllowlist',{exact:true}).isVisible());
    }else{
-    const downloaded=page.waitForEvent('download');
-    await step('policy').getByRole('link',{name:'Download refresh command'}).click();
-    const file=await downloaded;
-    assert.equal(file.suggestedFilename(),'Orna-refresh-policy.zip');
-    assert.equal(await file.failure(),null);
-    assert.deepEqual(await readFile(await file.path()),await readFile(new URL('../public/assets/orna-refresh-policy.zip',import.meta.url)));
+    assert.ok(await step('policy').getByRole('heading',{name:'Restart browser'}).isVisible());
+    const restart=step('policy').getByRole('link',{name:'Restart browser',exact:true});
+    assert.ok(await restart.isVisible());
+    assert.ok(await page.locator('#crx-restart-fallback').isHidden());
+    assert.equal(await restart.getAttribute('href'),'microsoft-edge:edge://restart');
+    // Linux Chromium cannot execute the macOS Edge handler. Check the real
+    // link and click path without launching an external program in CI.
+    await restart.evaluate(el=>el.addEventListener('click',event=>event.preventDefault(),{once:true}));
+    await restart.click();
+    assert.ok(await step('policy').isVisible());
     assert.equal(await page.locator('#crx-install-link').getAttribute('href'),null);
-    assert.ok(await step('policy').getByRole('button',{name:'Use manual refresh instead'}).isVisible());
+    await page.locator('#crx-restart-fallback').waitFor({state:'visible',timeout:10000});
+    assert.match(await page.locator('#crx-restart-fallback').textContent(),/Command \+ Q/);
+    assert.ok(await step('policy').getByText('edge://policy',{exact:true}).isHidden());
+    assert.equal(await step('policy').getByRole('link',{name:'Download refresh command'}).count(),0);
+    // Simulate loss of tab-session storage on complete browser exit.
+    await page.evaluate(()=>sessionStorage.removeItem('orna-crx-install-v1'));
+    await page.goto(url+'/products/orna/download/');
+    await step('policy').waitFor();
+    assert.ok(await page.locator('#crx-restart-fallback').isHidden());
+    assert.equal(await page.locator('#crx-install-link').getAttribute('href'),null);
    }
-   await step('policy').getByRole('button',{name:manual?'Policies are ready':'Continue after refresh'}).click();
+   await step('policy').getByRole('button',{name:isWindows?'Policies are ready':'Restarted, continue installation'}).click();
    await step('install').waitFor();
   };
 
@@ -145,11 +157,11 @@ export async function testCrxWizard(browser,url){
   assert.equal(await step('error').getByRole('button').count(),2);
   await step('error').getByRole('button',{name:'Try again'}).click();
   await screenshot('policy','retry-policy');
-  await confirmPolicy({manual:true});
+  await confirmPolicy();
   // A manual retry must preserve its own Back route, including on Windows.
   await page.reload();await step('install').waitFor();
   await step('install').getByRole('button',{name:'Back'}).click();
-  await confirmPolicy({manual:true});
+  await confirmPolicy();
   await step('install').waitFor();
   const second=page.waitForEvent('download');await page.locator('#crx-install-link').click();await second;
   await page.evaluate(()=>window.setOrnaReply());
