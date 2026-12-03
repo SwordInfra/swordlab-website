@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
+import {createSandboxCheckout,processSandboxWebhook,verifyPaddleSignature,sandboxStatus,sandboxPageRequest} from '../src/products/orna/paddle-sandbox.mjs';
+import worker from '../src/index.mjs';
+
+const secret='sandbox-webhook-test-secret';
+const envConfig={PADDLE_SANDBOX_API_KEY:'pdl_sdbx_apikey_test',PADDLE_SANDBOX_CLIENT_TOKEN:'test_example',PADDLE_SANDBOX_PLUS_PRICE_ID:'pri_plus',PADDLE_SANDBOX_PRO_PRICE_ID:'pri_pro',PADDLE_SANDBOX_WEBHOOK_SECRET:secret};
+const now=Date.now();
+const sign=async(body,ts=Math.floor(Date.now()/1000))=>{
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const mac=await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(ts+':'+body));
+  return 'ts='+ts+';h1='+Array.from(new Uint8Array(mac),x=>x.toString(16).padStart(2,'0')).join('');
+};
+const webhook=async(event,signature)=>{const body=JSON.stringify(event);return new Request('https://swordlab.dev/api/orna/sandbox/paddle/webhook',{method:'POST',headers:{'Paddle-Signature':signature??await sign(body)},body});};
+test('raw webhook signature verification rejects tampering and stale timestamps',async()=>{
+  const body='{"event_id":"evt_1"}',sig=await sign(body);
+  assert.equal(await verifyPaddleSignature(new TextEncoder().encode(body),sig,secret),true);
+  assert.equal(await verifyPaddleSignature(new TextEncoder().encode(body+' '),sig,secret),false);
+  assert.equal(await verifyPaddleSignature(new TextEncoder().encode(body),await sign(body,Math.floor(Date.now()/1000)-301),secret),false);
+  assert.equal(await verifyPaddleSignature(new TextEncoder().encode(body),'ts=0;h1=bad',secret),false);
+});
+test('sandbox checkout and verified reconciliation never write production entitlements',async()=>{
+  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'paddle'},compatibilityDate:'2026-11-28'}));
+  try{
+    const db=await mf.getD1Database('AUTH_DB'),env={...envConfig,AUTH_DB:db};
+    for(const file of ['0001_auth.sql','0013_orna_billing.sql','0015_orna_paddle_sandbox.sql']){
+      const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
+      for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
+    }
+    for(const id of ['a','b'])await db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(id,id,id+'@example.test',now,now).run();
+    let createCount=0,attempt,providerStatus='active',updated=now,price='pri_plus',transactionStatus='completed';
+    const txn=()=>({id:'txn_test',status:transactionStatus,collection_mode:'automatic',currency_code:'USD',customer_id:'ctm_test',subscription_id:'sub_test',custom_data:{orna_sandbox_attempt:attempt},items:[{price:{id:'pri_plus'},quantity:1}]});
+    const sub=()=>({id:'sub_test',customer_id:'ctm_test',status:providerStatus,collection_mode:'automatic',currency_code:'USD',items:[{price:{id:price},quantity:1}],updated_at:new Date(updated).toISOString(),current_billing_period:providerStatus==='canceled'?null:{starts_at:new Date(now-1000).toISOString(),ends_at:new Date(now+86400000).toISOString()},scheduled_change:null});
+    const fake=async(url,options={})=>{
+      const u=new URL(url);assert.equal(u.origin,'https://sandbox-api.paddle.com');
+      assert.equal(options.headers.Authorization,'Bearer '+envConfig.PADDLE_SANDBOX_API_KEY);
+      let data;
+      if(u.pathname==='/prices/pri_plus')data={id:'pri_plus',status:'active',unit_price:{amount:'500',currency_code:'USD'},billing_cycle:{interval:'month',frequency:1},trial_period:null};
+      else if(u.pathname==='/transactions'&&options.method==='POST'){
+        createCount++;const body=JSON.parse(options.body);assert.deepEqual(body.items,[{price_id:'pri_plus',quantity:1}]);assert.equal(body.collection_mode,'automatic');assert.equal(body.customer_id,undefined);assert.equal(body.custom_data.user_id,undefined);
+        attempt=body.custom_data.orna_sandbox_attempt;data={id:'txn_test'};
+      }else if(u.pathname==='/transactions/txn_test')data=txn();
+      else if(u.pathname==='/subscriptions/sub_test')data=sub();
+      else assert.fail('unexpected request '+u.pathname);
+      return Response.json({data});
+    };
+    assert.equal((await sandboxStatus(env,'a')).ready,true);
+    assert.equal((await sandboxStatus({...env,PADDLE_SANDBOX_WEBHOOK_SECRET:undefined},'a')).ready,false);
+    await assert.rejects(createSandboxCheckout({...env,PADDLE_SANDBOX_API_KEY:'pdl_live_apikey_no'},'a','plus',fake),/configuration/);
+    await assert.rejects(createSandboxCheckout(env,'a','free',fake),/plan/);
+    const checkout=await createSandboxCheckout(env,'a','plus',fake);assert.equal(checkout.transaction_id,'txn_test');
+    assert.equal((await createSandboxCheckout(env,'a','plus',fake)).transaction_id,'txn_test');
+    assert.equal(createCount,1);
+    assert.equal((await sandboxStatus(env,'b')).checkout,null);
+    await assert.rejects(createSandboxCheckout(env,'a','pro',fake),/existing_checkout/);
+    const completed={event_id:'evt_1',event_type:'transaction.completed',data:{id:'txn_test'}};
+    const invalid=await processSandboxWebhook(await webhook(completed,'ts=0;h1=bad'),env,fake);assert.equal(invalid.status,401);
+    transactionStatus='paid';assert.equal((await processSandboxWebhook(await webhook(completed),env,fake)).status,503);
+    transactionStatus='completed';assert.equal((await processSandboxWebhook(await webhook(completed),env,fake)).status,200);
+    assert.equal((await sandboxStatus(env,'a')).checkout.status,'active');
+    assert.equal((await processSandboxWebhook(await webhook(completed),env,async()=>assert.fail('duplicate fetched'))).status,200);
+    updated++;providerStatus='past_due';assert.equal((await processSandboxWebhook(await webhook({event_id:'evt_2',event_type:'subscription.past_due',data:{id:'sub_test'}}),env,fake)).status,200);
+    assert.equal((await sandboxStatus(env,'a')).checkout.status,'past_due');
+    updated++;providerStatus='active';price='pri_pro';assert.equal((await processSandboxWebhook(await webhook({event_id:'evt_3',event_type:'subscription.updated',data:{id:'sub_test'}}),env,fake)).status,200);
+    assert.equal((await sandboxStatus(env,'a')).checkout.effective_plan,'pro');
+    updated--;providerStatus='past_due';assert.equal((await processSandboxWebhook(await webhook({event_id:'evt_stale',event_type:'subscription.updated',data:{id:'sub_test'}}),env,fake)).status,200);
+    assert.equal((await sandboxStatus(env,'a')).checkout.status,'active');
+    updated+=2;providerStatus='canceled';assert.equal((await processSandboxWebhook(await webhook({event_id:'evt_4',event_type:'subscription.canceled',data:{id:'sub_test'}}),env,fake)).status,200);
+    assert.equal((await sandboxStatus(env,'a')).checkout.effective_plan,'free');
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_subscriptions').first()).n,0);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_trials').first()).n,0);
+    const page=await sandboxPageRequest(new Request('https://swordlab.dev/admin/orna/preview/paddle/'),env,'a');assert.equal(page.status,200);assert.match(await page.text(),/Sandbox/);
+    assert.equal((await sandboxPageRequest(new Request('https://swordlab.dev/admin/orna/preview/paddle/status'),env,null)).status,401);
+    const blocked=await worker.fetch(new Request('https://swordlab.dev/admin/orna/preview/paddle/'),{...env,ADMIN_ACCESS_TEAM_DOMAIN:'https://test.cloudflareaccess.com',ADMIN_ACCESS_AUD:'a'.repeat(64)},{});assert.equal(blocked.status,403);
+    const hook=await worker.fetch(await webhook(completed),{AUTH_DB:db},{});assert.equal(hook.status,503);
+    assert.equal((await worker.fetch(await webhook(completed),{...env},{})).status,200);
+    assert.equal((await worker.fetch(new Request('https://swordlab.dev/api/products/orna/billing/v1/checkout',{method:'POST'}),env,{})).status,404);
+  }finally{await mf.dispose();}
+});

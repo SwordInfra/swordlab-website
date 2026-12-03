@@ -100,3 +100,73 @@ policy remain separate launch decisions.
 This PR provides the state reconciliation foundation, not a finished payment
 integration or real sandbox checkout. Existing production cloud behavior
 remains unchanged.
+
+
+## Paddle sandbox checkout (phase 3b, initial acceptance)
+
+The owner selected Paddle Sandbox for evaluation. Use the existing
+SwordLab Worker, without enabling the production commercialization gate.
+This implementation is a separate, Access-protected acceptance surface;
+it deliberately does not call the production reconciliation writer from
+phase 3a. Migration 0015 creates two test-only tables in AUTH_DB with
+independent checkout state and event receipts. No sandbox state is read
+by production entitlement or quota APIs. No account email, name, or ID
+is sent to Paddle; custom data contains an opaque random attempt ID.
+
+### Setup after PR merge
+
+1. Deploy the merged Worker and apply migrations 0013, 0014 and 0015 in
+   order (if not already applied) using the usual approved D1 process.
+2. In Paddle Sandbox, set the default payment link to
+   https://swordlab.dev/admin/orna/preview/paddle/ . Do not use the live account.
+3. In Paddle Sandbox > Developer tools > Notifications, create a webhook
+   notification destination at
+   https://swordlab.dev/api/orna/sandbox/paddle/webhook .
+   Subscribe to transaction.completed, subscription.created,
+   subscription.activated, subscription.updated, subscription.past_due,
+   subscription.canceled, subscription.paused, subscription.resumed and
+   subscription.trialing. Keep the receiver outside Access so Paddle can
+   reach it; the receiver validates the signature, timestamp and event
+   payload, requires sandbox-only credentials, and never trusts event
+   custom data as ownership proof.
+4. Copy the endpoint secret to the existing Worker Secret
+   PADDLE_SANDBOX_WEBHOOK_SECRET. Never paste it into a chat, PR, issue,
+   or shell argument. The previously configured PADDLE_SANDBOX_API_KEY,
+   PADDLE_SANDBOX_CLIENT_TOKEN, PADDLE_SANDBOX_PLUS_PRICE_ID and
+   PADDLE_SANDBOX_PRO_PRICE_ID are the other required settings.
+5. Visit the private acceptance page. Access and a verified SwordLab
+   session are required for the checkout API. The status endpoint reports
+   only configuration booleans (not secret values). Keep
+   ORNA_COMMERCIALIZATION_ENABLED=false.
+
+The checkout server verifies that the configured price is active, USD,
+exactly 500/1000 cents, monthly and without a Paddle trial. It creates
+one transaction using a sandbox API key and a fixed sandbox host. The
+private page uses Paddle.js inline Checkout in Sandbox mode. The browser
+cannot choose a price ID or provide an account ID. Its completion callback
+does not grant access. Only a verified transaction.completed notification
+and provider API read bind the stored transaction to its actual customer
+and subscription. Subsequent subscription events read current provider
+state; provider update timestamps prevent older snapshots overwriting
+newer ones. Receipt and snapshot writes are transactional. Invalid
+signatures, expired timestamps and malformed events fail closed.
+
+### Limitations and follow-up
+
+This first acceptance flow supports one checkout per test account
+(resuming the same pending checkout is allowed). A failed/ambiguous
+transaction creation leaves a reservation for manual investigation; do
+not delete it or retry a new purchase until the Paddle transaction has
+been checked. Test Plus and Pro with separate test accounts. The
+Paddle sandbox is not a separate production account; use only Paddle test
+payment details and synthetic customer data. A real sandbox purchase and
+webhook delivery are required after configuration; local provider fixtures
+are not end-to-end payment proof.
+
+The sandbox event handler reads Paddle synchronously and returns an error
+on transient failures; a durable webhook queue, periodic reconciliation,
+re-subscription/replacement, customer portal and explicit management
+actions remain phase 3 follow-up work. A production adapter must reuse
+the phase 3a production reconciliation core, not these sandbox tables.
+Live credentials, webhook secret rotation, account deletion with active
+billing, refund/dispute handling and launch approval are still required.

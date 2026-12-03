@@ -6,7 +6,7 @@ const prefix=previewBase;
 const headers={'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
 const response=(request,body,type='text/html; charset=utf-8',status=200)=>new Response(request.method==='HEAD'?null:body,{status,headers:{...headers,'Content-Type':type}});
 const text=(request,body,status)=>response(request,body,'text/plain; charset=utf-8',status);
-const banner=`<nav class="billing-preview-banner" aria-label="Internal preview"><a href="/admin/orna/">← Admin</a><a href="${prefix}">Commercialization preview</a><a href="${prefix}pricing/">Pricing</a><a href="${prefix}install/">Install</a><a href="${prefix}subscription/">Subscription</a><span>Private · Read-only</span></nav>`;
+const banner=`<nav class="billing-preview-banner" aria-label="Internal preview"><a href="/admin/orna/">← Admin</a><a href="${prefix}">Commercialization preview</a><a href="${prefix}pricing/">Pricing</a><a href="${prefix}install/">Install</a><a href="${prefix}subscription/">Subscription</a><a href="${prefix}paddle/">Paddle Sandbox</a><span>Private · Read-only preview</span></nav>`;
 const decorate=html=>html
   .replace(/<head>/,'<head><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">')
   .replace(/<link rel="canonical"[^>]*>/g,'')
