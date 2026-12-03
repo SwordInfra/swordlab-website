@@ -165,8 +165,7 @@ are not end-to-end payment proof.
 
 The sandbox event handler reads Paddle synchronously and returns an error
 on transient failures; a durable webhook queue, periodic reconciliation,
-re-subscription/replacement, customer portal and explicit management
-actions remain phase 3 follow-up work. A production adapter must reuse
+re-subscription/replacement and production lifecycle integration remain phase 3 follow-up work. A production adapter must reuse
 the phase 3a production reconciliation core, not these sandbox tables.
 Live credentials, webhook secret rotation, account deletion with active
 billing, refund/dispute handling and launch approval are still required.
@@ -204,3 +203,48 @@ creates a transaction itself. Multiple matches, already-paid transactions,
 incomplete pagination, permissions or provider errors remain blocked for
 manual investigation. This is Sandbox-only recovery; not a production
 payment idempotency guarantee.
+
+
+### Sandbox subscription management and plan changes
+
+After applying migration 0016, the private checkout page shows **Manage
+billing**, **Sync from Paddle**, and the appropriate plan change button for
+a linked active subscription. The management endpoints use the existing
+verified account plus Access and same-origin POST restrictions. All
+subscription/customer IDs are taken from the bound Sandbox record.
+
+- Manage billing creates a temporary authenticated Paddle Sandbox Customer
+  Portal URL. Use it for invoices, updating payment methods, and cancellation.
+  Do not store the URL or expose its token. The API key must have
+  `customer_portal_session.write` and `subscription.read`.
+- Plus ↔ Pro uses the stable subscription preview/update API, not Paddle's
+  early-access portal plan-switch feature. The test policy is immediate
+  switching with `prorated_immediately` both ways; remaining-period charges
+  or credits are calculated by Paddle. The confirmation displays the
+  estimated net amount. The server previews again before applying and
+  rejects changed amounts or a stale subscription version. The actual
+  payment request can still differ slightly as time passes. The API key
+  needs `subscription.write`; `on_payment_failure: prevent_change` preserves
+  the old plan if payment fails. No new subscription is created.
+- Active subscriptions with a scheduled change, an expired period, or
+  less than 30 minutes before renewal are not eligible to switch.
+  Past-due users can manage payment details through the portal.
+- The Sandbox-only mutation fence prevents concurrent application of a
+  plan change. A timeout or ambiguous response keeps that fence;
+  do not retry blindly. Sync from Paddle after two minutes to reconcile
+  the result. Only a newer authoritative snapshot of the requested plan
+  releases a lost-response fence automatically. If the target plan is not
+  found, inspect the provider's history before manual resolution.
+- Sync from Paddle reads the actual subscription and updates the isolated
+  snapshot using the provider timestamp guard. Normal webhook processing
+  continues to reconcile cancellation, payment failure, recovery, renewal,
+  and changes. No production subscriptions, trials or quotas are modified.
+
+Sandbox acceptance: use the already-active Plus subscription; preview
+upgrade to Pro, cancel the preview once, then confirm, verify Pro;
+preview/confirm downgrade to Plus, verify Plus and any credit; visit
+Manage billing and inspect invoices/payment methods; cancel renewal last
+and confirm the existing entitlement remains active until expiration.
+Test payment failure and renewal separately. This is not authorization
+to launch: the final production downgrade/retention policy and live
+provider integration must still be approved and implemented.
