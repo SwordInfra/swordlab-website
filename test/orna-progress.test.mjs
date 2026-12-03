@@ -9,7 +9,7 @@ test('Orna progress: auth, isolation, CAS, retry, backward reading, validation a
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},compatibilityDate:'2026-10-26'}));
   try {
     const db=await mf.getD1Database('AUTH_DB');
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0012_orna_device_sessions.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0012_orna_device_sessions.sql','0017_orna_progress_operation_time.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -35,6 +35,40 @@ test('Orna progress: auth, isolation, CAS, retry, backward reading, validation a
     assert.equal((await push(other)).status,'conflict');
     const second=await push({...other,base_revision:1});assert.equal(second.record.page,25);assert.equal(second.record.revision,2);
     assert.equal((await push(change)).status,'conflict');
+    // Operation time is independent of server arrival time, and the CAS
+    // revision remains authoritative for competing writes.
+    const opKey='o'.repeat(43);
+    const op={...change,key:opKey,page:40,operation_at:now-60000,mutation_id:crypto.randomUUID()};
+    const offline=await push(op);
+    assert.equal(offline.status,'applied');
+    assert.equal(offline.record.operation_at,op.operation_at);
+    assert.ok(offline.record.updated_at>offline.record.operation_at);
+    assert.deepEqual((await push(op)).record,offline.record);
+    const pulled=await (await req('pull',{keys:[opKey]})).json();
+    assert.equal(pulled.records[0].operation_at,op.operation_at);
+    const backward={...op,page:5,base_revision:1,operation_at:now-30000,mutation_id:crypto.randomUUID()};
+    assert.equal((await push(backward)).record.operation_at,backward.operation_at);
+    const stale={...op,page:99,mutation_id:crypto.randomUUID()};
+    assert.equal((await push(stale)).status,'conflict');
+    const future={...backward,base_revision:2,operation_at:now+86400000,mutation_id:crypto.randomUUID()};
+    // UTC milliseconds are preserved verbatim; no clock calibration.
+    const futureResult=await push(future);
+    assert.equal(futureResult.status,'applied');
+    assert.equal(futureResult.record.operation_at,future.operation_at);
+    const older=await push({...backward,base_revision:3,mutation_id:crypto.randomUUID()});
+    assert.equal(older.status,'conflict');
+    assert.deepEqual(older.record,futureResult.record);
+    const tied=await push({...future,page:9,base_revision:3,mutation_id:crypto.randomUUID()});
+    assert.equal(tied.status,'conflict','already committed operation wins timestamp ties');
+    assert.deepEqual(tied.record,futureResult.record);
+    const altered=await push({...future,operation_at:future.operation_at+1});
+    assert.equal(altered.status,'conflict','changing timestamp is not an exact retry');
+    for(const invalid of [-1,0,1.5,'123',null]){
+      assert.equal((await req('push',{changes:[{...op,operation_at:invalid}]})).status,400);
+    }
+    assert.deepEqual((await (await req('pull',{keys:[opKey]},'b')).json()).error,'sync_mode_inactive');
+    assert.equal(first.record.operation_at,null,'legacy clients do not fabricate reading time');
+
     assert.equal((await req('pull',{keys:[key]},'b')).status,409);
     await db.prepare("INSERT INTO orna_settings VALUES ('b','orna_cloud',?)").bind(now).run();
     assert.deepEqual((await (await req('pull',{keys:[key]},'b')).json()).records,[]);
@@ -45,7 +79,7 @@ test('Orna progress: auth, isolation, CAS, retry, backward reading, validation a
     await db.prepare("UPDATE orna_settings SET sync_mode='off' WHERE user_id='a'").run();
     assert.equal((await req('push',{changes:[{...other,base_revision:2,mutation_id:crypto.randomUUID()}]})).status,409);
     assert.equal((await req('pull',{keys:[key]})).status,409);
-    assert.equal((await db.prepare("SELECT page FROM orna_progress WHERE user_id='a'").first()).page,25);
+    assert.equal((await db.prepare("SELECT page FROM orna_progress WHERE user_id='a' AND record_key=?").bind(key).first()).page,25);
     await db.prepare('DELETE FROM user WHERE id=?').bind('a').run();
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_settings WHERE user_id=?').bind('a').first()).n,0);
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_progress WHERE user_id=?').bind('a').first()).n,0);

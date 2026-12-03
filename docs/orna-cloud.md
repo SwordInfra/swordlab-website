@@ -27,7 +27,8 @@ and account lifecycle coordination.
 | revision | Server-assigned monotonically increasing per-record revision |
 | device_id | Random installation UUID v4 (not a hardware fingerprint) |
 | mutation_id | UUID v4 for the last accepted change, retry detection |
-| updated_at | Server Unix milliseconds, diagnostic only |
+| updated_at | Server Unix milliseconds, receipt time |
+| operation_at | UTC Unix milliseconds of the actual reading action, nullable for old rows |
 
 Composite primary key (user_id, record_key), WITHOUT ROWID. One current row
 per PDF per user, no append-only history. Maximum 5,000 records per user;
@@ -38,18 +39,22 @@ PDF byte storage is not implemented yet. Its eventual rollout must extend the co
 ## Wire protocol
 
 POST /api/orna/v1/progress/pull with {keys:[key,...]} returns
-{records:[{key,page,revision,device_id,mutation_id,updated_at},...]}.
+{records:[{key,page,revision,device_id,mutation_id,updated_at,operation_at},...]}.
 Missing keys are omitted; no enumeration of another device's library.
 POST /api/orna/v1/progress/push with
-{changes:[{key,page,base_revision,device_id,mutation_id},...]} returns
+{changes:[{key,page,base_revision,device_id,mutation_id,operation_at},...]} returns
 {results:[{key,status,record},...]}. status: applied, conflict, quota.
 base_revision=0 creates only if absent. Updates compare the last known
 revision in SQL; a successful write advances it by one. Identical retry of the
 last mutation returns applied without advancing; a later intervening write
 returns conflict. Each bounded batch is atomic. A smaller page is valid.
-Never resolve by max(page) or a client wall clock. Initial pull and conflicts
-prefer the server's confirmed progress; subsequent actual local navigation
-can update the revision. Client must apply downloaded pages with the native
+Resolve by actual reading-operation UTC milliseconds, not max(page) or
+server arrival time. When both operations have timestamps, CAS writes must
+also be strictly newer; the already committed operation wins equal-time ties.
+The client can rebase a genuinely newer local action on a confirmed revision.
+Assume device clocks are accurate enough; no calibration or timezone adjustment.
+Migration 0017 leaves older rows with unknown operation time. Older clients
+may omit operation_at during rollout; those writes use the prior CAS policy. Client must apply downloaded pages with the native
 restore guard, so a stale Edge snapshot does not overwrite them.
 A stable local ID or filename is not sufficient to match local files across
 devices; content hashing with explicit file access is a separate feature.
