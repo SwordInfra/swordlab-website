@@ -66,13 +66,34 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
     assert.deepEqual(updated.record.field_times,update.field_times);
     assert.deepEqual((await read('push',{changes:[{...update,field_times:{reading_status:202,title:200,category_id:201}}]})).results[0],updated);
     assert.equal(updated.record.revision,2);assert.deepEqual(updated.record.payload,renamed);
-    const deletion={key:change.key,payload:null,base_revision:2,mutation_id:crypto.randomUUID()};
+    const deletion={key:change.key,payload:null,base_revision:2,mutation_id:crypto.randomUUID(),deleted_at:300};
     const deleted=(await read('push',{changes:[deletion]})).results[0];
     assert.equal(deleted.status,'applied');assert.equal(deleted.record.payload,null);assert.equal(deleted.record.revision,3);assert.equal(deleted.record.field_times,null);
+    assert.equal(deleted.record.deleted_at,300);
+    assert.deepEqual((await read('push',{changes:[deletion]})).results[0],deleted);
+    assert.equal((await read('push',{changes:[{...deletion,deleted_at:301}]})).results[0].status,'conflict');
     assert.equal((await read('push',{changes:[change]})).results[0].status,'conflict');
     assert.deepEqual((await read('list',{after:updated.record.sequence})).records,[deleted.record]);
     assert.equal((await read('push',{changes:[{...mutation(record('https://example.test/missing.pdf')),base_revision:3}]})).results[0].status,'conflict');
     assert.equal((await read('push',{changes:[{...mutation(record('https://example.test/missing.pdf')),payload:null}]})).results[0].status,'conflict');
+    // Rebased stale metadata cannot resurrect the deleted logical record.
+    const stale={...mutation({...renamed,title:'Stale edit'},'a',3),field_times:{title:350}};
+    assert.deepEqual((await read('push',{changes:[stale]})).results[0].record,deleted.record);
+    assert.equal((await read('push',{changes:[stale]})).results[0].status,'conflict');
+    const olderDelete={...deletion,base_revision:3,deleted_at:299,mutation_id:crypto.randomUUID()};
+    assert.equal((await read('push',{changes:[olderDelete]})).results[0].status,'conflict');
+    const {deleted_at:ignored,...untimed}=olderDelete;
+    assert.equal((await read('push',{changes:[untimed]})).results[0].status,'conflict');
+    const tied=mutation({...pdf,created_at:300},'a',3);
+    assert.equal((await read('push',{changes:[tied]})).results[0].status,'conflict');
+    const readd=mutation({...pdf,created_at:400},'a',3);
+    const restored=(await read('push',{changes:[readd]})).results[0];
+    assert.equal(restored.status,'applied');
+    assert.equal(restored.record.deleted_at,undefined);
+    const delayed={...deletion,base_revision:4,mutation_id:crypto.randomUUID()};
+    assert.equal((await read('push',{changes:[delayed]})).results[0].status,'conflict');
+    const finalDelete={...delayed,deleted_at:500,mutation_id:crypto.randomUUID()};
+    assert.equal((await read('push',{changes:[finalDelete]})).results[0].status,'applied');
     const extra=Array.from({length:22},()=>mutation(category()));
     await read('push',{changes:extra.slice(0,20)});await read('push',{changes:extra.slice(20)});
     const page1=await read('list',{after:0});assert.equal(page1.records.length,20);assert.equal(page1.has_more,true);
@@ -88,6 +109,8 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
       {...change,field_times:{title:-1}}, {...change,field_times:{title:0}},
       {...change,field_times:{title:1.5}}, {...change,field_times:{name:12}},
       {...change,field_times:{title:'12'}}, {...change,field_times:[]},
+      {...deletion,deleted_at:0}, {...deletion,deleted_at:-1}, {...deletion,deleted_at:1.5},
+      {...deletion,deleted_at:'123'}, {...change,deleted_at:123},
       {...deletion,field_times:{title:12}}, {...mutation(cat),field_times:{title:12}},
       {...change,payload:'not an object'}, {...change,user_id:'b'},
       {...change,key:'x'.repeat(43)}, {...change,payload:{...pdf,url:'file:///private/book.pdf'}},
