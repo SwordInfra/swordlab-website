@@ -176,3 +176,14 @@ test('default-profile acceptance prepares policy observers after startup and ign
  assert.match(harness,/--profile-directory=Profile 1/);
  assert.doesNotMatch(harness,/--remote-debugging-port|--user-data-dir=/);
 });
+
+test('default profile test navigates explicitly before authorization without invoking policy reload',()=>{
+ const harness=readFileSync(new URL('../scripts/windows-default-profile-test.mjs',import.meta.url),'utf8');
+ assert.match(harness,/async function navigateObserver/);
+ assert.match(harness,/GetForegroundWindow/);
+ assert.match(harness,/SendKeys\('edge:\/\/policy\/'\)/);
+ assert.match(harness,/await navigateObserver\(/);
+ assert.doesNotMatch(harness,/InvokePattern|reload\.click|--refresh-platform-policy/);
+ const {refresh}=windowsAuthorizationCommands({id,account});
+ assert.doesNotMatch(refresh,/SendKeys|UIAutomation|GetForegroundWindow/);
+});

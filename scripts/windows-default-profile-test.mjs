@@ -1,5 +1,6 @@
 // Disposable Windows CI only. Do not enable remote debugging for the default
-// user data directory. UIA here is a read-only test observer, never production.
+// user data directory. UIA sets up test observers before authorization;
+// afterward it only reads. Never used by the production script.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {existsSync,openSync,closeSync} from 'node:fs';
@@ -51,13 +52,44 @@ async function until(fn,message,ms=45000){
  do{value=await fn();if(value)return value;await sleep(400);}while(Date.now()<end);
  throw Error(message);
 }
-// Only the test creates these observer pages, before recording the baseline.
-// A first-run browser may discard the URL on its original launch command.
+// Command-line URLs for privileged browser pages may be discarded even
+// when the singleton handoff succeeds. Prepare each observer in its own
+// known window using the same interactive navigation as a real user.
+// This is fixture preparation ONLY; it cannot trigger a policy refresh.
+async function navigateObserver(handle){
+ const command=`$ErrorActionPreference='Stop'; Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes;
+ Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class TestWindow { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); }';
+ $ae=[System.Windows.Automation.AutomationElement]; $ct=[System.Windows.Automation.ControlType]; $value=[System.Windows.Automation.ValuePattern]::Pattern;
+ $handle=[IntPtr]${handle}; $win=$ae::FromHandle($handle); if($win.Current.ProcessId -ne ${child.pid}){throw 'Unexpected observer window owner'};
+ $shell=New-Object -ComObject WScript.Shell;
+ if([TestWindow]::GetForegroundWindow() -ne $handle){$null=[TestWindow]::SetForegroundWindow($handle); Start-Sleep -Milliseconds 200}
+ if([TestWindow]::GetForegroundWindow() -ne $handle){$null=$shell.AppActivate([int]${child.pid}); Start-Sleep -Milliseconds 200}
+ if([TestWindow]::GetForegroundWindow() -ne $handle){throw 'Test observer window not foreground'};
+ $shell.SendKeys('^l'); Start-Sleep -Milliseconds 250;
+ $address=$ae::FocusedElement;
+ if([TestWindow]::GetForegroundWindow() -ne $handle -or $address.Current.ProcessId -ne ${child.pid} -or $address.Current.ControlType -ne $ct::Edit){throw 'Observer address bar not focused'};
+ $shell.SendKeys('^a'); $shell.SendKeys('edge://policy/'); Start-Sleep -Milliseconds 300;
+ $address=$ae::FocusedElement; if([TestWindow]::GetForegroundWindow() -ne $handle -or $address.Current.ProcessId -ne ${child.pid} -or $address.GetCurrentPattern($value).Current.Value -notmatch '^edge://policy/?$'){throw 'Observer policy URL was not entered'};
+ $shell.SendKeys('{ENTER}'); Start-Sleep -Milliseconds 700; Write-Output 'Observer URL entered'`;
+ const result=await ps(command);
+ await writeFile(join(evidence,'navigation-'+handle+'.txt'),result.stdout+'\n'+result.stderr);
+ assert.ifError(result.error);assert.equal(result.status,0,result.stderr);
+}
 async function preparePolicyObserver(profile,previousCount){
- const result=await runAuthorizationProcess(exe,['--no-first-run','--no-default-browser-check',profile==='Default'?'--profile-directory=Default':'--profile-directory=Profile 1','--new-window','edge://policy/'],{timeout:20000});
- await writeFile(join(evidence,'observer-'+profile.replaceAll(' ','-')+'.txt'),result.stdout+'\n'+result.stderr);
- assert.ifError(result.error);assert.ok([0,24].includes(result.status),result.stderr);
- return until(async()=>{const rows=await snapshot();return policyWindows(rows).length===previousCount+1?rows:null;},'Policy observer did not open for '+profile,25000);
+ const initial=await snapshot();
+ let target;
+ if(profile==='Default'){
+  assert.equal(initial.length,1,'expected a single initial browser window');
+  target=initial[0];
+ }else{
+  const priorHandles=new Set(initial.map(w=>w.handle));
+  const result=await runAuthorizationProcess(exe,['--no-first-run','--no-default-browser-check','--profile-directory=Profile 1','--new-window','about:blank'],{timeout:20000});
+  await writeFile(join(evidence,'observer-'+profile.replaceAll(' ','-')+'.txt'),result.stdout+'\n'+result.stderr);
+  assert.ifError(result.error);assert.ok([0,24].includes(result.status),result.stderr);
+  target=await until(async()=>{const rows=await snapshot();const added=rows.filter(w=>!priorHandles.has(w.handle));return added.length===1&&added[0].tabs.length>0&&added[0].documents.length>0?added[0]:null;},'Secondary profile window did not open',25000);
+ }
+ await navigateObserver(target.handle);
+ return until(async()=>{const rows=await snapshot();const policies=policyWindows(rows);return policies.length===previousCount+1&&policies.some(w=>w.handle===target.handle)?rows:null;},'Policy observer did not open for '+profile,25000);
 }
 try{
  // Actual default directory: no custom data directory and no debugging flags.
@@ -72,6 +104,7 @@ try{
  const observers=policyWindows(before);
  const labels=observers.map(w=>w.profile[0]||null);
  console.log('Default-directory policy observer profiles:',JSON.stringify(labels));
+ assert.ok(labels.every(Boolean),'both observers must expose their browser profile');
  assert.notEqual(labels[0],labels[1],'observers must belong to distinct browser profiles');
  await writeFile(join(evidence,'before.json'),JSON.stringify(before,null,2));
  const original=identities(before);
