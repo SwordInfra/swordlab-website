@@ -184,3 +184,23 @@ returned, never provider payloads or secrets. Provider calls allow up to 15
 seconds, but an ambiguous transaction creation still must not be retried
 automatically. Sandbox-only; production access and entitlement gates remain
 unchanged.
+
+
+### Recovering an interrupted Sandbox checkout
+
+The server now inherits the configured Sandbox default payment link rather
+than overriding `checkout.url` on each transaction (overrides can require an
+approved checkout domain). Known definitive HTTP 400 request validation
+errors release only the reservation for that exact attempt. Network errors,
+unexpected responses, and other uncertain outcomes still retain it.
+
+For a checkout stuck in `creating`, use **Recover checkout** on the private
+acceptance page. After a two-minute safety window, the server searches the
+Sandbox transaction list by creation time and matches the exact opaque
+attempt ID. It requires transaction.read permission. A matching, unpaid
+draft/ready transaction is resumed. An empty, complete scan releases the
+old test reservation, allowing the operator to explicitly retry. It never
+creates a transaction itself. Multiple matches, already-paid transactions,
+incomplete pagination, permissions or provider errors remain blocked for
+manual investigation. This is Sandbox-only recovery; not a production
+payment idempotency guarantee.
