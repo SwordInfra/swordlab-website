@@ -81,14 +81,17 @@
   function localizeStatic() {
     const walker=doc.createTreeWalker(doc.documentElement,4);
     for (let node=walker.nextNode();node;node=walker.nextNode()) {
-      if (node.parentElement?.closest('script,style,template,[data-i18n-ignore]')) continue;
+      if (node.parentElement?.closest('script,style,template,[data-i18n-ignore],[data-i18n-source]')) continue;
       const raw=node.nodeValue, source=normalized(raw);
       if (!known(source)) continue;
       const leading=raw.match(/^\s*/)[0],trailing=raw.match(/\s*$/)[0];
       // Capture each node in its own closure (the walker variable changes).
       const target=node;
-      const update=()=>{if(target.isConnected)target.nodeValue=leading+t(source)+trailing;};
+      const update=()=>{if(target.isConnected){const compact=locale.startsWith('zh-')&&target.parentElement?.closest('[data-i18n-compact]');target.nodeValue=compact?t(source):leading+t(source)+trailing;}};
       staticBindings.push(update);update();
+    }
+    for (const el of doc.querySelectorAll('[data-i18n-source]')) {
+      bindText(el,el.dataset.i18nSource);
     }
     for (const el of doc.querySelectorAll('[aria-label],[title],[placeholder],[alt],meta[name="description"]')) {
       if(el.closest('[data-i18n-ignore]'))continue;
@@ -112,14 +115,16 @@
       icon.append(shape);
     }
     const select=doc.createElement('select');
+    const display=doc.createElement('span');display.className='site-language-current';display.setAttribute('aria-hidden','true');
+    const chevron=doc.createElement('span');chevron.className='site-language-chevron';chevron.setAttribute('aria-hidden','true');
     const auto=doc.createElement('option');auto.value='auto';select.append(auto);
     for(const [id,label] of Object.entries(labels)){
       const option=doc.createElement('option');option.value=id;option.lang=id;option.textContent=label;select.append(option);
     }
-    function refresh(){auto.textContent=t('Browser default');select.setAttribute('aria-label',t('Language'));select.title=t('Language');select.value=preference;}
+    function refresh(){auto.textContent=t('Browser default');select.setAttribute('aria-label',t('Language'));select.title=t('Language');select.value=preference;display.textContent=labels[locale];}
     preferenceListeners.add(refresh);refresh();
     select.addEventListener('change',()=>selectPreference(select.value));
-    wrapper.append(icon,select);
+    wrapper.append(icon,display,chevron,select);
     nav.insertBefore(wrapper,nav.querySelector('.theme-toggle'));
   }
   function initPage(){if(!doc||doc.documentElement.dataset.localeReady)return;doc.documentElement.dataset.localeReady='true';localizeStatic();installPicker();}

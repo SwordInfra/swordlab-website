@@ -12,9 +12,10 @@ test('home and permanent product route share the current landing design', async 
   assert.match(home, /aria-controls="product-list"/);
   assert.match(home, /href="\/products\/orna\/"/);
   assert.match(home, /opt in to Orna Cloud/);
-  assert.match(home, /Store links will be added when available/);
+  assert.doesNotMatch(home, /Store links will be added when available/);
+  assert.doesNotMatch(product, /Store links will be added when available/);
   assert.doesNotMatch(home, /WebLibrary|WebReader/);
-  assert.match(home, /<h1 id="hero-title">A simple yet powerful <em>browser-native reader\.<\/em><\/h1>/);
+  assert.match(home, /<h1 id="hero-title" data-i18n-compact>A simple yet powerful <em>browser-native reader\.<\/em><\/h1>/);
   assert.match(home, /<p class="lede">Save webpages and PDFs\. Keep your progress\. Read on your terms\./);
   assert.doesNotMatch(product, /WebLibrary|WebReader/);
 });
@@ -174,7 +175,7 @@ test('installation has a single browser-native wizard and no legacy installer en
   for(const state of ['download','approve','policy','install','verify','done','error','mismatch','unavailable','unsupported'])assert.match(download,new RegExp('data-crx-step="'+state+'"'));
   assert.match(download,/id="crx-download-profile" class="primary crx-primary"/);
   assert.match(download,/class="secondary" data-crx-go="policy" type="button">Next/);
-  assert.match(download,/id="crx-install-link" class="primary crx-primary" referrerpolicy="no-referrer-when-downgrade">Install Orna <span id="crx-release-version"/);
+  assert.match(download,/id="crx-install-link" class="primary crx-primary" referrerpolicy="no-referrer-when-downgrade"><span data-i18n-source="Install Orna">Install Orna<\/span> <span id="crx-release-version"/);
   assert.doesNotMatch(await read('assets/site.js'),/downloadPlatforms/);
 });
 
