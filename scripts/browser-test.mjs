@@ -121,7 +121,7 @@ try {
         const fits=rect.left>=bounds.left-1 && rect.right<=bounds.right+1;
         return {text:heading.textContent, fits:fits && (hero ? fontSize>=30 && bounds.height>lineHeight*1.5 && bounds.height<=lineHeight*4+1 : bounds.height<=lineHeight+1), fontSize, hero};
       }));
-      assert.equal(slogans.length,15);
+      assert.equal(slogans.length,14);
       for (const slogan of slogans) {
         assert.ok(slogan.fits, 'Heading layout invalid at '+width+': '+slogan.text+' ('+slogan.fontSize+'px)');
         if(slogan.hero && width>=1200) assert.ok(slogan.fontSize>=48,'Desktop hero heading too small');

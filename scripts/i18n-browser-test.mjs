@@ -37,9 +37,10 @@ export async function testSiteLocales(browser,url) {
     const picker=page.locator('.site-language select'),label=page.locator('.site-language-current');
     assert.equal(await picker.inputValue(),'auto');
     assert.equal(await label.textContent(),'简体中文');
+    assert.match(await page.locator('footer').textContent(),/以人为本，设计有温度的软件/);
     assert.equal(await page.locator('#brand-story-title').textContent(),'每一页，皆有迹可循');
     assert.match(await page.locator('.brand-story-copy p').first().textContent(),/《第二次莫伊图拉之战》。$/);
-    assert.doesNotMatch(await page.locator('#availability').textContent(),/商店链接/);
+    assert.equal(await page.locator('#availability,.roadmap-note,.hero-copy .lede,.benefit-status').count(),0);
     assert.equal(await page.locator('.preview-sidebar .preview-active').textContent(),'▤我的记录');
     assert.equal(await page.locator('.preview-record-actions .preview-read').first().textContent(),'阅读 ↗');
     for(const width of [1440,768,375,320]){
@@ -90,6 +91,23 @@ export async function testSiteLocales(browser,url) {
     assert.equal(await picker.inputValue(),'auto');
     assert.equal(await label.textContent(),'简体中文');
     assert.equal(await page.locator('#crx-install-link [data-i18n-source]').textContent(),'安装 Orna');
-    console.log('Browser passed: locale preference, Chinese punctuation, install label and version');
+    await page.goto(url+'/privacy/');
+    for(const [lang,heading,notice] of [['zh-CN','隐私政策','以英文版本为准。'],['zh-TW','隱私政策','以英文版本為準。'],['ja','プライバシーポリシー','英語版を正式なものとします。'],['en','Privacy Policy','The English version is authoritative.']]){
+      await picker.selectOption(lang);
+      assert.equal(await page.locator('main h1').count(),1);
+      assert.equal(await page.locator('main h1').textContent(),heading);
+      assert.ok(await page.getByText(notice,{exact:true}).isVisible());
+      assert.equal(await page.locator('#privacy-policy h2').count(),4);
+      assert.equal(await page.locator('#privacy-policy p').count(),8);
+      assert.equal(await page.locator('#privacy-policy a').getAttribute('href'),'mailto:dj@swordlab.dev');
+      if(lang!=='en')assert.doesNotMatch(await page.locator('#privacy-policy').textContent(),/Orna does not upload progress by default/);
+      else assert.match(await page.locator('#privacy-policy').textContent(),/Orna does not upload progress by default/);
+    }
+    await picker.selectOption('zh-TW');
+    await page.reload();
+    assert.equal(await page.locator('main h1').textContent(),'隱私政策');
+    await picker.selectOption('auto');
+    assert.equal(await page.locator('main h1').textContent(),'隐私政策');
+    console.log('Browser passed: locale preference, Chinese punctuation, installation, and privacy policy');
   } finally {await page.close();}
 }

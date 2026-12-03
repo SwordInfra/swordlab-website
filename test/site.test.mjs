@@ -11,13 +11,16 @@ test('home and permanent product route share the current landing design', async 
   await assert.rejects(access(new URL('../public/products/weblibrary/', import.meta.url)), {code:'ENOENT'});
   assert.match(home, /aria-controls="product-list"/);
   assert.match(home, /href="\/products\/orna\/"/);
-  assert.match(home, /opt in to Orna Cloud/);
+  assert.doesNotMatch(home, /id="availability"/);
+  assert.doesNotMatch(product, /id="availability"/);
   assert.doesNotMatch(home, /Store links will be added when available/);
   assert.doesNotMatch(product, /Store links will be added when available/);
   assert.doesNotMatch(home, /WebLibrary|WebReader/);
   assert.match(home, /<h1 id="hero-title" data-i18n-compact>A simple yet powerful <em>browser-native reader\.<\/em><\/h1>/);
   assert.doesNotMatch(home, /class="lede"/);
   assert.doesNotMatch(product, /class="lede"/);
+  assert.doesNotMatch(home, /class="roadmap-note"/);
+  assert.doesNotMatch(product, /class="roadmap-note"/);
   assert.doesNotMatch(product, /WebLibrary|WebReader/);
 });
 test('internal links resolve and anchors exist', async () => {
@@ -34,13 +37,17 @@ test('internal links resolve and anchors exist', async () => {
     }
   }
 });
-test('published privacy content states opt-in progress sync and privacy boundaries in both languages', async () => {
+test('published privacy content uses English as its canonical source and preserves privacy boundaries', async () => {
   const policy = await read('privacy/index.html');
   assert.match(policy, /Orna does not upload progress by default/);
-  assert.match(policy, /Orna 默认不上传阅读进度/);
+  assert.doesNotMatch(policy, /data-i18n-ignore|<hr>|lang="zh-CN"|Orna 默认不上传阅读进度/);
+  assert.equal([...policy.matchAll(/<h1(?:\s|>)/g)].length,1);
   assert.match(policy, /mailto:dj@swordlab.dev/);
   assert.match(policy, /An optional SwordLab account/);
-  assert.match(policy, /可选的 SwordLab 账号/);
+  assert.match(policy, /English version is authoritative/);
+  assert.match(policy, /optional resized profile photo/);
+  assert.match(policy, /Local PDF source paths and total page counts are private catalog metadata/);
+  assert.match(policy, /PDF thumbnails and archived PDFs in Orna Cloud/);
   assert.match(policy, /For account deletion/);
 });
 
@@ -79,7 +86,7 @@ test('product landing presents three pillars with three benefits each and explic
       assert.doesNotMatch(section, /never stored on SwordLab servers/);
     }
     if (id === 'cross-device') {
-      assert.match(section, /planned/i);
+      assert.doesNotMatch(section, /class="roadmap-note"/);
       assert.match(section, /All devices\. <em>Same page\.<\/em>/);
       assert.doesNotMatch(section, /New device/);
     }
@@ -89,7 +96,7 @@ test('product landing presents three pillars with three benefits each and explic
 test('landing slogans remain concise without explicit line breaks', async () => {
   const html = await read('index.html');
   const headings = [...html.matchAll(/<h[123]\b[^>]*>(.*?)<\/h[123]>/gs)];
-  assert.equal(headings.length, 15);
+  assert.equal(headings.length, 14);
   for (const [, heading] of headings) {
     assert.doesNotMatch(heading, /<br\b|[\u3400-\u9fff]/i);
     assert.ok(heading.replace(/<[^>]+>/g, '').length <= (heading.includes('browser-native reader') ? 44 : 29), heading);

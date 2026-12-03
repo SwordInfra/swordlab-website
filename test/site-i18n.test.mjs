@@ -71,6 +71,28 @@ test('Chinese brand phrases are continuous, natural, and use Chinese punctuation
 test('removed promotional copy is absent from every locale catalog',async()=>{
   const context={};runInNewContext(await read('site-i18n-catalog.js'),context);
   for(const catalog of Object.values(context.SwordLabTranslations)){
-    for(const key of ['Save webpages and PDFs. Keep your progress. Read on your terms.','Orna Cloud available'])assert.ok(!Object.hasOwn(catalog,key));
+    for(const key of ['Save webpages and PDFs. Keep your progress. Read on your terms.','Orna Cloud available','Illustrative previews · Orna Cloud is available. Google Drive and Evernote are planned.'])assert.ok(!Object.hasOwn(catalog,key));
   }
+});
+
+test('every canonical privacy paragraph has complete translations',async()=>{
+  const context={};runInNewContext(await read('site-i18n-catalog.js'),context);
+  const html=await readFile(new URL('../public/privacy/index.html',import.meta.url),'utf8');
+  const section=html.match(/<section id="privacy-policy">([\s\S]*?)<\/section>/)[1];
+  const keys=[...section.matchAll(/<(?:h2|p)>([^<>]+)<\/(?:h2|p)>/g)].map(m=>m[1].trim());
+  assert.equal(keys.length,11);
+  for(const locale of ['zh-CN','zh-TW','ja']){
+    const catalog=context.SwordLabTranslations[locale];
+    for(const key of keys)assert.ok(catalog[key]&&catalog[key]!==key,locale+': '+key);
+    assert.ok(catalog['The English version is authoritative.']);
+    assert.ok(catalog['For account deletion or privacy questions, contact SwordLab:']);
+  }
+});
+
+test('Chinese studio slogan matches the approved brand copy',async()=>{
+  const context={};runInNewContext(await read('site-i18n-catalog.js'),context);
+  const c=context.SwordLabTranslations;
+  assert.equal(c['zh-CN']['Software, designed with humanity.'],'以人为本，设计有温度的软件');
+  assert.equal(c['zh-TW']['Software, designed with humanity.'],'以人為本，設計有溫度的軟體');
+  assert.equal(c['zh-CN']['SwordLab - Software, designed with humanity'],'SwordLab — 以人为本，设计有温度的软件');
 });
