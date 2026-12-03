@@ -1,6 +1,12 @@
 // English source strings with localized application copy. Product names and system identifiers remain unchanged.
 globalThis.SwordLabTranslations = {
   "zh-CN": {
+    "Automatic refresh (experimental)": "自动刷新（实验）",
+    "Keep Edge open. Download and extract the one-time refresh command, then open Orna-refresh-policy.command in Finder.": "保持 Edge 打开。下载并解压一次性刷新命令，然后在 Finder 中打开 Orna-refresh-policy.command。",
+    "The command only asks Edge to reload its policies. It does not install an app, restart Edge, or require administrator privileges. Open it only if you trust SwordLab.": "此命令仅请求 Edge 重新加载策略，不安装应用、不重启 Edge，也不需要管理员权限。仅在信任 SwordLab 的情况下打开。",
+    "Download refresh command": "下载刷新命令",
+    "Continue after refresh": "刷新完成后继续",
+    "Use manual refresh instead": "改用手动刷新",
     "example.com/design.pdf": "example.com/design.pdf",
     "example.com/quiet-web": "example.com/quiet-web",
     "example.com/field-notes": "example.com/field-notes",
@@ -571,6 +577,12 @@ globalThis.SwordLabTranslations = {
     "dj@swordlab.dev": "dj@swordlab.dev"
   },
   "zh-TW": {
+    "Automatic refresh (experimental)": "自動重新整理（實驗）",
+    "Keep Edge open. Download and extract the one-time refresh command, then open Orna-refresh-policy.command in Finder.": "保持 Edge 開啟。下載並解壓縮一次性重新整理命令，然後在 Finder 中開啟 Orna-refresh-policy.command。",
+    "The command only asks Edge to reload its policies. It does not install an app, restart Edge, or require administrator privileges. Open it only if you trust SwordLab.": "此命令僅要求 Edge 重新載入策略，不安裝應用程式、不重新啟動 Edge，也不需要管理員權限。請只在信任 SwordLab 的情況下開啟。",
+    "Download refresh command": "下載重新整理命令",
+    "Continue after refresh": "重新整理後繼續",
+    "Use manual refresh instead": "改用手動重新整理",
     "example.com/design.pdf": "example.com/design.pdf",
     "example.com/quiet-web": "example.com/quiet-web",
     "example.com/field-notes": "example.com/field-notes",
@@ -1141,6 +1153,12 @@ globalThis.SwordLabTranslations = {
     "dj@swordlab.dev": "dj@swordlab.dev"
   },
   "ja": {
+    "Automatic refresh (experimental)": "自動更新（試験機能）",
+    "Keep Edge open. Download and extract the one-time refresh command, then open Orna-refresh-policy.command in Finder.": "Edge を開いたまま、一度だけ実行する更新コマンドをダウンロードして展開し、Finder で Orna-refresh-policy.command を開きます。",
+    "The command only asks Edge to reload its policies. It does not install an app, restart Edge, or require administrator privileges. Open it only if you trust SwordLab.": "このコマンドは Edge にポリシーの再読み込みを要求するだけです。アプリのインストールや Edge の再起動、管理者権限は不要です。SwordLab を信頼できる場合のみ開いてください。",
+    "Download refresh command": "更新コマンドをダウンロード",
+    "Continue after refresh": "更新後に続行",
+    "Use manual refresh instead": "手動更新に切り替える",
     "example.com/design.pdf": "example.com/design.pdf",
     "example.com/quiet-web": "example.com/quiet-web",
     "example.com/field-notes": "example.com/field-notes",

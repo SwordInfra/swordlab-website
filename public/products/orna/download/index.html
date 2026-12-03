@@ -106,6 +106,14 @@
         <div data-crx-step="policy" class="crx-step" hidden>
           <h2 tabindex="-1">Refresh browser authorization</h2>
           <p>Edge must load the new authorization before installing Orna.</p>
+          <div id="crx-native-refresh-experiment" hidden>
+            <div class="crx-policy-note"><div><strong>Automatic refresh (experimental)</strong><small>Keep Edge open. Download and extract the one-time refresh command, then open Orna-refresh-policy.command in Finder.</small></div></div>
+            <p class="crx-note">The command only asks Edge to reload its policies. It does not install an app, restart Edge, or require administrator privileges. Open it only if you trust SwordLab.</p>
+            <a class="primary crx-primary" href="/assets/orna-refresh-policy.zip" download="Orna-refresh-policy.zip">Download refresh command</a>
+            <button class="secondary crx-primary" data-crx-go="install" type="button">Continue after refresh <span aria-hidden="true">→</span></button>
+            <div class="crx-secondary"><button id="crx-manual-refresh-fallback" type="button">Use manual refresh instead</button></div>
+          </div>
+          <div id="crx-manual-refresh">
           <div class="crx-policy-address"><code>edge://policy</code><button id="crx-copy-policy" type="button" class="secondary">Copy address</button></div>
           <ol class="crx-instructions">
             <li><span>1</span><div><strong>Open the policy page</strong><small>Paste the address above into a new Edge tab.</small></div></li>
@@ -113,6 +121,7 @@
             <li><span>3</span><div><strong>Return to this page</strong><small>Confirm both policies are ready before continuing.</small></div></li>
           </ol>
           <button class="primary crx-primary" data-crx-go="install" type="button">Policies are ready <span aria-hidden="true">→</span></button>
+          </div>
           <div class="crx-secondary"><button type="button" data-crx-go="authorization">← Back</button></div>
         </div>
         <div data-crx-step="install" class="crx-step" hidden>

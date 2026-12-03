@@ -12,7 +12,7 @@ function element(dataset={}){
  return {dataset,hidden:false,classList:{toggle(){}},querySelector:()=>({focus(){}}),setAttribute(){},removeAttribute(name){delete this[name];},focus(){},remove(){},
   addEventListener:(name,fn)=>{listeners[name]=fn;},click:()=>listeners.click?.({preventDefault(){}})};
 }
-async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete,platform="macos"}={}){
+async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete,platform="macos",search=""}={}){
  const ids=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],element()]));
  const steps=[...html.matchAll(/data-crx-step="([^"]+)"/g)].map(m=>element({crxStep:m[1]}));
  const controls=[];
@@ -30,12 +30,12 @@ async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete,pla
  }[selector]);
  const doc={querySelector:()=>root,getElementById:id=>ids.get(id),createElement:()=>element(),body:{append(){}}};
  const metadata=platform==='windows'?{...release,account:'c'.repeat(32)}:release;
- const win={chrome:runtime?{runtime}:undefined,navigator:{userAgent:'Mozilla/5.0 ('+(platform==='windows'?'Windows NT 10.0':'Macintosh')+') Edg/158.0.0.0'},location:{search:'',hash:''},
+ const win={chrome:runtime?{runtime}:undefined,navigator:{userAgent:'Mozilla/5.0 ('+(platform==='windows'?'Windows NT 10.0':'Macintosh')+') Edg/158.0.0.0'},location:{search,hash:'',pathname:'/products/orna/download/'},history:{replaceState(){}},
   URL:{createObjectURL:()=> 'blob:authorization',revokeObjectURL(){}},Blob,setTimeout:fn=>fn(),
   sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
   fetch:async url=>url.endsWith('/windows/authorize.cmd')?new Response(windowsAuthorizationFile(metadata,'apply'),{headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename="Orna-authorize.cmd"'}}):url.endsWith('/profile/edge')?{ok:true,json:async()=>({url:profile})}:fetchRelease?fetchRelease():{ok:true,json:async()=>metadata}};
  const pending=initCrxInstall(doc,win);
- const view={storage,state:()=>root.dataset.state,download:()=>ids.get('crx-download-profile').click(),
+ const view={storage,state:()=>root.dataset.state,nativeVisible:()=>!ids.get('crx-native-refresh-experiment').hidden,manualVisible:()=>!ids.get('crx-manual-refresh').hidden,manual:()=>ids.get('crx-manual-refresh-fallback').click(),download:()=>ids.get('crx-download-profile').click(),
   install:()=>ids.get('crx-install-link').click(),
   link:()=>ids.get('crx-install-link'),
   getStarted:()=>ids.get('crx-get-started').click(),openError:()=>ids.get('crx-open-error').hidden,
@@ -298,4 +298,28 @@ test('Windows manual refresh is a failure-only recovery path and persists across
  w.go('Policies are ready');assert.equal(w.state(),'install');
  const resumed=await wizard(w.storage,undefined,{platform:'windows'});
  resumed.go('Back');assert.equal(resumed.state(),'policy');resumed.go('Back');assert.equal(resumed.state(),'download');
+});
+
+test('macOS native-refresh experiment is explicitly opted in and preserves manual recovery',async()=>{
+ const storage=new Map();
+ const w=await wizard(storage,undefined,{search:'?native-refresh=1'});
+ await w.download();
+ w.go('Next');
+ assert.equal(w.state(),'policy');
+ assert.equal(w.nativeVisible(),true);
+ assert.equal(w.manualVisible(),false);
+ w.go('Continue after refresh');assert.equal(w.state(),'install');
+ assert.equal(w.link().href,release.url);
+ w.go('Back');assert.equal(w.state(),'policy');
+ const restored=await wizard(storage);
+ assert.equal(restored.state(),'policy');
+ assert.equal(restored.nativeVisible(),true);
+ restored.manual();
+ assert.equal(restored.nativeVisible(),false);
+ assert.equal(restored.manualVisible(),true);
+ const normal=await wizard();
+ assert.equal(normal.nativeVisible(),false);
+ assert.equal(normal.manualVisible(),true);
+ const win=await wizard(new Map(),undefined,{platform:'windows',search:'?native-refresh=1'});
+ assert.equal(win.nativeVisible(),false);
 });

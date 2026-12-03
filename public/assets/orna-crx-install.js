@@ -197,6 +197,27 @@ export async function initCrxInstall(doc=document,win=window){
  const os=platform==='macos'?'macOS':platform==='windows'?'Windows':/Android/i.test(ua)?'Android':/iPhone|iPad|iPod/i.test(ua)||/Macintosh/.test(ua)&&win.navigator.maxTouchPoints>=2?'iOS / iPadOS':/Linux/i.test(ua)?'Linux':'This device';
  const key='orna-crx-install-v1';
  const isWindows=platform==='windows';
+ // Only a deliberately requested macOS experiment changes the normal flow.
+ const experimentKey='orna-macos-native-refresh-experiment-v1';
+ const experimentRequest=new URLSearchParams(win.location.search).get('native-refresh');
+ let nativeRefreshExperiment=false;
+ if(platform==='macos'&&browser==='edge'){
+  try{
+   if(experimentRequest==='1')win.sessionStorage.setItem(experimentKey,'1');
+   if(experimentRequest==='0')win.sessionStorage.removeItem(experimentKey);
+   nativeRefreshExperiment=experimentRequest==='1'||(experimentRequest!=='0'&&win.sessionStorage.getItem(experimentKey)==='1');
+  }catch{nativeRefreshExperiment=experimentRequest==='1';}
+ }
+ const renderRefreshMethod=()=>{
+  by('crx-native-refresh-experiment').hidden=!nativeRefreshExperiment;
+  by('crx-manual-refresh').hidden=nativeRefreshExperiment;
+ };
+ renderRefreshMethod();
+ by('crx-manual-refresh-fallback').addEventListener('click',()=>{
+  nativeRefreshExperiment=false;
+  try{win.sessionStorage.removeItem(experimentKey);}catch{}
+  renderRefreshMethod();
+ });
 
  root.dataset.platform=platform||'unsupported';
  let release=null,installedVersion=null,state='loading',generation=0,profileBusy=false,authorizationFrom='download',installReturn='policy';
