@@ -139,18 +139,18 @@ async function handle(request,env,ctx) {
   if(path==='/api/account/authorize'&&request.method==='POST'){
     if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-    const failure=authorizationFailure(input);
+    const failure=authorizationFailure(input,env.ORNA_CRX_EXTENSION_ID);
     if(failure)return error(failure.status,failure.code);
     const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
     if(!session?.user.emailVerified)return error(401,'sign_in_required');
-    return json({redirect:await issueCode(env.AUTH_DB,input,session.session.id)});
+    return json({redirect:await issueCode(env.AUTH_DB,input,session.session.id,env.ORNA_CRX_EXTENSION_ID)});
   }
   if(path==='/api/orna/v1/account/token'&&request.method==='POST'){
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-    const token=await exchangeCode(env.AUTH_DB,input);return token?json(token):error(400,'invalid_grant');
+    const token=await exchangeCode(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID);return token?json(token):error(400,'invalid_grant');
   }
   if(path==='/api/orna/v1/account/me'&&request.method==='GET'){
-    const user=await extensionPrincipal(env.AUTH_DB,bearer(request));return user?json({user}):error(401,'sign_in_required');
+    const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);return user?json({user}):error(401,'sign_in_required');
   }
   if(path==='/api/products/orna/settings'){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
@@ -161,24 +161,24 @@ async function handle(request,env,ctx) {
   }
   if(path==='/api/orna/v1/settings'){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
-    const user=await extensionPrincipal(env.AUTH_DB,bearer(request));
+    const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
     return user?settingsRequest(request,env,user.id,true):error(401,'sign_in_required');
   }
   const metadataPath=/^\/api\/orna\/v1\/pdf-metadata\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(metadataPath){
-    const user=await extensionPrincipal(env.AUTH_DB,bearer(request));
+    const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
     try{return await metadataRequest(env,request,user,metadataPath[1],metadataPath[2]);}catch{return error(503,'pdf_metadata_unavailable');}
   }
   const pdfPath=/^\/api\/orna\/v1\/pdf\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(pdfPath){
-    const token=bearer(request),user=await extensionPrincipal(env.AUTH_DB,token);
+    const token=bearer(request),user=await extensionPrincipal(env.AUTH_DB,token,env.ORNA_CRX_EXTENSION_ID);
     try{return await pdfRequest(env,request,pdfPath[1],pdfPath[2],user,token);}catch{return error(503,'pdf_storage_unavailable');}
   }
   if(path.startsWith('/api/orna/v1/library/')){
     const op=path.slice('/api/orna/v1/library/'.length);
     if(!['consent','list','push'].includes(op))return error(404,'not_found');
     if(request.method!=='POST')return error(405,'method_not_allowed');
-    const user=await extensionPrincipal(env.AUTH_DB,bearer(request));
+    const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
     if(!user)return error(401,'sign_in_required');
     let input;try{input=await readBody(request,op==='push'?192*1024:16384);}catch{return error(400,'invalid_request');}
     try{
@@ -195,7 +195,7 @@ async function handle(request,env,ctx) {
     const op=path.slice('/api/orna/v1/progress/'.length);
     if(!['pull','push'].includes(op))return error(404,'not_found');
     if(request.method!=='POST')return error(405,'method_not_allowed');
-    const user=await extensionPrincipal(env.AUTH_DB,bearer(request));
+    const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
     if(!user)return error(401,'sign_in_required');
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
     try{return await progressRequest(env.AUTH_DB,user.id,op,input);}catch{return error(503,'progress_unavailable');}

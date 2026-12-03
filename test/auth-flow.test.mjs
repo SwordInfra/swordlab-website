@@ -8,9 +8,9 @@ import { digest } from '../src/shared/auth/extension.mjs';
 
 test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and logout',async()=>{
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'auth-test'},compatibilityDate:'2026-10-26'}));
-  const origin='https://swordlab.dev', id='a'.repeat(32), messages=[], tasks=[];
+  const origin='https://swordlab.dev', id='hmbfclcffagnfncehlkdmfmiocdnkkge', messages=[], tasks=[];
   const db=await mf.getD1Database('AUTH_DB');
-  const env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),TURNSTILE_SECRET_KEY:'test-only',TURNSTILE_SITE_KEY:'test-site',EMAIL:{send:async message=>{messages.push(message);}}};
+  const env={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:id,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),TURNSTILE_SECRET_KEY:'test-only',TURNSTILE_SITE_KEY:'test-site',EMAIL:{send:async message=>{messages.push(message);}}};
   const ctx={waitUntil:task=>tasks.push(task)};
   const oldFetch=globalThis.fetch;
   globalThis.fetch=async(input,init)=>{
@@ -96,7 +96,11 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const authorization={client_id:id,redirect_uri,state:'s'.repeat(43),code_challenge:await digest(verifier),code_challenge_method:'S256'};
     assert.equal((await request('/api/account/authorize',authorization)).status,401);
     assert.equal((await request('/api/account/authorize',authorization,{cookie,origin:'https://evil.test'})).status,403);
-    // The installed developer ID need not be pre-registered.
+    // Unknown IDs cannot obtain a code even with a valid callback and web session.
+    const foreignId='b'.repeat(32),foreignRedirect='https://'+foreignId+'.chromiumapp.org/swordlab';
+    const foreign=await request('/api/account/authorize',{...authorization,client_id:foreignId,redirect_uri:foreignRedirect},{cookie});
+    assert.equal(foreign.status,403);
+    assert.equal((await foreign.json()).error,'unapproved_extension');
     const mismatched=await request('/api/account/authorize',{...authorization,client_id:'b'.repeat(32)},{cookie});
     assert.equal(mismatched.status,400);
     assert.equal((await mismatched.json()).error,'invalid_request');
@@ -121,6 +125,17 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const token=(await exchange.json()).access_token;
     assert.equal((await request(tokenPath,payload)).status,400);
     const header={authorization:'Bearer '+token};
+    // A pre-existing valid code and session issued to a non-official ID must no longer work.
+    const officialRow=await db.prepare('SELECT session_id FROM extension_session WHERE token_hash=?').bind(await digest(token)).first();
+    const foreignCode='f'.repeat(43),foreignToken='g'.repeat(43);
+    await db.prepare('INSERT INTO extension_code VALUES (?,?,?,?,?,?)').bind(await digest(foreignCode),foreignId,foreignRedirect,authorization.code_challenge,officialRow.session_id,Date.now()+60000).run();
+    assert.equal((await request(tokenPath,{client_id:foreignId,redirect_uri:foreignRedirect,code:foreignCode,code_verifier:verifier})).status,400);
+    await db.prepare('INSERT INTO extension_session VALUES (?,?,?,?)').bind(await digest(foreignToken),foreignId,officialRow.session_id,Date.now()+60000).run();
+    const foreignHeader={authorization:'Bearer '+foreignToken};
+    for(const path of ['/api/orna/v1/account/me','/api/orna/v1/settings'])assert.equal((await request(path,undefined,foreignHeader)).status,401);
+    for(const path of ['/api/orna/v1/library/list','/api/orna/v1/progress/pull'])assert.equal((await request(path,{},foreignHeader)).status,401);
+    await db.prepare('DELETE FROM extension_session WHERE token_hash=?').bind(await digest(foreignToken)).run();
+    await db.prepare('DELETE FROM extension_code WHERE code_hash=?').bind(await digest(foreignCode)).run();
     const me=await request('/api/orna/v1/account/me',undefined,header);
     assert.equal(me.status,200,await me.clone().text());
     assert.equal((await me.json()).user.email,credentials.email);

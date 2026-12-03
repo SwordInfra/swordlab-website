@@ -215,7 +215,7 @@ async function ticketUser(env,request,key){
   try{
     const {payload}=await jwtVerify(ticket,ticketKey(env.BETTER_AUTH_SECRET),{algorithms:['HS256'],issuer:'swordlab-orna-pdf',audience:'orna-pdf-reader'});
     if(payload.key!==key||typeof payload.session!=='string')return null;
-    const user=await extensionPrincipalByHash(env.AUTH_DB,payload.session);
+    const user=await extensionPrincipalByHash(env.AUTH_DB,payload.session,env.ORNA_CRX_EXTENSION_ID);
     return user?.id===payload.sub?user:null;
   }catch{return null;}
 }
