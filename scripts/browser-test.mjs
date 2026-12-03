@@ -603,7 +603,8 @@ try {
       await page.getByRole('link',{name:'All products'}).click();
       await page.getByRole('heading',{name:'Your products'}).waitFor();
       signedIn=false;
-      await page.reload();
+      // Session validation can redirect before the reloaded console fires load.
+      await page.reload({waitUntil:'commit'});
       await page.waitForURL('**/account/');
     }
     assert.equal(errors.length,0);
