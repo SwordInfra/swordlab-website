@@ -171,9 +171,9 @@ test('installation has a single browser-native wizard and no legacy installer en
   const download=await read('products/orna/download/index.html');
   assert.match(download,/id="crx-install"/);
   assert.doesNotMatch(download,/Load unpacked|Enable Developer mode|Choose installation folder|orna-install\.js/);
-  for(const state of ['download','approve','install','verify','done','error','mismatch','unavailable','unsupported'])assert.match(download,new RegExp('data-crx-step="'+state+'"'));
+  for(const state of ['download','approve','policy','install','verify','done','error','mismatch','unavailable','unsupported'])assert.match(download,new RegExp('data-crx-step="'+state+'"'));
   assert.match(download,/id="crx-download-profile" class="primary crx-primary"/);
-  assert.match(download,/class="secondary" data-crx-go="install" type="button">Next/);
+  assert.match(download,/class="secondary" data-crx-go="policy" type="button">Next/);
   assert.match(download,/id="crx-install-link" class="primary crx-primary" referrerpolicy="no-referrer-when-downgrade">Install Orna <span id="crx-release-version"/);
   assert.doesNotMatch(await read('assets/site.js'),/downloadPlatforms/);
 });
@@ -189,7 +189,7 @@ test('extension installation omits redundant instructions', async () => {
 test('installation failure has one retry action and a consistent Back button', async () => {
   const html=await read('products/orna/download/index.html');
   const error=html.slice(html.indexOf('data-crx-step="error"'),html.indexOf('data-crx-step="mismatch"'));
-  assert.match(error,/<button class="primary crx-primary" data-crx-go="install" type="button">Try again/);
+  assert.match(error,/<button class="primary crx-primary" data-crx-go="policy" type="button">Try again/);
   assert.match(error,/<div class="crx-secondary"><button data-crx-go="authorization" type="button">← Back<\/button><\/div>/);
   assert.equal([...error.matchAll(/<button\b/g)].length,2);
   assert.doesNotMatch(error,/Check authorization|Check again|crx-retry/);
@@ -200,11 +200,11 @@ test('installation failure has one retry action and a consistent Back button', a
 
 test('profile approval offers a direct System Settings link and a manual fallback', async () => {
   const html=await read('products/orna/download/index.html');
-  const approval=html.slice(html.indexOf('data-crx-step="approve"'),html.indexOf('data-crx-step="install"'));
+  const approval=html.slice(html.indexOf('data-crx-step="approve"'),html.indexOf('data-crx-step="policy"'));
   assert.match(approval,/href="x-apple\.systempreferences:com\.apple\.Profiles-Settings\.extension"/);
   assert.match(approval,/Open System Settings/);
   assert.match(approval,/System Settings → General → <strong>Device Management<\/strong>/);
-  assert.match(approval,/<\/ol>[\s\S]*?<div class="crx-approval-actions">\s*<a class="primary" href="x-apple\.systempreferences:[^"]+"[\s\S]*?<\/a>\s*<button class="secondary" data-crx-go="install"/);
+  assert.match(approval,/<\/ol>[\s\S]*?<div class="crx-approval-actions">\s*<a class="primary" href="x-apple\.systempreferences:[^"]+"[\s\S]*?<\/a>\s*<button class="secondary" data-crx-go="policy"/);
   assert.equal([...approval.matchAll(/<li>/g)].length,6); // Three instructions per platform.
   assert.match(approval,/class="crx-macos-only"[\s\S]*?crx-profile-instructions/);
   assert.match(approval,/class="crx-windows-only"[\s\S]*?Open Orna-authorize\.cmd/);

@@ -133,16 +133,21 @@ export async function initCrxInstall(doc=document,win=window){
  by('crx-profile-name').textContent=isWindows?'Orna-authorize.cmd':'Orna-edge.mobileconfig';
  by('crx-detected').textContent='✓ Detected';
  const persist=()=>{try{
-  if(release&&['approve','install','verify'].includes(state))win.sessionStorage.setItem(key,JSON.stringify({state,browser,platform,id:release.id,version:release.version,authorizationFrom}));
+  if(release&&['approve','policy','install','verify'].includes(state))win.sessionStorage.setItem(key,JSON.stringify({state,browser,platform,id:release.id,version:release.version,authorizationFrom,policyConfirmed:state==='install'||state==='verify'}));
   else win.sessionStorage.removeItem(key);
  }catch{}};
  function show(next,{focus=true}={}){
-  // Only entering Install from an authorization screen changes its return destination.
-  if(next==='install'&&(state==='download'||state==='approve'))authorizationFrom=state;
+  // Only entering policy refresh from an authorization screen changes its return destination.
+  if(next==='policy'&&(state==='download'||state==='approve'))authorizationFrom=state;
   state=next;generation++;
+  const link=by('crx-install-link');
+  if(state==='install'&&release)link.href=release.url;
+  // Keep the href until the native link's click default action has run.
+  // The hidden verification view rejects further clicks by state.
+  else if(state!=='verify')link.removeAttribute('href');
   root.dataset.state=state;
   for(const el of root.querySelectorAll('[data-crx-step]'))el.hidden=el.dataset.crxStep!==state;
-  const step=state==='download'||state==='approve'?1:state==='done'?3:2;
+  const step=state==='download'||state==='approve'||state==='policy'?1:state==='done'?3:2;
   for(const el of root.querySelectorAll('[data-crx-progress]')){
    const number=Number(el.dataset.crxProgress);el.classList.toggle('complete',number<step);
    el.querySelector('.crx-step-number').textContent=number<step?'✓':number;
@@ -214,6 +219,12 @@ export async function initCrxInstall(doc=document,win=window){
   }finally{profileBusy=false;button.disabled=false;}
  }
  by('crx-download-profile').addEventListener('click',downloadProfile);
+ by('crx-copy-policy').addEventListener('click',async()=>{
+  try{
+   await win.navigator.clipboard.writeText('edge://policy');
+   by('crx-copy-policy').textContent='Copied';
+  }catch{by('crx-copy-policy').textContent='Copy address';}
+ });
  for(const el of root.querySelectorAll('[data-crx-go]'))el.addEventListener('click',()=>{if(release)show(el.dataset.crxGo==='authorization'?authorizationFrom:el.dataset.crxGo);});
  by('crx-install-link').addEventListener('click',event=>{
   if(!release||state!=='install'){event.preventDefault();return;}
@@ -249,7 +260,7 @@ export async function initCrxInstall(doc=document,win=window){
   release=await response.json();
   if(!validCrxRelease(release))throw Error('invalid release');
   if(isWindows)windowsAuthorizationCommands(release);
-  by('crx-install-link').href=release.url;by('crx-release-version').textContent='v'+release.version;
+  by('crx-release-version').textContent='v'+release.version;
   let saved;try{saved=JSON.parse(win.sessionStorage.getItem(key));}catch{}
   const result=await probeCrx(win.chrome,browser,release);
   if(result.status==='verified'){
@@ -260,8 +271,10 @@ export async function initCrxInstall(doc=document,win=window){
   if(saved?.browser===browser&&saved.platform===platform&&saved.id===release.id&&saved.version===release.version){
    // Older sessions do not identify the authorization route. Return to its start.
    authorizationFrom=saved.authorizationFrom==='approve'?'approve':'download';
-   if(saved.state==='verify'){void verify();return;}
-   if(['approve','install'].includes(saved.state)){show(saved.state);return;}
+   if(saved.state==='verify'&&saved.policyConfirmed===true){void verify();return;}
+   if(saved.state==='install'&&saved.policyConfirmed===true){show('install');return;}
+   if(['policy','install','verify'].includes(saved.state)){show('policy');return;}
+   if(saved.state==='approve'){show('approve');return;}
   }
   show('download',{focus:false});
  }catch{release=null;show('unavailable',{focus:false});}
