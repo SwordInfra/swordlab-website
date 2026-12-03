@@ -1,5 +1,7 @@
 const BASE='https://assets.swordlab.dev/orna/crx/';
 const RELEASE_ENDPOINT='/api/products/orna/install/crx';
+// Public, stable signing identity; checked against the Worker configuration in CI.
+export const ORNA_CRX_ID='hmbfclcffagnfncehlkdmfmiocdnkkge';
 const ID=/^[a-p]{32}$/;
 const VERSION=/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/;
 const validVersion=v=>typeof v==='string'&&VERSION.test(v)&&v.split('.').every(n=>Number(n)<=65535);
@@ -79,24 +81,49 @@ export async function readWindowsAuthorization(response,metadata,action){
  return body;
 }
 const cmp=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]-y[i];}return 0;};
-export function probeCrx(api,browser,release,{timeout=2500}={}){
+export function probeInstalledCrx(api,browser,id,{timeout=2500}={}){
  return new Promise(resolve=>{
-  if(browser!=='edge'||!validCrxRelease(release)||!api?.runtime?.sendMessage)return resolve({status:'missing'});
+  if(browser!=='edge'||!validId(id)||!api?.runtime?.sendMessage)return resolve({status:'missing'});
   const timer=setTimeout(()=>resolve({status:'missing'}),timeout);
   const finish=result=>{clearTimeout(timer);resolve(result);};
-  try{api.runtime.sendMessage(release.id,{type:'orna-crx-install-status'},reply=>{
-   if(api.runtime.lastError||reply?.ready!==true||reply.id!==release.id||reply.channel!=='crx'||reply.browser!==browser||!validVersion(reply.version))return finish({status:'missing'});
-   const order=cmp(reply.version,release.version);
-   finish({status:order===0?'verified':order<0?'outdated':'newer',version:reply.version});
+  try{api.runtime.sendMessage(id,{type:'orna-crx-install-status'},reply=>{
+   if(api.runtime.lastError||reply?.ready!==true||reply.id!==id||reply.channel!=='crx'||reply.browser!==browser||!validVersion(reply.version))return finish({status:'missing'});
+   finish({status:'installed',version:reply.version});
   });}catch{finish({status:'missing'});}
  });
 }
-export function openCrxLibrary(api,browser,release,{timeout=5000}={}){
+function compareInstalled(result,release){
+ if(result.status!=='installed')return result;
+ const order=cmp(result.version,release.version);
+ return {status:order===0?'verified':order<0?'outdated':'newer',version:result.version};
+}
+export async function probeCrx(api,browser,release,options){
+ if(!validCrxRelease(release))return {status:'missing'};
+ return compareInstalled(await probeInstalledCrx(api,browser,release.id,options),release);
+}
+// Bound the entire request, including body parsing, even if the fetch stalls.
+export async function fetchCrxRelease(fetcher,isWindows,{timeout=5000}={}){
+ const controller=new AbortController();let timer;
+ try{
+  return await Promise.race([
+   new Promise(resolve=>{timer=setTimeout(()=>{controller.abort();resolve(null);},timeout);}),
+   (async()=>{
+    const response=await fetcher(RELEASE_ENDPOINT+(isWindows?'/windows':''),{cache:'no-store',signal:controller.signal});
+    if(!response.ok)return null;
+    const release=await response.json();
+    if(!validCrxRelease(release)||release.id!==ORNA_CRX_ID)return null;
+    if(isWindows)windowsAuthorizationCommands(release);
+    return release;
+   })().catch(()=>null),
+  ]);
+ }finally{clearTimeout(timer);}
+}
+export function openCrxLibrary(api,browser,id,{timeout=5000}={}){
  return new Promise(resolve=>{
-  if(browser!=='edge'||!validCrxRelease(release)||!api?.runtime?.sendMessage)return resolve(false);
+  if(browser!=='edge'||!validId(id)||!api?.runtime?.sendMessage)return resolve(false);
   const timer=setTimeout(()=>resolve(false),timeout);
   const finish=result=>{clearTimeout(timer);resolve(result);};
-  try{api.runtime.sendMessage(release.id,{type:'orna-crx-open-library'},reply=>{
+  try{api.runtime.sendMessage(id,{type:'orna-crx-open-library'},reply=>{
    finish(!api.runtime.lastError&&reply?.opened===true);
   });}catch{finish(false);}
  });
@@ -158,6 +185,7 @@ export async function initCrxInstall(doc=document,win=window){
   by('crx-get-started-label').textContent=alreadyInstalled?'Open Orna':'Get started';
   by('crx-done-description').hidden=alreadyInstalled;
   by('crx-done-note').hidden=alreadyInstalled;
+  by('crx-installed-update-status').hidden=true;
   show('done');
   if(alreadyInstalled)by('crx-progress').hidden=true;
  }
@@ -225,10 +253,10 @@ export async function initCrxInstall(doc=document,win=window){
  function bindOpen(buttonId,errorId,expectedState){
   by(buttonId).addEventListener('click',async()=>{
    const button=by(buttonId),error=by(errorId);
-   if(state!==expectedState||!release||button.disabled)return;
+   if(state!==expectedState||button.disabled)return;
    button.disabled=true;error.hidden=true;
    if(win.location.search||win.location.hash)win.history.replaceState(null,'',win.location.pathname);
-   try{error.hidden=await openCrxLibrary(win.chrome,browser,release);}
+   try{error.hidden=await openCrxLibrary(win.chrome,browser,ORNA_CRX_ID);}
    finally{button.disabled=false;}
   });
  }
@@ -244,19 +272,26 @@ export async function initCrxInstall(doc=document,win=window){
   show('unsupported',{focus:false});return;
  }
  try{
-  const response=await win.fetch(RELEASE_ENDPOINT+(isWindows?'/windows':''),{cache:'no-store',signal:AbortSignal.timeout(10000)});
-  if(!response.ok)throw Error('unavailable');
-  release=await response.json();
-  if(!validCrxRelease(release))throw Error('invalid release');
-  if(isWindows)windowsAuthorizationCommands(release);
-  by('crx-install-link').href=release.url;by('crx-release-version').textContent='v'+release.version;
+  // Remove query/fragment before messaging: the extension accepts only the
+  // exact official install URL. Start both independent checks in parallel.
+  if(win.location.search||win.location.hash)win.history.replaceState(null,'',win.location.pathname);
   let saved;try{saved=JSON.parse(win.sessionStorage.getItem(key));}catch{}
-  const result=await probeCrx(win.chrome,browser,release);
-  if(result.status==='verified'){
-   const completingInstall=saved?.state==='verify'&&saved.browser===browser&&saved.platform===platform&&saved.id===release.id&&saved.version===release.version;
-   verified(result,{alreadyInstalled:!completingInstall});return;
+  const latest=fetchCrxRelease(win.fetch.bind(win),isWindows);
+  const installed=await probeInstalledCrx(win.chrome,browser,ORNA_CRX_ID);
+  if(installed.status==='installed'){
+   const completingInstall=saved?.state==='verify'&&saved.browser===browser&&saved.platform===platform&&saved.id===ORNA_CRX_ID&&saved.version===installed.version;
+   verified(installed,{alreadyInstalled:!completingInstall});
+   const note=by('crx-installed-update-status');note.textContent='Checking for updates…';note.hidden=false;
+   release=await latest;
+   if(!release){note.textContent='Unable to check for updates. You can still open Orna.';return;}
+   note.hidden=true;
+   const result=compareInstalled(installed,release);
+   if(result.status==='outdated'||result.status==='newer')mismatch(result);
+   return;
   }
-  if(result.status==='outdated'||result.status==='newer'){mismatch(result);return;}
+  release=await latest;
+  if(!release){show('unavailable',{focus:false});return;}
+  by('crx-install-link').href=release.url;by('crx-release-version').textContent='v'+release.version;
   if(saved?.browser===browser&&saved.platform===platform&&saved.id===release.id&&saved.version===release.version){
    // Older sessions do not identify the authorization route. Return to its start.
    authorizationFrom=saved.authorizationFrom==='approve'?'approve':'download';
