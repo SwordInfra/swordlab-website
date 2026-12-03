@@ -25,7 +25,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     return oldFetch(input,init);
   };
   try{
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -75,6 +75,16 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const cookie=login.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
     assert.match(login.headers.get('set-cookie'),/HttpOnly/i);
     const session=await request('/api/auth/get-session',undefined,{cookie});
+    const billingPath='/api/products/orna/billing/v1/entitlements';
+    assert.equal((await request(billingPath,undefined,{cookie})).status,404);
+    env.ORNA_COMMERCIALIZATION_ENABLED='true';
+    const billing=await request(billingPath,undefined,{cookie});
+    assert.equal(billing.status,200,await billing.clone().text());
+    assert.equal((await billing.json()).effective_plan,'free');
+    assert.equal((await request(billingPath)).status,401);
+    env.ORNA_COMMERCIALIZATION_ENABLED='false';
+    assert.equal((await request(billingPath,undefined,{cookie})).status,404);
+
     assert.equal((await session.json()).user.email,credentials.email);
     const profilePath='/api/auth/update-user';
     assert.equal((await request(profilePath,{name:'New Reader'})).status,401);
