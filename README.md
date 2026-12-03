@@ -84,7 +84,7 @@ file. A webpage cannot execute local commands or modify the registry itself.
 Windows may show download or execution warnings; do not bypass device policy.
 Other platforms show an unsupported state, without installation instructions.
 When an installed CRX is older than the published release, the Install page
-opens Orna and directs users to Settings → Software Update rather than
+opens Orna directly at Settings → Software Update starting with 0.0.63, rather than
 repeating installation or refreshing the page. Versions without that feature
 continue to receive browser-managed updates.
 Both supported platforms share the same immutable CRX and exact runtime

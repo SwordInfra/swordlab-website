@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {initCrxInstall,fetchCrxRelease,ORNA_CRX_ID} from '../public/assets/orna-crx-install.js';
 
 const html=readFileSync(new URL('../public/products/orna/download/index.html',import.meta.url),'utf8');
-const release={id:'hmbfclcffagnfncehlkdmfmiocdnkkge',version:'0.0.61',url:'https://assets.swordlab.dev/orna/crx/releases/'+'b'.repeat(64)+'/Orna-0.0.61.crx'};
+const release={id:'hmbfclcffagnfncehlkdmfmiocdnkkge',version:'0.0.64',url:'https://assets.swordlab.dev/orna/crx/releases/'+'b'.repeat(64)+'/Orna-0.0.64.crx'};
 const profile='https://'+'c'.repeat(32)+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/profiles/Orna-edge.mobileconfig?X-Amz-Signature='+'d'.repeat(64)+'&X-Amz-Expires=600';
 const storageKey='orna-crx-install-v1';
 function element(dataset={}){
@@ -151,12 +151,12 @@ test('outdated installation directs users to Orna Software Update and opens the 
  let openReply={opened:true};
  const runtime={sendMessage(id,message,reply){
   calls.push({id,type:message.type});
-  reply(message.type==='orna-crx-install-status'?{ready:true,version:'0.0.60',browser:'edge',id:release.id,channel:'crx'}:openReply);
+  reply(message.type==='orna-crx-install-status'?{ready:true,version:'0.0.61',browser:'edge',id:release.id,channel:'crx'}:openReply);
  }};
  const w=await wizard(new Map(),runtime);
  assert.equal(w.state(),'mismatch');
  assert.equal(w.updateTitle(),'An update is available');
- assert.match(w.updateText(),/Installed: 0.0.60 · Available: 0.0.61/);
+ assert.match(w.updateText(),/Installed: 0.0.61 · Available: 0.0.64/);
  assert.match(w.updateText(),/Settings → Software Update/);
  assert.equal(w.updateAction(),'Open Orna to update');
  assert.equal(w.progressHidden(),true);
@@ -174,7 +174,7 @@ test('newer installation opens Orna without prompting a downgrade or update',asy
  const calls=[];
  const runtime={sendMessage(id,message,reply){
   calls.push(message.type);
-  reply(message.type==='orna-crx-install-status'?{ready:true,version:'0.0.62',browser:'edge',id:release.id,channel:'crx'}:{opened:true});
+  reply(message.type==='orna-crx-install-status'?{ready:true,version:'0.0.65',browser:'edge',id:release.id,channel:'crx'}:{opened:true});
  }};
  const w=await wizard(new Map(),runtime);
  assert.equal(w.state(),'mismatch');
@@ -238,4 +238,14 @@ test('delayed newer release goes directly from checking to mismatch without succ
   finally{complete({ok:true,json:async()=>release});}
  }});
  assert.equal(w.state(),'mismatch');assert.equal(w.updateHidden(),true);
+});
+
+
+test('new versions open Software Update directly, not My Records',async()=>{
+ const calls=[];
+ const runtime={sendMessage(id,msg,reply){calls.push(msg.type);reply(msg.type==='orna-crx-install-status'?{ready:true,id:release.id,version:'0.0.63',browser:'edge',channel:'crx'}:{opened:true});}};
+ const w=await wizard(new Map(),runtime);
+ assert.equal(w.state(),'mismatch');assert.equal(w.updateHidden(),false);
+ await w.openUpdate();assert.deepEqual(calls,['orna-crx-install-status','orna-crx-open-update']);
+ assert.equal(w.updateError(),true);
 });
