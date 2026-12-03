@@ -1,5 +1,5 @@
 // Release-only operation. Never imported by the Worker.
-// Run after migration 0010 and the new Worker deployment.
+// Run after migrations 0010–0011 and the new Worker deployment.
 import {AwsClient} from 'aws4fetch';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
@@ -21,7 +21,7 @@ export async function backfillStorageUsage({query,head,apply=false}){
   const [verification]=await query(`SELECT
     (SELECT COUNT(*) FROM orna_pdf_storage WHERE size_bytes IS NULL) AS unknown,
     (SELECT COUNT(*) FROM user u LEFT JOIN
-      (SELECT user_id,SUM(size_bytes) AS bytes FROM orna_pdf_storage GROUP BY user_id) p
+      (SELECT user_id,SUM(bytes) AS bytes FROM (SELECT user_id,size_bytes AS bytes FROM orna_pdf_storage UNION ALL SELECT user_id,cover_size AS bytes FROM orna_pdf_metadata) GROUP BY user_id) p
       ON p.user_id=u.id WHERE u.orna_storage_bytes<>COALESCE(p.bytes,0)) AS mismatched`,[]);
   return {checked,missing,unknown:Number(verification.unknown),mismatched:Number(verification.mismatched)};
 }

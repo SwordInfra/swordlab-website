@@ -18,3 +18,5 @@ Before merging/deploying, create private bucket `npx wrangler r2 bucket create o
 
 
 For the Admin storage usage metric, apply migration 0010 before Worker deployment and complete the one-time [release backfill](admin.md#cloud-storage-usage) afterward. No scheduled usage reconciliation is required.
+
+PDF thumbnails are independent of original PDF archives. Deploy migration 0011_orna_pdf_metadata before the metadata Worker. The existing private R2 bucket stores thumbnails under covers/ with account-scoped authenticated access, deletion cleanup and logical usage accounting.

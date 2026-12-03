@@ -23,6 +23,15 @@ export function validSettings(input){
   }
   return keys.length===1||(keys.length===3&&flags);
 }
+// Versioned writes are required for clients outside the web console. Never
+// accept an owner identifier or a legacy blind update from these clients.
+export function validVersionedSettings(input){
+  if(!validSettings(input)||!Object.hasOwn(input,'expected_updated_at'))return false;
+  const allowed=['sync_mode','sync_local_pdfs','store_online_pdfs','online_pdf_preference','expected_updated_at','confirm_disable'];
+  if(Object.keys(input).some(key=>!allowed.includes(key)))return false;
+  if(input.sync_mode==='off')return input.confirm_disable===true;
+  return !Object.hasOwn(input,'confirm_disable')&&typeof input.sync_local_pdfs==='boolean'&&typeof input.store_online_pdfs==='boolean';
+}
 const settingsStatement=(db,userId)=>db.prepare('SELECT sync_mode,updated_at,sync_local_pdfs,store_online_pdfs,online_pdf_preference FROM orna_settings WHERE user_id=?').bind(userId);
 const response=(userId,row)=>({user_id:userId,sync_mode:row?.sync_mode||'off',sync_local_pdfs:row?.sync_local_pdfs===1,store_online_pdfs:row?.store_online_pdfs===1,online_pdf_preference:row?.online_pdf_preference||'source',updated_at:row?.updated_at??null,providers});
 export async function getSettings(db,userId){return response(userId,await settingsStatement(db,userId).first());}

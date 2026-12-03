@@ -2,6 +2,8 @@ import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import {testSiteLocales} from './i18n-browser-test.mjs';
+import {testCrxWizard} from './crx-wizard-browser-test.mjs';
 import { accountEmail, brandLogoURL } from '../src/shared/auth/email.mjs';
 const port = 18462;
 const url = 'http://127.0.0.1:'+port;
@@ -117,9 +119,10 @@ try {
         const lineHeight=parseFloat(style.lineHeight);
         const hero=heading.id==='hero-title';
         const fits=rect.left>=bounds.left-1 && rect.right<=bounds.right+1;
-        return {text:heading.textContent, fits:fits && (hero ? fontSize>=30 && bounds.height>lineHeight*1.5 && bounds.height<=lineHeight*4+1 : bounds.height<=lineHeight+1), fontSize, hero};
+        const featureHeading=heading.closest(".pillar")!==null;
+        return {text:heading.textContent, fits:fits && (hero ? fontSize>=30 && bounds.height>lineHeight*1.5 && bounds.height<=lineHeight*4+1 : bounds.height<=lineHeight*(featureHeading?2:1)+1), fontSize, hero};
       }));
-      assert.equal(slogans.length,15);
+      assert.equal(slogans.length,14);
       for (const slogan of slogans) {
         assert.ok(slogan.fits, 'Heading layout invalid at '+width+': '+slogan.text+' ('+slogan.fontSize+'px)');
         if(slogan.hero && width>=1200) assert.ok(slogan.fontSize>=48,'Desktop hero heading too small');
@@ -173,7 +176,7 @@ try {
     assert.equal(await page.locator('.provider-tile').count(),3);
     assert.equal((await page.locator('#hero-title').innerText()).replace(/\s+/g,' ').trim(),'A simple yet powerful browser-native reader.');
     assert.equal(await page.locator('.hero-copy .product-brand span').innerText(),'Orna');
-    assert.match(await page.locator('.hero-copy .lede').innerText(),/^Save webpages and PDFs\. Keep your progress\. Read on your terms\./);
+    assert.equal(await page.locator('.hero-copy .lede, .benefit-status').count(),0);
     const evernote=page.locator('.provider-tile img[src="/assets/evernote.svg"]');
     assert.equal(await evernote.count(),1);
     assert.ok(await evernote.evaluate(img=>img.complete&&img.naturalWidth>0));
@@ -223,8 +226,8 @@ try {
       if(width<=600) assert.ok(layout.stacked, 'Expected two-row navigation at '+width);
     }
     await assertNavigationFits();
-    assert.equal(await page.locator('.site-header').getByRole('link',{name:'Download',exact:true}).count(),0);
-    assert.equal(await page.getByRole('link',{name:'Download Orna',exact:false}).getAttribute('href'),'/products/orna/download/');
+    assert.equal(await page.locator('.site-header').getByRole('link',{name:'Install',exact:true}).count(),0);
+    assert.equal(await page.getByRole('link',{name:'Install Orna',exact:false}).getAttribute('href'),'/products/orna/download/');
     await page.getByRole('link',{name:'Explore Orna',exact:false}).click();
     assert.equal(new URL(page.url()).pathname,'/products/orna/');
     assert.ok(await page.locator('.site-header').getByRole('link',{name:'Documentation',exact:true}).isVisible());
@@ -253,36 +256,27 @@ try {
     await page.getByRole('button',{name:'Switch to dark mode'}).click();
     await assertSlogansFit();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'overflow '+width);
-    const downloadNav=page.locator('.site-header').getByRole('link',{name:'Download',exact:true});
+    const downloadNav=page.locator('.site-header').getByRole('link',{name:'Install',exact:true});
     assert.ok(await downloadNav.isVisible());
-    await page.route('**/api/products/orna/download/macos', route=>route.fulfill({status:200,headers:{'content-type':'application/x-apple-diskimage','content-disposition':'attachment; filename=Orna-Installer-0.0.1.dmg'}}));
-    await page.route('**/api/products/orna/download/version', route=>route.fulfill({status:200,json:{version:'0.0.9'}}));
     await downloadNav.click();
     assert.ok(page.url().endsWith('/products/orna/download/'));
     assert.equal(await downloadNav.getAttribute('aria-current'),'page');
-    await page.getByRole('link',{name:'Download for macOS',exact:false}).waitFor();
-    await page.waitForFunction(()=>document.querySelector('#orna-download-version')?.textContent==='Version 0.0.9 · DMG');
-    assert.equal(await page.locator('#orna-download-version').innerText(),'Version 0.0.9 · DMG');
-    assert.ok(!await page.locator('#orna-download-status').isVisible());
+    await page.locator('[data-crx-step="unsupported"]').waitFor();
+    assert.equal(await page.locator('.download-card').count(),0);
+    assert.equal(await page.locator('a[href^="/api/products/orna/download/"]').count(),0);
+    assert.equal(await page.getByRole('link',{name:'Installation help',exact:false}).count(),0);
+    assert.equal(await page.getByText('No developer mode',{exact:false}).count(),0);
     await assertNavigationFits();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'download page overflow '+width);
-    if (width===1440 || width===375 || width===320) {
-      await page.screenshot({path:'artifacts/orna-download-'+width+'.png',fullPage:true});
-      await page.getByRole('button',{name:'Switch to light mode'}).click();
-      await assertNavigationFits();
-      await page.screenshot({path:'artifacts/orna-download-light-'+width+'.png',fullPage:true});
-      await page.getByRole('button',{name:'Switch to dark mode'}).click();
-    }
-    await page.unroute('**/api/products/orna/download/version');
-    await page.unroute('**/api/products/orna/download/macos');
-    await page.route('**/api/products/orna/download/macos', route=>route.fulfill({status:404}));
-    await page.goto(url+'/');
-    await page.getByRole('link',{name:'Download Orna',exact:false}).click();
-    await page.getByText('Download temporarily unavailable. Please try again later.').waitFor();
-    assert.ok(!await page.getByRole('link',{name:'Download for macOS',exact:false}).isVisible());
-    await page.unroute('**/api/products/orna/download/macos');
+    await page.screenshot({path:'artifacts/orna-download-'+width+'.png',fullPage:true});
     await page.locator('.site-header').getByRole('link',{name:'Documentation',exact:true}).click();
-    assert.ok(page.url().endsWith('/products/orna/documentation/'));
+    await page.waitForURL('**/products/orna/documentation/',{waitUntil:'load'});
+    await page.locator('#installation').waitFor({state:'visible'});
+    assert.ok(await page.getByText('The page automatically detects your system and shows only the relevant instructions.',{exact:false}).isVisible());
+    assert.equal(await page.getByText(/companion app|unpacked extension|developer mode|native host|legacy installer/i).count(),0);
+    assert.ok(await page.getByText('Your browser checks for signed updates and installs them.',{exact:false}).isVisible());
+    assert.ok(await page.getByText('Windows authorization file',{exact:true}).isVisible());
+    assert.ok(await page.getByText('Download Profile',{exact:true}).isVisible());
     await assertNavigationFits();
     assert.ok(await page.getByRole('heading',{name:'Documentation',exact:true}).isVisible());
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'guide overflow '+width);
@@ -610,14 +604,22 @@ try {
       await page.locator('#sync-message').waitFor({state:'hidden',timeout:5000});
       await page.getByRole('link',{name:'All products'}).click();
       await page.getByRole('heading',{name:'Your products'}).waitFor();
+      // Wait for the signed-in session to finish loading before expiring it.
+      await page.locator('#console-products').waitFor({state:'visible'});
       signedIn=false;
-      await page.reload();
-      await page.waitForURL('**/account/');
+      // The reloaded console can immediately redirect; observe the final URL
+      // instead of waiting for a load event on the intermediate document.
+      await Promise.all([
+        page.waitForURL('**/account/'),
+        page.evaluate(()=>{setTimeout(()=>location.reload(),0);}),
+      ]);
     }
     assert.equal(errors.length,0);
     await page.close();
     console.log('Browser passed:',width);
   }
+  await testSiteLocales(browser,url);
+  await testCrxWizard(browser,url);
 } finally {
   if(browser) await browser.close();
   server.kill();

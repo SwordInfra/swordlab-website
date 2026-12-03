@@ -5,11 +5,7 @@
     "directory": "./public",
     "html_handling": "auto-trailing-slash",
     "binding": "ASSETS",
-    "run_worker_first": [
-      "/api/*",
-      "/admin",
-      "/admin/*"
-    ]
+    "run_worker_first": true
   },
   "previews": {},
   "main": "./src/index.mjs",
@@ -19,6 +15,10 @@
   "routes": [
     {
       "pattern": "swordlab.dev",
+      "custom_domain": true
+    },
+    {
+      "pattern": "assets.swordlab.dev",
       "custom_domain": true
     }
   ],
@@ -40,6 +40,9 @@
   ],
   "vars": {
     "AUTH_ORIGIN": "https://swordlab.dev",
+    "ORNA_CRX_EXTENSION_ID": "hmbfclcffagnfncehlkdmfmiocdnkkge",
+    "ORNA_CRX_INSTALL_ENABLED": "true",
+    "ORNA_DOWNLOADS_R2_ACCOUNT_ID": "232788d3407697ae7499726ff487c2a2",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAGYYXbKGLvK1wvcE"
   },
   "triggers": {"crons":["0 * * * *"]},

@@ -1,3 +1,4 @@
+import {publicMetadata} from './pdf-metadata.mjs';
 import {modeStatement} from './settings.mjs';
 
 const MAX_ROWS=5000, BATCH_SIZE=20, MAX_PAYLOAD=8192;
@@ -50,9 +51,10 @@ const error=(status,code)=>json({error:code},status);
 const disabled=()=>error(409,'sync_mode_inactive');
 const stateStatement=(db,userId)=>db.prepare('SELECT consent_version,sequence FROM orna_library_state WHERE user_id=?').bind(userId);
 const columns='record_key AS key,payload,revision,sequence,mutation_id,updated_at';
-const select=(db,userId,key)=>db.prepare('SELECT '+columns+' FROM orna_library WHERE user_id=? AND record_key=?').bind(userId,key);
+const metadataColumns=',(SELECT page_count FROM orna_pdf_metadata m WHERE m.user_id=orna_library.user_id AND m.record_key=orna_library.record_key) AS page_count,(SELECT cover_key FROM orna_pdf_metadata m WHERE m.user_id=orna_library.user_id AND m.record_key=orna_library.record_key) AS cover_key';
+const select=(db,userId,key)=>db.prepare('SELECT '+columns+metadataColumns+' FROM orna_library WHERE user_id=? AND record_key=?').bind(userId,key);
 const enabled=result=>result.results[0]?.sync_mode==='orna_cloud';
-const deserialize=row=>row?{...row,payload:row.payload===null?null:JSON.parse(row.payload)}:null;
+const deserialize=row=>{if(!row)return null;const {page_count,cover_key,...rest}=row;return {...rest,payload:row.payload===null?null:JSON.parse(row.payload),...(page_count||cover_key?{pdf_metadata:publicMetadata(row)}:{})};};
 function accessError(mode,state){
   if(!enabled(mode))return disabled();
   if(!state)return error(403,'library_consent_required');
@@ -83,13 +85,13 @@ export async function libraryRequest(db,userId,op,body,now=Date.now()){
     // during pagination moves forward and will be seen in a later page.
     const [mode,stateResult,rows]=await db.batch([
       modeStatement(db,userId),stateStatement(db,userId),
-      db.prepare('SELECT '+columns+' FROM orna_library WHERE user_id=? AND sequence>? ORDER BY sequence LIMIT ?').bind(userId,body.after,BATCH_SIZE+1)
+      db.prepare('SELECT '+columns+metadataColumns+' FROM orna_library WHERE user_id=? AND sequence>? ORDER BY sequence LIMIT ?').bind(userId,body.after,BATCH_SIZE+1)
     ]);
     const state=stateResult.results[0],failure=accessError(mode,state);
     if(failure)return failure;
     if(body.after>state.sequence)return error(400,'invalid_cursor');
     const records=rows.results.slice(0,BATCH_SIZE).map(deserialize);
-    return json({records,next_cursor:records.at(-1)?.sequence??body.after,has_more:rows.results.length>BATCH_SIZE});
+    return json({pdf_metadata_supported:true,records,next_cursor:records.at(-1)?.sequence??body.after,has_more:rows.results.length>BATCH_SIZE});
   }
 
   // A counter increment and its CAS mutation share a D1 transaction. Gaps

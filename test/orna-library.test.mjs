@@ -15,11 +15,11 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},compatibilityDate:'2026-10-26'}));
   try {
     const db=await mf.getD1Database('AUTH_DB');
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0009_orna_pdf_generation.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
-      for(const stmt of sql.split(';').map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
+      for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
-    const env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()};
+    const env={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:'a'.repeat(32),BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()};
     const now=Date.now(), expires=new Date(now+3600000).toISOString();
     for(const user of ['a','b']){
       await db.prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();
@@ -30,7 +30,7 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
     const read=async(op,body,user='a')=>{const r=await req(op,body,user);assert.equal(r.status,200,await r.clone().text());return r.json();};
     assert.equal((await req('list',{after:0},null)).status,401);
     assert.equal((await req('list',{after:0})).status,409);
-    await db.prepare("INSERT INTO orna_settings VALUES ('a','orna_cloud',?),('b','orna_cloud',?)").bind(now,now).run();
+    await db.prepare("INSERT INTO orna_settings(user_id,sync_mode,updated_at) VALUES ('a','orna_cloud',?),('b','orna_cloud',?)").bind(now,now).run();
     assert.equal((await req('list',{after:0})).status,403);
     assert.equal((await req('push',{changes:[mutation(record())]})).status,403);
     assert.equal((await req('consent',{version:2})).status,400);

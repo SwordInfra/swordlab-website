@@ -1,3 +1,5 @@
+import {setCopy,setRichCopy} from './site-copy.mjs';
+import {accountCallbackDestination} from './orna-account-callback.mjs';
 import {installProfile,createAccountMessage} from './profile.js';
 const $=id=>document.getElementById(id);
 const params=new URLSearchParams(location.search);
@@ -57,8 +59,8 @@ function show(next){
   if(widget!==null){window.turnstile.remove(widget);widget=null;}
   challengeToken='';mode=next;message('');
   const signup=mode==='signup',reset=mode==='reset',forgot=mode==='forgot',verify=mode==='verify';
-  $('account-title').textContent={login:'Sign in',signup:'Sign up',reset:'Choose a new password',forgot:'Reset your password',verify:'Check your inbox'}[mode];
-  $('account-intro').textContent={login:'Your account for SwordLab products.',signup:'One account for all SwordLab products.',reset:'Choose a secure new password.',forgot:'Enter your account email to reset your password.',verify:''}[mode];
+  setCopy($('account-title'),{login:'Sign in',signup:'Sign up',reset:'Choose a new password',forgot:'Reset your password',verify:'Check your inbox'}[mode]);
+  setCopy($('account-intro'),{login:'Your account for SwordLab products.',signup:'One account for all SwordLab products.',reset:'Choose a secure new password.',forgot:'Enter your account email to reset your password.',verify:''}[mode]);
   $('account-intro').hidden=verify;
   $('name-label').hidden=!signup;fields.name.required=signup;fields.name.disabled=!signup;
   $('email-label').hidden=reset;fields.email.required=!reset;fields.email.disabled=reset;
@@ -67,11 +69,11 @@ function show(next){
   fields.password.value='';passwordValidated=false;validatePassword();
   $('turnstile').hidden=!signup;form.hidden=verify;$('account-links').hidden=verify;$('signed-in').hidden=true;
   $('verification-panel').hidden=!verify;
-  $('mode-prompt').textContent=mode==='login'?'New to SwordLab?':signup?'Already have an account?':'';
+  setCopy($('mode-prompt'),mode==='login'?'New to SwordLab?':signup?'Already have an account?':'');
   $('mode-prompt').hidden=!['login','signup'].includes(mode);
-  $('mode-toggle').textContent=mode==='login'?'Sign up':'Sign in';
+  setCopy($('mode-toggle'),mode==='login'?'Sign up':'Sign in');
   $('forgot').hidden=mode!=='login';
-  submit.textContent={login:'Sign in',signup:'Create account',reset:'Set password',forgot:'Send reset email',verify:''}[mode];
+  setCopy(submit,{login:'Sign in',signup:'Create account',reset:'Set password',forgot:'Send reset email',verify:''}[mode]);
   syncSubmit();
   if(!config.accountAvailable)message('The account service is currently unavailable. Please try again later.');
   else if(signup&&!config.registrationAvailable)message('Registration is temporarily unavailable. Please try again later.');
@@ -82,7 +84,7 @@ function verify(email){
   show('verify');
   const address=document.createElement('strong');
   address.textContent=email;
-  $('verification-address').replaceChildren('Check ',address,' for your verification link. It expires in one hour.');
+  setRichCopy($('verification-address'),'Check {0} for your verification link. It expires in one hour.',address);
 }
 function profile(user){
   if(returnToOrna){location.replace('/console/orna/');return;}
@@ -92,7 +94,7 @@ function profile(user){
   $('profile-settings').hidden=hasAuthorization;
   document.querySelector('.account-identity').hidden=!hasAuthorization;
   document.body.classList.toggle('account-consent',hasAuthorization);
-  message('');$('account-title').textContent=hasAuthorization?'Your account':'Profile';$('account-intro').hidden=false;$('account-intro').textContent=hasAuthorization?'Continue with SwordLab in Orna.':'Manage your personal information.';
+  message('');setCopy($('account-title'),hasAuthorization?'Your account':'Profile');$('account-intro').hidden=false;setCopy($('account-intro'),hasAuthorization?'Continue with SwordLab in Orna.':'Manage your personal information.');
   $('account-profile').textContent=user.name+' · '+user.email;
   if(!hasAuthorization)profileEditor.render(user);
   form.hidden=true;$('account-links').hidden=true;$('verification-panel').hidden=true;$('signed-in').hidden=false;$('authorize-panel').hidden=!hasAuthorization;
@@ -112,12 +114,18 @@ $('authorize').onclick=async()=>{
   $('authorize').disabled=true;message('');
   try{
     const {redirect}=await api('/api/account/authorize',authorize);
-    const target=new URL(redirect);
-    if(target.origin!=='https://'+authorize.client_id+'.chromiumapp.org'||target.pathname!=='/swordlab'||target.searchParams.get('state')!==authorize.state)throw new Error('Invalid callback');
-    location.assign(target.href);
+    const destination=accountCallbackDestination(redirect,authorize,params.get('transport'));
+    if(destination.startsWith('#')){
+      // The extension consumes this one-time callback in the same normal tab.
+      // Keep the button available if the user needs to retry.
+      location.replace(destination);
+      message('Return to Orna to complete sign-in.','success');
+      $('authorize').disabled=false;
+    }else location.assign(destination);
   }catch(error){
     const copy={
       invalid_request:'Invalid Orna sign-in request. Restart sign-in from the extension.',
+      unapproved_extension:'This extension is not approved. Install Orna from the official website and try again.',
       sign_in_required:'Your session expired. Sign in again.',
       account_unavailable:'The account service is temporarily unavailable. Please try again.'
     };

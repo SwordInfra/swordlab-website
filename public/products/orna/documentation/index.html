@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#181222">
   <link rel="canonical" href="https://swordlab.dev/products/orna/documentation/">
   <link rel="icon" href="/assets/swordlab.svg" type="image/svg+xml">
-  <script src="/assets/theme.js"></script>
+  <script src="/assets/site-i18n-catalog.js"></script><script src="/assets/site-i18n.js"></script><script src="/assets/theme.js"></script>
   <link rel="stylesheet" href="/assets/site.css">
   <link rel="stylesheet" href="/assets/orna-guide.css">
   <script src="/assets/site.js" defer></script>
@@ -28,7 +28,7 @@
           </div>
         </div>
         <a class="nav-docs" href="/products/orna/documentation/" aria-current="page">Documentation</a>
-        <a class="nav-download" href="/products/orna/download/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Download</a>
+        <a class="nav-download" href="/products/orna/download/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Install</a>
         <a class="nav-account" href="/account/">Sign in</a>
         <a class="nav-account nav-signup" href="/account/?mode=signup">Sign up</a>
         <a class="nav-console" href="/console/" hidden>Console</a>
@@ -66,7 +66,16 @@
       <section id="getting-started" class="guide-section">
         <h2>Getting started</h2>
         <p>Orna works with your browser’s own PDF reader and webpages. No account is needed to save and manage records on this device.</p>
-        <ol><li>Visit the <a href="/products/orna/download/">Download page</a> and follow the installation instructions for your browser.</li><li>Pin Orna to your Edge or Chrome toolbar for quick access.</li><li>Open a webpage or PDF, then click the Orna icon.</li></ol>
+        <h3 id="installation">Install Orna</h3>
+        <p>Open the <a href="/products/orna/download/">Install page</a> in Microsoft Edge on macOS or Windows. The page automatically detects your system and shows only the relevant instructions.</p>
+        <ol><li>On macOS, choose <strong>Download Profile</strong> and open the profile. Click <strong>Open System Settings</strong>, or go to System Settings → General → Device Management (search for Profiles on older macOS versions). Review and install the Orna profile. On Windows, download and open the <strong>Windows authorization file</strong> without administrator permissions and complete the system prompts. When the command window closes, return to the Install page.</li><li>Click <strong>Next</strong>. On macOS, open <code>edge://policy</code> in a new Edge tab, click <strong>Reload policies</strong>, and confirm ExtensionInstallSources and ExtensionInstallAllowlist both show OK. Return to the Install page, select <strong>Policies are ready</strong>. On either platform, choose <strong>Install Orna</strong> and confirm Edge’s permission prompt. The website verifies the running extension and version automatically. If installation fails, reload policies and retry; if it still fails, restart Edge (on macOS, quit with ⌘Q and reopen).</li></ol>
+        <p class="guide-note"><strong>About authorization:</strong> These one-time configurations allow the Orna extension ID and official download sources. They do not enroll your device in MDM or force-install Orna. The macOS profile is not Apple-signed. The Windows authorization file changes only the current user’s registry and refuses conflicting policies. Edge may show a managed-policy notice.</p>
+        <h3>Update Orna</h3>
+        <p>Your browser checks for signed updates and installs them. Restart your browser if an update is pending. Do not uninstall Orna to update it, so your local reading records are preserved.</p>
+        <h3>Uninstall Orna</h3>
+        <p>Remove Orna using your browser’s Extensions page. This removes local extension data; export your reading records first if needed. To withdraw authorization, remove the Orna profile from macOS System Settings or download and open the <a href="/api/products/orna/install/crx/windows/remove.cmd" download="Orna-remove-authorization.cmd">Windows removal file</a>. This does not itself uninstall Orna.</p>
+        <h3>Start reading</h3>
+        <ol><li>Pin Orna to your Microsoft Edge toolbar for quick access.</li><li>Open a webpage or PDF, then click the Orna icon.</li></ol>
         <figure class="guide-figure narrow"><img src="/assets/orna-guide/toolbar.svg" width="640" height="144" alt="Browser toolbar with the Orna extension icon highlighted next to the address bar."><figcaption>Open Orna directly from your browser toolbar.</figcaption></figure>
       </section>
       <section id="save-records" class="guide-section">
@@ -90,7 +99,7 @@
         <h2>Continue reading</h2>
         <ol><li>Find a saved item in My records.</li><li>Click its cover or the <strong>Read ↗</strong> button.</li><li>Orna opens it in your familiar browser. If it is already open, Orna returns to that tab.</li></ol>
         <figure class="guide-figure"><img src="/assets/orna-guide/resume.svg" width="800" height="192" alt="PDF record with page 45 and highlighted cover and Read button."><figcaption>Click the cover or Read. Saved PDF pages are restored when supported.</figcaption></figure>
-        <p>On Edge, Orna can remember the current page of saved PDFs when the necessary permissions are enabled. Chrome native PDF page capture is not yet supported in this release; Chrome can still open a previously saved page. Reading history shows opens, last opened time and recorded reading duration. A percentage appears only when the total page count is known.</p>
+        <p>Orna can remember the current page of saved PDFs when the necessary permissions are enabled. Reading history shows opens, last opened time and recorded reading duration. A percentage appears only when the total page count is known.</p>
       </section>
       <section id="cloud-sync" class="guide-section">
         <h2>Cloud Sync</h2>
@@ -102,19 +111,19 @@
       </section>
       <section id="pdf-storage" class="guide-section">
         <h2>PDF storage</h2>
-        <p>Syncing reading records is different from saving the PDF file itself. For a saved online PDF, you can optionally keep a copy in Orna Cloud.</p>
-        <ol><li>Open <strong>Console → Orna → Cloud Sync</strong> and enable Orna Cloud.</li><li>Under <strong>PDF storage</strong>, enable <strong>Store online PDFs</strong>.</li><li>Choose <strong>Original URL</strong> or <strong>Cloud URL</strong> as your preferred PDF URL. Grant website content access in Orna if requested.</li></ol>
-        <figure class="guide-figure narrow"><img src="/assets/orna-guide/pdf-storage.svg" width="640" height="274" alt="PDF storage settings showing Sync local PDFs, Store online PDFs enabled, and Preferred PDF URL."><figcaption>Choose whether to keep online PDF copies and which URL to open.</figcaption></figure>
+        <p>Syncing reading records is different from saving the PDF file itself. You can optionally keep copies of local and online PDFs in Orna Cloud.</p>
+        <ol><li>Open Console → Orna → Cloud Sync and enable Orna Cloud.</li><li>Under PDF storage, enable Sync local PDFs for local files or Store online PDFs for online files.</li><li>For online PDFs, choose Original URL or Cloud URL as your preferred PDF URL. Grant the relevant file or website access in Orna if requested.</li></ol>
+        <figure class="guide-figure narrow"><img src="/assets/orna-guide/pdf-storage.svg" width="640" height="274" alt="PDF storage settings showing Sync local PDFs, Store online PDFs enabled, and Preferred PDF URL."><figcaption>Choose which PDF copies to keep and which URL to open for online PDFs.</figcaption></figure>
         <h3>Understand the cloud icon</h3>
-        <p>The cloud marker appears next to local and online PDF source links. It indicates the status of the PDF copy, not the reading status of the book.</p>
+        <p>The cloud marker appears next to eligible local and online PDF records. It indicates the status of the PDF copy, not the reading status of the book.</p>
         <figure class="guide-figure narrow"><img src="/assets/orna-guide/cloud-states.svg" width="640" height="124" alt="Four solid Orna Cloud icons: purple check for synced, purple arrows for syncing, purple with coral exclamation for failed, and gray for not synced."><figcaption>Hover over the icon for details. Click a failed icon to retry.</figcaption></figure>
-        <p>Enable <strong>Sync local PDFs</strong> to store authorized local PDFs in Orna Cloud. The original file path is synchronized with the record. After signing in on a new installation, choose <strong>Read</strong> to open the cloud copy when available, or the original local file if it is accessible. No manual path entry is needed.</p>
+        <p>When your library syncs, Orna restores the original local PDF path. With Sync local PDFs enabled, Orna opens the cloud copy first when available, or the original local file if accessible. Without a cloud copy, you need access to the original file. No manual path entry is needed.</p>
       </section>
       <section id="backup" class="guide-section">
         <h2>Backup and restore</h2>
         <ol><li>Open the full library, then <strong>Settings → Backup and restore</strong>.</li><li>Choose <strong>Export backup</strong> and keep the downloaded file somewhere safe.</li><li>To recover records, choose <strong>Import backup</strong>, select the file and confirm. Imported records are merged with existing records.</li></ol>
         <figure class="guide-figure narrow"><img src="/assets/orna-guide/backup.svg" width="640" height="215" alt="Orna backup settings with Export backup and Import backup buttons."><figcaption>Back up your records, categories and saved reading progress.</figcaption></figure>
-        <p>Backups do not contain PDF files or cover images. Keep your original documents separately. When updating an unpacked extension, reload the existing installation instead of uninstalling it.</p>
+        <p>Backups do not contain PDF files or cover images. Keep your original documents separately.</p>
       </section>
       <section id="settings" class="guide-section">
         <h2>Settings</h2>
@@ -127,15 +136,15 @@
         <div class="guide-faq">
           <details><summary>Do I need to sign in?</summary><p>No. Use Orna locally without an account. Sign in only if you want Orna Cloud.</p></details>
           <details><summary>Why is a cover missing?</summary><p>Open Settings → Access permissions and grant the relevant website or local file access, then retry cover generation.</p></details>
-          <details><summary>Why can’t I open a local PDF?</summary><p>Enable Allow access to file URLs in your browser’s extension details. Orna restores the original source path and can open a stored cloud copy. If neither is available, the record cannot be opened.</p></details>
+          <details><summary>Why can’t I open a local PDF?</summary><p>Enable Allow access to file URLs in your browser’s extension details. If the original path is unavailable, Orna can open a stored cloud copy. If neither is available, the record cannot be opened.</p></details>
           <details><summary>Why didn’t my PDF resume at the last page?</summary><p>Check that the PDF is saved and that the browser supports page capture. If you use Cloud Sync, check that both devices use the same account and sync has completed.</p></details>
-          <details><summary>Why is a PDF not stored in Orna Cloud?</summary><p>Check Sync local PDFs or Store online PDFs in Console, and the corresponding file or website access permissions. If the icon indicates a failure, click it to retry.</p></details>
-          <details><summary>How do I update Orna?</summary><p>Follow the <a href="/products/orna/download/">Download page</a> instructions. Export a backup before updating and do not uninstall the existing extension.</p></details>
+          <details><summary>Why is a PDF not stored in Orna Cloud?</summary><p>Check Sync local PDFs or Store online PDFs in Console and the corresponding file or website access permissions. If the icon indicates a failure, click it to retry.</p></details>
+          <details><summary>How do I update Orna?</summary><p>Edge checks for signed updates automatically. See the <a href="#installation">installation and update guide</a> for details. Export a backup before updating and do not uninstall the existing extension.</p></details>
         </div>
         <p>Still need help? <a href="mailto:dj@swordlab.dev">Contact SwordLab</a>.</p>
       </section>
     </article>
   </main>
   <footer class="shell footer"><div><a class="wordmark" href="/"><img src="/assets/swordlab.svg" width="26" height="26" alt=""><span class="brand-sword">Sword</span>Lab</a><p>Software, designed with humanity.</p></div><div class="footer-links"><a href="/products/orna/">Orna</a><a href="/products/orna/documentation/">Documentation</a><a href="/privacy/">Privacy</a><a href="mailto:dj@swordlab.dev">Contact</a></div><small>© 2026 SwordLab</small></footer>
-</body>
+<script src="/assets/site-i18n-page.js"></script></body>
 </html>

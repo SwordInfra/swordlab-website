@@ -66,14 +66,14 @@ See [Cloudflare JWT validation](https://developers.cloudflare.com/cloudflare-one
 
 ## Cloud storage usage
 
-Cloud storage is the logical size of committed, catalog-referenced R2 PDFs,
+Cloud storage is the logical size of committed, catalog-referenced R2 PDFs and PDF thumbnails,
 not physical bucket billing usage. It excludes incomplete multipart uploads,
 orphan/superseded objects, metadata, and files on local devices or third-party
 providers. Turning Store online PDFs off retains the archived bytes; deleting
 a PDF or disabling Cloud Sync removes its contribution.
 
 The aggregate is persisted as `user.orna_storage_bytes` (integer bytes).
-Each live PDF pointer retains its last confirmed size; R2 completion supplies
+Each live PDF and thumbnail pointer retains its last confirmed size; R2 completion supplies
 the authoritative length. D1 triggers maintain the counter in the same
 transaction as journal publication, replacement, deletion or cascade. Admin
 reads the user column directly and does not scan PDF objects or aggregate sizes.
@@ -95,5 +95,5 @@ The script reads only unmeasured catalog pointers, issues R2 HEAD requests
 (no PDF downloads or bucket listing), and conditionally updates the same
 pointer if it still exists. Repeated runs are safe. The script exits nonzero
 on a missing object, unresolved sizes or a counter mismatch (apply mode).
-Do not consider storage usage complete until the apply result reports
+After migration 0011, the verification also includes committed cover bytes. Do not consider storage usage complete until the apply result reports
 `unknown: 0` and `mismatched: 0`.

@@ -8,9 +8,9 @@ import { digest } from '../src/shared/auth/extension.mjs';
 
 test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and logout',async()=>{
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'auth-test'},compatibilityDate:'2026-10-26'}));
-  const origin='https://swordlab.dev', id='a'.repeat(32), messages=[], tasks=[];
+  const origin='https://swordlab.dev', id='hmbfclcffagnfncehlkdmfmiocdnkkge', messages=[], tasks=[];
   const db=await mf.getD1Database('AUTH_DB');
-  const env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),TURNSTILE_SECRET_KEY:'test-only',TURNSTILE_SITE_KEY:'test-site',EMAIL:{send:async message=>{messages.push(message);}}};
+  const env={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:id,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),TURNSTILE_SECRET_KEY:'test-only',TURNSTILE_SITE_KEY:'test-site',EMAIL:{send:async message=>{messages.push(message);}}};
   const ctx={waitUntil:task=>tasks.push(task)};
   const oldFetch=globalThis.fetch;
   globalThis.fetch=async(input,init)=>{
@@ -25,7 +25,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     return oldFetch(input,init);
   };
   try{
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -96,7 +96,11 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const authorization={client_id:id,redirect_uri,state:'s'.repeat(43),code_challenge:await digest(verifier),code_challenge_method:'S256'};
     assert.equal((await request('/api/account/authorize',authorization)).status,401);
     assert.equal((await request('/api/account/authorize',authorization,{cookie,origin:'https://evil.test'})).status,403);
-    // The installed developer ID need not be pre-registered.
+    // Unknown IDs cannot obtain a code even with a valid callback and web session.
+    const foreignId='b'.repeat(32),foreignRedirect='https://'+foreignId+'.chromiumapp.org/swordlab';
+    const foreign=await request('/api/account/authorize',{...authorization,client_id:foreignId,redirect_uri:foreignRedirect},{cookie});
+    assert.equal(foreign.status,403);
+    assert.equal((await foreign.json()).error,'unapproved_extension');
     const mismatched=await request('/api/account/authorize',{...authorization,client_id:'b'.repeat(32)},{cookie});
     assert.equal(mismatched.status,400);
     assert.equal((await mismatched.json()).error,'invalid_request');
@@ -121,6 +125,17 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const token=(await exchange.json()).access_token;
     assert.equal((await request(tokenPath,payload)).status,400);
     const header={authorization:'Bearer '+token};
+    // A pre-existing valid code and session issued to a non-official ID must no longer work.
+    const officialRow=await db.prepare('SELECT session_id FROM extension_session WHERE token_hash=?').bind(await digest(token)).first();
+    const foreignCode='f'.repeat(43),foreignToken='g'.repeat(43);
+    await db.prepare('INSERT INTO extension_code VALUES (?,?,?,?,?,?)').bind(await digest(foreignCode),foreignId,foreignRedirect,authorization.code_challenge,officialRow.session_id,Date.now()+60000).run();
+    assert.equal((await request(tokenPath,{client_id:foreignId,redirect_uri:foreignRedirect,code:foreignCode,code_verifier:verifier})).status,400);
+    await db.prepare('INSERT INTO extension_session VALUES (?,?,?,?)').bind(await digest(foreignToken),foreignId,officialRow.session_id,Date.now()+60000).run();
+    const foreignHeader={authorization:'Bearer '+foreignToken};
+    for(const path of ['/api/orna/v1/account/me','/api/orna/v1/settings'])assert.equal((await request(path,undefined,foreignHeader)).status,401);
+    for(const path of ['/api/orna/v1/library/list','/api/orna/v1/progress/pull'])assert.equal((await request(path,{},foreignHeader)).status,401);
+    await db.prepare('DELETE FROM extension_session WHERE token_hash=?').bind(await digest(foreignToken)).run();
+    await db.prepare('DELETE FROM extension_code WHERE code_hash=?').bind(await digest(foreignCode)).run();
     const me=await request('/api/orna/v1/account/me',undefined,header);
     assert.equal(me.status,200,await me.clone().text());
     assert.equal((await me.json()).user.email,credentials.email);
@@ -140,7 +155,22 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await request(webSettings,{sync_mode:'evernote'},{cookie})).status,400);
     assert.equal((await request(webSettings,{sync_mode:'orna_cloud'},{cookie,origin:'https://evil.test'})).status,403);
     assert.equal((await request(webSettings,{sync_mode:'orna_cloud',user_id:'other'},{cookie})).status,400);
-    assert.equal((await request(pluginSettings,{sync_mode:'orna_cloud'},header)).status,405);
+    const initialSettings=await (await request(pluginSettings,undefined,header)).json();
+    const apiSettings={sync_mode:'orna_cloud',sync_local_pdfs:false,store_online_pdfs:true,online_pdf_preference:'source',expected_updated_at:initialSettings.updated_at};
+    const apiWrite=await request(pluginSettings,apiSettings,header);
+    assert.equal(apiWrite.status,200);
+    const apiSaved=await apiWrite.json();
+    assert.equal(apiSaved.user_id,initialSettings.user_id);
+    assert.equal(apiSaved.store_online_pdfs,true);
+    assert.equal(apiSaved.sync_local_pdfs,false);
+    assert.ok(Number.isSafeInteger(apiSaved.updated_at));
+    assert.deepEqual(await (await request(webSettings,undefined,{cookie})).json(),apiSaved);
+    assert.equal((await request(pluginSettings,apiSettings)).status,401);
+    assert.equal((await request(pluginSettings,apiSettings,{cookie})).status,401);
+    assert.equal((await request(pluginSettings,{...apiSettings,user_id:'other'},header)).status,400);
+    assert.equal((await request(pluginSettings,{...apiSettings,online_pdf_preference:'bad'},header)).status,400);
+    assert.equal((await request(pluginSettings,{sync_mode:'orna_cloud'},header)).status,400);
+    assert.equal((await request(pluginSettings,apiSettings,header)).status,409);
     assert.equal((await request(webSettings,{sync_mode:'orna_cloud'},{cookie})).status,200);
     assert.equal((await (await request(pluginSettings,undefined,header)).json()).sync_mode,'orna_cloud');
     assert.equal((await request(webSettings,{sync_mode:'orna_cloud',sync_local_pdfs:true,store_online_pdfs:false},{cookie})).status,200);
@@ -150,7 +180,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const prefs=await (await request(pluginSettings,undefined,header)).json();
     assert.equal(prefs.online_pdf_preference,'source');
     assert.equal((await request(webSettings,{sync_mode:'orna_cloud',sync_local_pdfs:false,store_online_pdfs:true,online_pdf_preference:'bad',expected_updated_at:prefs.updated_at},{cookie})).status,400);
-    assert.equal((await request(webSettings,{sync_mode:'orna_cloud',sync_local_pdfs:false,store_online_pdfs:true,online_pdf_preference:'cloud',expected_updated_at:prefs.updated_at},{cookie})).status,200);
+    assert.equal((await request(pluginSettings,{sync_mode:'orna_cloud',sync_local_pdfs:false,store_online_pdfs:true,online_pdf_preference:'cloud',expected_updated_at:prefs.updated_at},header)).status,200);
     assert.equal((await (await request(pluginSettings,undefined,header)).json()).online_pdf_preference,'cloud');
 
     const purgeUser=(await db.prepare('SELECT id FROM user WHERE email=?').bind(credentials.email).first()).id;
@@ -166,6 +196,9 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await request(webSettings,{sync_mode:'off'},{cookie})).status,409);
     assert.equal((await request(webSettings,{sync_mode:'off',confirm_disable:true,expected_updated_at:before.updated_at-1},{cookie})).status,409);
     for(const table of ['orna_progress','orna_library','orna_library_state'])assert.equal(await countRows(purgeUser,table),1);
+    assert.equal((await request(pluginSettings,{sync_mode:'off',expected_updated_at:before.updated_at},header)).status,400);
+    assert.equal((await request(pluginSettings,{sync_mode:'off',confirm_disable:true,expected_updated_at:before.updated_at-1},header)).status,409);
+    for(const table of ['orna_progress','orna_library','orna_library_state'])assert.equal(await countRows(purgeUser,table),1);
     const disable={sync_mode:'off',confirm_disable:true,expected_updated_at:before.updated_at};
     assert.equal((await request(webSettings,disable,{cookie})).status,200);
     // Another open settings tab must not silently re-enable sync after purge.
@@ -178,7 +211,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await request(webSettings,disable,{cookie})).status,409);
     assert.equal((await (await request(pluginSettings,undefined,header)).json()).sync_mode,'orna_cloud');
     const enabledAgain=await (await request(webSettings,undefined,{cookie})).json();
-    assert.equal((await request(webSettings,{...disable,expected_updated_at:enabledAgain.updated_at},{cookie})).status,200);
+    assert.equal((await request(pluginSettings,{...disable,expected_updated_at:enabledAgain.updated_at},header)).status,200);
     await db.prepare('DELETE FROM user WHERE id=?').bind(isolated).run();
     const disabled=await (await request(pluginSettings,undefined,header)).json();
     assert.equal(disabled.sync_mode,'off');

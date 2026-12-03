@@ -1,20 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { parseAuthorization, digest, randomToken, exchangeCode, issueCode } from '../src/shared/auth/extension.mjs';
+import { parseAuthorization, authorizationFailure, digest, randomToken, exchangeCode, issueCode, extensionPrincipalByHash } from '../src/shared/auth/extension.mjs';
 import { accountEmail, sendAccountEmail } from '../src/shared/auth/email.mjs';
 
-const id = 'a'.repeat(32);
+const id = 'hmbfclcffagnfncehlkdmfmiocdnkkge';
 const redirect = 'https://' + id + '.chromiumapp.org/swordlab';
 const challenge = await digest('v'.repeat(43));
 const input = { client_id: id, redirect_uri: redirect, state: 's'.repeat(43), code_challenge: challenge, code_challenge_method: 'S256' };
-test('development IDs are accepted without registration, but callbacks and PKCE remain strict', () => {
-  assert.ok(parseAuthorization(input));
+test('only the configured official ID is accepted, with strict callback and PKCE', () => {
+  assert.ok(parseAuthorization(input,id));
   const another='b'.repeat(32);
-  assert.ok(parseAuthorization({...input,client_id:another,redirect_uri:'https://'+another+'.chromiumapp.org/swordlab'}));
+  const foreign={...input,client_id:another,redirect_uri:'https://'+another+'.chromiumapp.org/swordlab'};
+  assert.equal(parseAuthorization(foreign,id),null);
+  assert.deepEqual(authorizationFailure(foreign,id),{status:403,code:'unapproved_extension'});
+  for(const invalid of [undefined,'','bad'])assert.equal(parseAuthorization(input,invalid),null);
   for (const patch of [{redirect_uri: redirect+'?x=1'}, {redirect_uri: 'https://evil.test/'}, {client_id: another}, {client_id:'z'.repeat(32)}, {state:'x'}, {code_challenge_method:'plain'}]) {
-    assert.equal(parseAuthorization({...input,...patch}), null);
+    assert.equal(parseAuthorization({...input,...patch},id), null);
   }
+});
+test('unapproved clients cannot issue or exchange codes even if the DB contains an old valid grant',async()=>{
+  const foreign={...input,client_id:'b'.repeat(32),redirect_uri:'https://'+'b'.repeat(32)+'.chromiumapp.org/swordlab'};
+  const db={prepare(){throw Error('must not access DB for rejected client');}};
+  assert.equal(await issueCode(db,foreign,'session',id),null);
+  assert.equal(await exchangeCode(db,{...foreign,code:'c'.repeat(43),code_verifier:'v'.repeat(43)},id),null);
+});
+test('stored credentials require official ID even for hash-based PDF read tickets',async()=>{
+  const row={id:'user',name:'Reader',email:'reader@example.test',expiresAt:new Date(Date.now()+60000).toISOString(),client_id:'b'.repeat(32)};
+  const db={prepare(){return {bind(){return {first:async()=>row}}}}};
+  assert.equal(await extensionPrincipalByHash(db,'hash',id),null);
+  row.client_id=id;
+  assert.deepEqual(await extensionPrincipalByHash(db,'hash',id),{id:row.id,name:row.name,email:row.email});
+  assert.equal(await extensionPrincipalByHash(db,'hash',undefined),null);
 });
 test('PKCE uses SHA-256 base64url and unpredictable tokens', async () => {
   assert.equal(await digest('abc'), 'ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0');

@@ -75,9 +75,31 @@ Origin). POST accepts a supported `sync_mode` plus both boolean fields
 existing PDF preferences. Disabling requires `confirm_disable: true` and the
 last observed `expected_updated_at`. A stale or unconfirmed disable returns 409;
 mode change and account-scoped D1 purge are atomic. The current web UI also
-includes the last observed version on other writes to reject stale tabs. An extension bearer token can only read
-`GET /api/orna/v1/settings`. Both return authenticated user ID, sync mode,
+includes the last observed version on other writes to reject stale tabs. An authenticated extension bearer token can read and update
+`GET/POST /api/orna/v1/settings`. Both return authenticated user ID, sync mode,
 PDF storage preferences, update time and provider availability. Responses are not cached.
+
+For extension writes, first read the settings and submit the complete desired
+settings with the observed `expected_updated_at` (null for an absent row).
+For example, to enable online PDF storage:
+
+```json
+{
+  "sync_mode": "orna_cloud",
+  "sync_local_pdfs": false,
+  "store_online_pdfs": true,
+  "online_pdf_preference": "cloud",
+  "expected_updated_at": 123456
+}
+```
+
+The bearer token determines the owner; supplying a user ID or unknown fields
+is rejected. Invalid settings return 400, unauthenticated requests 401, and
+a stale version 409. Read again after a conflict before retrying. A destructive
+disable still requires `confirm_disable: true` and the observed version;
+the same D1 purge and R2 cleanup rules apply. Test clients should preserve
+unrelated settings and never disable sync merely to configure PDF storage.
+
 
 Migration `0004_orna_settings.sql` adds one Orna settings row per user with user_id (PK/FK,
 cascade delete), sync_mode (CHECK constraint), and updated_at (Unix ms).

@@ -1,8 +1,10 @@
+import brandAssets,{fixturePage} from './brand-assets.mjs';
+import {crxInstallRelease} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
-import { downloadMacOS, extensionVersion } from './products/orna/download.mjs';
-import {getSettings,setSettings,validSettings} from './products/orna/settings.mjs';
+import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
+import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension } from './shared/auth/extension.mjs';
@@ -22,6 +24,14 @@ async function readBody(request,maxBytes=16384) {
   const value=JSON.parse(new TextDecoder().decode(bytes));
   if(!value || typeof value!=='object' || Array.isArray(value))throw new Error('invalid_request');
   return value;
+}
+async function settingsRequest(request,env,userId,requireVersion=false){
+  if(request.method==='GET')return json(await getSettings(env.AUTH_DB,userId));
+  let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
+  if(!(requireVersion?validVersionedSettings(input):validSettings(input)))return error(400,'invalid_sync_mode');
+  const saved=await setSettings(env.AUTH_DB,userId,input);
+  if(saved?.sync_mode==='off'&&env.ORNA_STORAGE)await Promise.all([collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE,userId),collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE,userId)]).catch(()=>{});
+  return saved?json(saved):error(409,'sync_mode_confirmation_required');
 }
 // A successful browser challenge is not sufficient: fail closed on any
 // verification error and retain only safe diagnostic categories (no tokens/IPs).
@@ -57,6 +67,10 @@ async function human(token,env,request) {
 }
 async function handle(request,env,ctx) {
   const url=new URL(request.url),path=url.pathname,origin=url.origin;
+  // Asset-origin requests must never enter the website/auth/admin router.
+  if(url.hostname==='assets.swordlab.dev')return brandAssets.fetch(request,env);
+  const fixture=/^\/products\/orna\/download\/ci\/([a-f0-9]{32})\/$/.exec(path);
+  if(fixture&&url.origin==='https://swordlab.dev')return fixturePage(request,env,fixture[1]);
   const adminPage=path==='/admin'||path.startsWith('/admin/');
   if(path==='/api/admin'||path.startsWith('/api/admin/'))return error(404,'not_found');
   if(adminPage){
@@ -73,8 +87,10 @@ async function handle(request,env,ctx) {
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   }
   if(!path.startsWith('/api/'))return env.ASSETS.fetch(request);
-  if(path==='/api/products/orna/download/macos')return downloadMacOS(request,env.DOWNLOADS);
-  if(path==='/api/products/orna/download/version')return extensionVersion(request,env.DOWNLOADS);
+  if(path==='/api/products/orna/install/crx'||path.startsWith('/api/products/orna/install/crx/'))return crxInstallRelease(request,env);
+  // CRX3 is the only distribution channel. Reject unknown install/download
+  // paths before touching account or storage bindings.
+  if(path.startsWith('/api/products/orna/install/')||path.startsWith('/api/products/orna/download/'))return error(404,'not_found');
   const accountAvailable=!!(env.AUTH_DB&&env.BETTER_AUTH_SECRET?.length>=32);
   if(path==='/api/account/config')return json({accountAvailable,registrationAvailable:!!(accountAvailable&&env.EMAIL?.send&&env.TURNSTILE_SECRET_KEY&&env.TURNSTILE_SITE_KEY),turnstileSiteKey:env.TURNSTILE_SITE_KEY||null});
   if(!accountAvailable)return error(503,'account_unavailable');
@@ -123,47 +139,46 @@ async function handle(request,env,ctx) {
   if(path==='/api/account/authorize'&&request.method==='POST'){
     if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-    const failure=authorizationFailure(input);
+    const failure=authorizationFailure(input,env.ORNA_CRX_EXTENSION_ID);
     if(failure)return error(failure.status,failure.code);
     const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
     if(!session?.user.emailVerified)return error(401,'sign_in_required');
-    return json({redirect:await issueCode(env.AUTH_DB,input,session.session.id)});
+    return json({redirect:await issueCode(env.AUTH_DB,input,session.session.id,env.ORNA_CRX_EXTENSION_ID)});
   }
   if(path==='/api/orna/v1/account/token'&&request.method==='POST'){
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-    const token=await exchangeCode(env.AUTH_DB,input);return token?json(token):error(400,'invalid_grant');
+    const token=await exchangeCode(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID);return token?json(token):error(400,'invalid_grant');
   }
   if(path==='/api/orna/v1/account/me'&&request.method==='GET'){
-    const user=await extensionPrincipal(env.AUTH_DB,bearer(request));return user?json({user}):error(401,'sign_in_required');
+    const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);return user?json({user}):error(401,'sign_in_required');
   }
   if(path==='/api/products/orna/settings'){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
     if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
     if(!session?.user.emailVerified)return error(401,'sign_in_required');
-    const userId=session.user.id;
-    if(request.method==='GET')return json(await getSettings(env.AUTH_DB,userId));
-    let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-    if(!validSettings(input))return error(400,'invalid_sync_mode');
-    const saved=await setSettings(env.AUTH_DB,userId,input);
-    if(saved?.sync_mode==='off'&&env.ORNA_STORAGE)await collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE,userId).catch(()=>{});
-    return saved?json(saved):error(409,'sync_mode_confirmation_required');
+    return settingsRequest(request,env,session.user.id);
   }
   if(path==='/api/orna/v1/settings'){
-    if(request.method!=='GET')return error(405,'method_not_allowed');
-    const user=await extensionPrincipal(env.AUTH_DB,bearer(request));
-    return user?json(await getSettings(env.AUTH_DB,user.id)):error(401,'sign_in_required');
+    if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
+    const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
+    return user?settingsRequest(request,env,user.id,true):error(401,'sign_in_required');
+  }
+  const metadataPath=/^\/api\/orna\/v1\/pdf-metadata\/([^/]+)(?:\/([^/]+))?$/.exec(path);
+  if(metadataPath){
+    const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
+    try{return await metadataRequest(env,request,user,metadataPath[1],metadataPath[2]);}catch{return error(503,'pdf_metadata_unavailable');}
   }
   const pdfPath=/^\/api\/orna\/v1\/pdf\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(pdfPath){
-    const token=bearer(request),user=await extensionPrincipal(env.AUTH_DB,token);
+    const token=bearer(request),user=await extensionPrincipal(env.AUTH_DB,token,env.ORNA_CRX_EXTENSION_ID);
     try{return await pdfRequest(env,request,pdfPath[1],pdfPath[2],user,token);}catch{return error(503,'pdf_storage_unavailable');}
   }
   if(path.startsWith('/api/orna/v1/library/')){
     const op=path.slice('/api/orna/v1/library/'.length);
     if(!['consent','list','push'].includes(op))return error(404,'not_found');
     if(request.method!=='POST')return error(405,'method_not_allowed');
-    const user=await extensionPrincipal(env.AUTH_DB,bearer(request));
+    const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
     if(!user)return error(401,'sign_in_required');
     let input;try{input=await readBody(request,op==='push'?192*1024:16384);}catch{return error(400,'invalid_request');}
     try{
@@ -171,6 +186,7 @@ async function handle(request,env,ctx) {
       if(op==='push'&&response.ok&&env.ORNA_STORAGE){
         const {results}=await response.clone().json();
         await onPdfLibraryMutation(env.AUTH_DB,env.ORNA_STORAGE,user.id,results).catch(()=>{});
+        if(results.some(r=>r.record?.payload===null))await collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE,user.id).catch(()=>{});
       }
       return response;
     }catch{return error(503,'library_unavailable');}
@@ -179,7 +195,7 @@ async function handle(request,env,ctx) {
     const op=path.slice('/api/orna/v1/progress/'.length);
     if(!['pull','push'].includes(op))return error(404,'not_found');
     if(request.method!=='POST')return error(405,'method_not_allowed');
-    const user=await extensionPrincipal(env.AUTH_DB,bearer(request));
+    const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
     if(!user)return error(401,'sign_in_required');
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
     try{return await progressRequest(env.AUTH_DB,user.id,op,input);}catch{return error(503,'progress_unavailable');}
@@ -189,6 +205,6 @@ async function handle(request,env,ctx) {
   }
   return error(404,'not_found');
 }
-export default {async scheduled(_event,env,ctx){if(env.ORNA_STORAGE)ctx.waitUntil(collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE));},async fetch(request,env,ctx){
+export default {async scheduled(_event,env,ctx){if(env.ORNA_STORAGE)ctx.waitUntil(Promise.all([collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE),collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE)]));},async fetch(request,env,ctx){
   try{return await handle(request,env,ctx);}catch{return error(503,'account_unavailable');}
 }};
