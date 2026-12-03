@@ -207,7 +207,7 @@ payment idempotency guarantee.
 
 ### Sandbox subscription management and plan changes
 
-After applying migration 0016, the private checkout page shows **Manage
+After applying migrations 0016 and 0018, the private checkout page shows **Manage
 billing**, **Sync from Paddle**, and the appropriate plan change button for
 a linked active subscription. The management endpoints use the existing
 verified account plus Access and same-origin POST restrictions. All
@@ -218,14 +218,23 @@ subscription/customer IDs are taken from the bound Sandbox record.
   Do not store the URL or expose its token. The API key must have
   `customer_portal_session.write` and `subscription.read`.
 - Plus ↔ Pro uses the stable subscription preview/update API, not Paddle's
-  early-access portal plan-switch feature. The test policy is immediate
-  switching with `prorated_immediately` both ways; remaining-period charges
-  or credits are calculated by Paddle. The confirmation displays the
-  estimated net amount. The server previews again before applying and
-  rejects changed amounts or a stale subscription version. The actual
-  payment request can still differ slightly as time passes. The API key
-  needs `subscription.write`; `on_payment_failure: prevent_change` preserves
-  the old plan if payment fails. No new subscription is created.
+  early-access portal plan-switch feature. Sandbox uses the intended
+  production policy: Plus to Pro upgrades immediately, with
+  `prorated_immediately` and Paddle-calculated charges. The confirmation
+  displays the estimated amount; the server rechecks the quote and
+  subscription version. The API key needs `subscription.write`;
+  `on_payment_failure: prevent_change` preserves the old plan if payment
+  fails. No new subscription is created.
+- Pro to Plus changes Paddle's recurring items with `do_not_bill` and
+  preserves the already-paid Pro entitlement through the original period
+  end, using a persisted entitlement boundary. No immediate charge, credit
+  or refund is created. A new period confirmed by Paddle grants Plus at
+  its normal recurring price. If renewal has not been confirmed at expiry,
+  the expired entitlement is not extended. **Keep Pro** reverses the
+  scheduled downgrade with `do_not_bill` while the original paid period
+  remains active. Both operations require explicit confirmation. The
+  mutation fence and persisted boundary protect against webhook races;
+  ambiguous failures require reconciliation, not blind retry.
 - Active subscriptions with a scheduled change, an expired period, or
   less than 30 minutes before renewal are not eligible to switch.
   Past-due users can manage payment details through the portal.
@@ -242,9 +251,11 @@ subscription/customer IDs are taken from the bound Sandbox record.
 
 Sandbox acceptance: use the already-active Plus subscription; preview
 upgrade to Pro, cancel the preview once, then confirm, verify Pro;
-preview/confirm downgrade to Plus, verify Plus and any credit; visit
+preview/confirm downgrade to Plus, verify Pro remains active, the next
+renewal is Plus and no charge or credit appears; test Keep Pro, then
+reschedule the downgrade; visit
 Manage billing and inspect invoices/payment methods; cancel renewal last
 and confirm the existing entitlement remains active until expiration.
 Test payment failure and renewal separately. This is not authorization
-to launch: the final production downgrade/retention policy and live
+to launch: production quota enforcement, excess-storage retention and live
 provider integration must still be approved and implemented.
