@@ -17,13 +17,43 @@ const validSecret=env=>typeof env.PADDLE_SANDBOX_WEBHOOK_SECRET==='string'&&env.
 const configured=env=>validKey(env)&&validToken(env)&&validPrices(env)&&validSecret(env);
 const encoder=new TextEncoder();
 
+// Report only stable, locally-defined error codes. Provider error details,
+// request IDs, URLs, keys and payloads must not reach the browser or logs.
 async function paddle(env,path,method='GET',body,transport=fetch){
   if(!validKey(env))throw Error('sandbox_configuration');
-  const response=await transport(api+path,{method,redirect:'error',headers:{Authorization:'Bearer '+env.PADDLE_SANDBOX_API_KEY,'Content-Type':'application/json','Paddle-Version':'1'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(4000)});
-  if(!response.ok)throw Error('sandbox_provider_unavailable');
-  const result=await response.json();
-  if(!result.data||typeof result.data!=='object')throw Error('sandbox_provider_response');
+  const priceRequest=path.startsWith('/prices/');
+  let response;
+  try{
+    response=await transport(api+path,{method,redirect:'error',headers:{Authorization:'Bearer '+env.PADDLE_SANDBOX_API_KEY,'Content-Type':'application/json','Paddle-Version':'1'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});
+  }catch(e){throw Error(['TimeoutError','AbortError'].includes(e?.name)?'sandbox_provider_timeout':'sandbox_provider_network_error');}
+  if(!response.ok){
+    let code;try{code=(await response.json()).error?.code;}catch{}
+    if(code==='invalid_token'||code==='authentication_missing'||code==='authentication_malformed'||response.status===401)throw Error('sandbox_api_key_rejected');
+    if(response.status===403)throw Error(priceRequest?'sandbox_price_permission_denied':'sandbox_transaction_permission_denied');
+    if(response.status===404&&priceRequest)throw Error('sandbox_price_not_found');
+    if(response.status===429)throw Error('sandbox_provider_rate_limited');
+    if(code==='transaction_default_checkout_url_not_set')throw Error('sandbox_default_payment_link_missing');
+    if(response.status>=500)throw Error('sandbox_provider_unavailable');
+    throw Error('sandbox_provider_request_rejected');
+  }
+  let result;try{result=await response.json();}catch{throw Error('sandbox_provider_response');}
+  if(!result?.data||typeof result.data!=='object')throw Error('sandbox_provider_response');
   return result.data;
+}
+const diagnosticErrors=new Set(['sandbox_configuration','sandbox_api_key_rejected','sandbox_price_permission_denied','sandbox_transaction_permission_denied','sandbox_price_not_found','sandbox_provider_rate_limited','sandbox_default_payment_link_missing','sandbox_provider_unavailable','sandbox_provider_timeout','sandbox_provider_network_error','sandbox_provider_response','sandbox_provider_request_rejected','sandbox_price_mismatch','existing_checkout','checkout_creation_unresolved']);
+const diagnosticCode=e=>diagnosticErrors.has(e?.message)?e.message:'sandbox_checkout_unavailable';
+async function validatePrice(env,plan,transport){
+  const price=priceIds(env)[plan];
+  const catalog=await paddle(env,'/prices/'+price,'GET',undefined,transport);
+  if(catalog.id!==price||catalog.status!=='active'||catalog.unit_price?.currency_code!=='USD'||catalog.unit_price?.amount!==String(plans[plan].monthly_price_usd_cents)||catalog.billing_cycle?.interval!=='month'||catalog.billing_cycle?.frequency!==1||catalog.trial_period!==null)throw Error('sandbox_price_mismatch');
+  return price;
+}
+export async function checkSandboxCatalog(env,transport=fetch){
+  const entries=await Promise.all(['plus','pro'].map(async plan=>{
+    try{if(!configured(env))throw Error('sandbox_configuration');await validatePrice(env,plan,transport);return [plan,{ok:true}];}
+    catch(e){return [plan,{ok:false,error:diagnosticCode(e)}];}
+  }));
+  return Object.fromEntries(entries);
 }
 function view(row){
   if(!row)return null;
@@ -43,9 +73,7 @@ export async function createSandboxCheckout(env,userId,plan,transport=fetch){
     if(!existing.transaction_id)throw Error('checkout_creation_unresolved');
     return {transaction_id:existing.transaction_id};
   }
-  const price=priceIds(env)[plan];
-  const catalog=await paddle(env,'/prices/'+price,'GET',undefined,transport);
-  if(catalog.id!==price||catalog.status!=='active'||catalog.unit_price?.currency_code!=='USD'||catalog.unit_price?.amount!==String(plans[plan].monthly_price_usd_cents)||catalog.billing_cycle?.interval!=='month'||catalog.billing_cycle?.frequency!==1||catalog.trial_period!==null)throw Error('sandbox_price_mismatch');
+  const price=await validatePrice(env,plan,transport);
   const attempt=crypto.randomUUID();
   const reservation=await env.AUTH_DB.prepare(`INSERT INTO orna_paddle_sandbox_checkout(user_id,attempt_id,requested_plan,created_at)
     SELECT id,?,?,? FROM user WHERE id=? AND emailVerified=1 ON CONFLICT(user_id) DO NOTHING`).bind(attempt,plan,Date.now(),userId).run();
@@ -137,13 +165,15 @@ export async function processSandboxWebhook(request,env,transport=fetch){
     return json({ok:true});
   }catch{return error(503,'sandbox_reconciliation_unavailable');}
 }
-const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Orna · Paddle Sandbox</title><link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="${paddleSandboxBase}sandbox.css"><script defer src="https://cdn.paddle.com/paddle/v2/paddle.js"></script><script defer src="${paddleSandboxBase}sandbox.js"></script></head><body><main class="sandbox"><a href="/admin/orna/preview/">← Commercialization preview</a><header><img src="/assets/orna.png" alt="" width="40" height="40"><h1>Paddle Sandbox</h1></header><p class="notice">Test payments only. Production entitlements never change.</p><p id="configuration" role="status">Checking configuration…</p><section class="plans"><article><h2>Orna Plus</h2><p><strong>$5</strong> / month</p><button data-plan="plus" disabled>Test Plus checkout</button></article><article><h2>Orna Pro</h2><p><strong>$10</strong> / month</p><button data-plan="pro" disabled>Test Pro checkout</button></article></section><section><h2>Sandbox subscription</h2><p id="state" aria-live="polite">—</p><button id="refresh">Refresh status</button></section><div class="paddle-frame"></div><p id="message" role="status"></p></main></body></html>`;
+const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Orna · Paddle Sandbox</title><link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="${paddleSandboxBase}sandbox.css"><script defer src="https://cdn.paddle.com/paddle/v2/paddle.js"></script><script defer src="${paddleSandboxBase}sandbox.js"></script></head><body><main class="sandbox"><a href="/admin/orna/preview/">← Commercialization preview</a><header><img src="/assets/orna.png" alt="" width="40" height="40"><h1>Paddle Sandbox</h1></header><p class="notice">Test payments only. Production entitlements never change.</p><p id="configuration" role="status">Checking configuration…</p><p id="catalog" role="status">Checking Paddle catalog…</p><button id="check-catalog">Check Paddle connection</button><section class="plans"><article><h2>Orna Plus</h2><p><strong>$5</strong> / month</p><button data-plan="plus" disabled>Test Plus checkout</button></article><article><h2>Orna Pro</h2><p><strong>$10</strong> / month</p><button data-plan="pro" disabled>Test Pro checkout</button></article></section><section><h2>Sandbox subscription</h2><p id="state" aria-live="polite">—</p><button id="refresh">Refresh status</button></section><div class="paddle-frame"></div><p id="message" role="status"></p></main></body></html>`;
 const css=`.sandbox{max-width:800px;margin:48px auto;padding:0 20px 48px}.sandbox header{display:flex;align-items:center;gap:14px}.sandbox h1{font-size:30px}.sandbox .notice{padding:12px 16px;border:1px solid #9372d9;border-radius:8px}.sandbox .plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.sandbox article,.sandbox section:not(.plans){padding:20px;border:1px solid #8886;border-radius:12px;margin:12px 0}.sandbox button{background:#7653c5;color:white;padding:10px 16px;border:0;border-radius:8px;font:inherit;cursor:pointer}.sandbox button:disabled{opacity:.45;cursor:not-allowed}.sandbox strong{font-size:28px}.sandbox .paddle-frame{margin-top:20px}@media(max-width:600px){.sandbox .plans{grid-template-columns:1fr}}`;
-const js=`(()=>{const root=${JSON.stringify(paddleSandboxBase)},by=id=>document.getElementById(id),buttons=[...document.querySelectorAll('[data-plan]')];let initialized=false;
+const js=`(()=>{const root=${JSON.stringify(paddleSandboxBase)},by=id=>document.getElementById(id),buttons=[...document.querySelectorAll('[data-plan]')];let initialized=false;let catalog=null;
 async function get(path,opts){const r=await fetch(root+path,{credentials:'same-origin',...opts});const data=await r.json();if(!r.ok)throw Error(data.error||'Request failed');return data;}
-async function refresh(){try{const data=await get('status');by('configuration').textContent=data.ready?'Sandbox configured.': 'Missing or invalid configuration: '+Object.entries(data.configuration).filter(([,v])=>!v).map(([k])=>k).join(', ');const s=data.checkout;by('state').textContent=s?s.status+' · '+s.effective_plan.toUpperCase()+' (sandbox only)':'No sandbox checkout yet';for(const b of buttons)b.disabled=!data.ready||!!(s&&(s.requested_plan!==b.dataset.plan||!s.transaction_id||!['awaiting_payment'].includes(s.status)));}catch(e){by('configuration').textContent=e.message==='sign_in_required'?'Sign in to SwordLab, then return here.':e.message;}}
-for(const b of buttons)b.addEventListener('click',async()=>{for(const x of buttons)x.disabled=true;try{const data=await get('checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({plan:b.dataset.plan})});if(!initialized){if(!window.Paddle)throw Error('Paddle.js unavailable');history.replaceState(null,'',root);Paddle.Environment.set('sandbox');Paddle.Initialize({token:data.client_token,eventCallback:e=>{if(e.name==='checkout.completed'){by('message').textContent='Test payment submitted. Refresh after the verified webhook arrives.';refresh();}}});initialized=true;}Paddle.Checkout.open({transactionId:data.transaction_id,settings:{displayMode:'inline',frameTarget:'paddle-frame',frameInitialHeight:450,frameStyle:'width:100%; min-width:312px; background-color:transparent; border:none;'}});by('message').textContent='Use Paddle sandbox test payment details only.';}catch(e){by('message').textContent=e.message;}finally{refresh();}});
-by('refresh').addEventListener('click',refresh);refresh();})();`;
+async function refresh(){try{const data=await get('status');by('configuration').textContent=data.ready?'Sandbox configured.': 'Missing or invalid configuration: '+Object.entries(data.configuration).filter(([,v])=>!v).map(([k])=>k).join(', ');const s=data.checkout;by('state').textContent=s?s.status+' · '+s.effective_plan.toUpperCase()+' (sandbox only)':'No sandbox checkout yet';for(const b of buttons)b.disabled=!data.ready||!catalog?.[b.dataset.plan]?.ok||!!(s&&(s.requested_plan!==b.dataset.plan||!s.transaction_id||!['awaiting_payment'].includes(s.status)));}catch(e){by('configuration').textContent=e.message==='sign_in_required'?'Sign in to SwordLab, then return here.':e.message;}}
+for(const b of buttons)b.addEventListener('click',async()=>{for(const x of buttons)x.disabled=true;try{const data=await get('checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({plan:b.dataset.plan})});if(!initialized){if(!window.Paddle)throw Error('Paddle.js unavailable');history.replaceState(null,'',root);Paddle.Environment.set('sandbox');Paddle.Initialize({token:data.client_token,eventCallback:e=>{if(e.name==='checkout.completed'){by('message').textContent='Test payment submitted. Refresh after the verified webhook arrives.';refresh();}}});initialized=true;}Paddle.Checkout.open({transactionId:data.transaction_id,settings:{displayMode:'inline',frameTarget:'paddle-frame',frameInitialHeight:450,frameStyle:'width:100%; min-width:312px; background-color:transparent; border:none;'}});by('message').textContent='Use Paddle sandbox test payment details only.';}catch(e){by('message').textContent=messages[e.message]||e.message;}finally{refresh();}});
+const messages={sandbox_api_key_rejected:'API key rejected. Verify the Sandbox key.',sandbox_price_permission_denied:'API key lacks price.read permission.',sandbox_transaction_permission_denied:'API key lacks transaction.write permission.',sandbox_price_not_found:'Price ID not found in this Sandbox account.',sandbox_price_mismatch:'Price must be active, USD, monthly, correct amount and no trial.',sandbox_default_payment_link_missing:'Set the Sandbox default payment link.',sandbox_provider_timeout:'Paddle API timed out. Retry the connection check.',sandbox_provider_network_error:'Could not reach Paddle API.',sandbox_provider_rate_limited:'Paddle rate limit. Retry later.',sandbox_provider_unavailable:'Paddle API temporarily unavailable.',sandbox_configuration:'Sandbox configuration incomplete.',sandbox_provider_request_rejected:'Paddle rejected the API request.',sandbox_provider_response:'Unexpected Paddle response.'};
+async function checkCatalog(){by('check-catalog').disabled=true;for(const b of buttons)b.disabled=true;try{catalog=await get('catalog');by('catalog').textContent=['plus','pro'].map(p=>p.toUpperCase()+': '+(catalog[p].ok?'Verified':(messages[catalog[p].error]||catalog[p].error))).join(' · ');}catch(e){catalog=null;by('catalog').textContent=e.message;}finally{by('check-catalog').disabled=false;await refresh();}}
+by('check-catalog').addEventListener('click',checkCatalog);by('refresh').addEventListener('click',refresh);checkCatalog();})();`;
 export async function sandboxPageRequest(request,env,userId,transport=fetch){
   const path=new URL(request.url).pathname;
   if(new URL(request.url).origin!==origin)return error(403,'invalid_origin');
@@ -157,13 +187,17 @@ export async function sandboxPageRequest(request,env,userId,transport=fetch){
     if(request.method!=='GET')return error(405,'method_not_allowed');
     try{return json(await sandboxStatus(env,userId));}catch{return error(503,'sandbox_database_unavailable');}
   }
+  if(path===paddleSandboxBase+'catalog'){
+    if(request.method!=='GET')return error(405,'method_not_allowed');
+    return json(await checkSandboxCatalog(env,transport));
+  }
   if(path===paddleSandboxBase+'checkout'){
     if(request.method!=='POST')return error(405,'method_not_allowed');
     if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     let input;try{if(!request.headers.get('content-type')?.startsWith('application/json'))throw Error();input=JSON.parse(new TextDecoder().decode(await boundedBody(request,1024)));}catch{return error(400,'invalid_request');}
     if(!input||Object.keys(input).length!==1||!['plus','pro'].includes(input.plan))return error(400,'invalid_plan');
     try{return json({...await createSandboxCheckout(env,userId,input.plan,transport),client_token:env.PADDLE_SANDBOX_CLIENT_TOKEN});}
-    catch(e){return error(['existing_checkout','checkout_creation_unresolved'].includes(e.message)?409:503,['existing_checkout','checkout_creation_unresolved','sandbox_price_mismatch','sandbox_configuration'].includes(e.message)?e.message:'sandbox_checkout_unavailable');}
+    catch(e){return error(['existing_checkout','checkout_creation_unresolved'].includes(e.message)?409:503,diagnosticCode(e));}
   }
   return error(404,'not_found');
 }
