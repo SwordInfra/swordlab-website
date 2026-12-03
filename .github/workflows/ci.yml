@@ -37,5 +37,7 @@ jobs:
         if: always()
         with:
           name: swordlab-page-preview
-          path: artifacts/
+          path: |
+            artifacts/*.png
+          include-hidden-files: false
           retention-days: 7
