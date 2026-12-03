@@ -1,4 +1,5 @@
 import {setCopy,setRichCopy} from './site-copy.mjs';
+import {accountCallbackDestination} from './orna-account-callback.mjs';
 import {installProfile,createAccountMessage} from './profile.js';
 const $=id=>document.getElementById(id);
 const params=new URLSearchParams(location.search);
@@ -113,13 +114,14 @@ $('authorize').onclick=async()=>{
   $('authorize').disabled=true;message('');
   try{
     const {redirect}=await api('/api/account/authorize',authorize);
-    const target=new URL(redirect);
-    const expected='https://'+authorize.client_id+'.chromiumapp.org/swordlab';
-    const callbackParams=target.searchParams;
-    if(target.origin+target.pathname!==expected||target.username||target.password||
-      target.hash||callbackParams.getAll('state').length!==1||callbackParams.get('state')!==authorize.state||
-      callbackParams.getAll('code').length!==1||!/^[A-Za-z0-9_-]{43}$/.test(callbackParams.get('code')||''))throw new Error('Invalid callback');
-    location.assign(target.href);
+    const destination=accountCallbackDestination(redirect,authorize,params.get('transport'));
+    if(destination.startsWith('#')){
+      // The extension consumes this one-time callback in the same normal tab.
+      // Keep the button available if the user needs to retry.
+      location.replace(destination);
+      message('Return to Orna to complete sign-in.','success');
+      $('authorize').disabled=false;
+    }else location.assign(destination);
   }catch(error){
     const copy={
       invalid_request:'Invalid Orna sign-in request. Restart sign-in from the extension.',
