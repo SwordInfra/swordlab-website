@@ -2,7 +2,7 @@
 // user data directory. UIA here is a read-only test observer, never production.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {existsSync} from 'node:fs';
+import {existsSync,openSync,closeSync} from 'node:fs';
 import {mkdir,writeFile,mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -29,7 +29,7 @@ assert.equal(prior.stdout.trim(),'0','default-profile test requires a fresh disp
 const token=await ps("$p=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()); $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)");
 console.log('CI authorization token elevated:',token.stdout.trim());
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-let child;
+let child, samples=0;
 async function snapshot(){
  const command=`$ErrorActionPreference='Stop'; Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes;
  $ae=[System.Windows.Automation.AutomationElement]; $scope=[System.Windows.Automation.TreeScope]; $ct=[System.Windows.Automation.ControlType]; $all=[System.Windows.Automation.Condition]::TrueCondition;
@@ -37,9 +37,11 @@ async function snapshot(){
  $windows=@($ae::RootElement.FindAll($scope::Children,$cond) | Where-Object {$_.Current.NativeWindowHandle -gt 0 -and $_.Current.ClassName -eq 'Chrome_WidgetWin_1'});
  $rows=@(foreach($w in $windows){$c=@($w.FindAll($scope::Descendants,$all)); [pscustomobject]@{handle=$w.Current.NativeWindowHandle; tabs=@($c | Where-Object {$_.Current.ControlType -eq $ct::TabItem} | ForEach-Object {$_.GetRuntimeId() -join '-'}); documents=@($c | Where-Object {$_.Current.ControlType -eq $ct::Document -and $_.Current.AutomationId -eq 'RootWebArea'} | ForEach-Object {$_.Current.Name}); names=@($c | ForEach-Object {$_.Current.Name} | Where-Object {$_})}}); ConvertTo-Json -InputObject $rows -Depth 5 -Compress`;
  const result=await ps(command);assert.ifError(result.error);assert.equal(result.status,0,result.stderr);
- return JSON.parse(result.stdout.trim());
+ const rows=JSON.parse(result.stdout.trim());
+ await writeFile(join(evidence,'latest-snapshot.json'),JSON.stringify(rows,null,2));
+ return rows;
 }
-const policyWindows=rows=>rows.filter(w=>w.documents.some(d=>d==='Policies'));
+const policyWindows=rows=>rows.filter(w=>w.documents.some(d=>d==='Policies') || w.names.some(n=>n==='Reload Policies'||n==='Reload policies'));
 const ready=w=>keys.every(k=>w.names.includes(k))&&expected.every(v=>w.names.includes(v))&&['Platform','Current user','Mandatory','OK'].every(v=>w.names.includes(v));
 const identities=rows=>rows.map(w=>[w.handle,[...w.tabs].sort()]).sort((a,b)=>a[0]-b[0]);
 async function until(fn,message,ms=45000){
@@ -49,8 +51,10 @@ async function until(fn,message,ms=45000){
 }
 try{
  // Actual default directory: no --user-data-dir and no debugging flags.
- child=spawn(exe,['--no-first-run','--no-default-browser-check','--profile-directory=Default','edge://policy/'],{stdio:'ignore'});
- const first=await until(async()=>{const rows=await snapshot();return policyWindows(rows).length===1?rows:null;},'Default profile did not open the policy observer');
+ const log=openSync(join(evidence,'browser.log'),'a');
+ try{child=spawn(exe,['--no-first-run','--no-default-browser-check','--force-renderer-accessibility','--enable-logging=stderr','--profile-directory=Default','edge://policy/'],{stdio:['ignore',log,log]});}finally{closeSync(log);}
+ console.log('Default Edge startup PID',child.pid);
+ const first=await until(async()=>{assert.equal(child.exitCode,null,'default browser exited before observer opened');const rows=await snapshot();console.log('Observer startup',++samples,JSON.stringify(rows.map(w=>({handle:w.handle,documents:w.documents,tabs:w.tabs,firstNames:w.names.slice(0,10)}))));return policyWindows(rows).length===1?rows:null;},'Default profile did not open the policy observer');
  assert.ok(policyWindows(first).every(w=>!keys.some(k=>w.names.includes(k))));
  // Prepare a second profile before authorization. Its window is opened by
  // the test, not by the authorization command.
@@ -65,8 +69,8 @@ try{
  const invocation=runAuthorizationProcess('cmd.exe',['/d','/c','authorize.cmd'],{cwd:dir,timeout:90000});
  // Observe the default browser while authorization is running.
  let finished=false;invocation.then(()=>{finished=true;},()=>{finished=true;});
- let samples=0,changed=false;
- while(!finished){const rows=await snapshot();samples++;if(JSON.stringify(identities(rows))!==JSON.stringify(original))changed=true;await sleep(200);}
+ let observations=0,changed=false;
+ while(!finished){const rows=await snapshot();observations++;if(JSON.stringify(identities(rows))!==JSON.stringify(original))changed=true;await sleep(200);}
  const result=await invocation;
  await writeFile(join(evidence,'authorization.txt'),result.stdout+'\n'+result.stderr);
  assert.ifError(result.error);assert.equal(result.status,0,result.stderr);
@@ -77,7 +81,11 @@ try{
  assert.equal(child.exitCode,null,'browser was restarted');
  assert.deepEqual(identities(after),original,'original windows and tabs must remain');
  assert.equal(changed,false,'window or tab identity changed during authorization');
- console.log('Default and second profile refreshed in original browser PID',child.pid,'samples',samples);
+ console.log('Default and second profile refreshed in original browser PID',child.pid,'samples',observations);
+}catch(error){
+ const state=await ps("Get-CimInstance Win32_Process | Where-Object {$_.Name -eq 'msedge.exe'} | Select-Object ProcessId,ParentProcessId,SessionId,CommandLine | ConvertTo-Json -Compress");
+ await writeFile(join(evidence,'edge-processes.json'),state.stdout+'\n'+state.stderr);
+ throw error;
 }finally{
  // This is a disposable runner, and only the test's browser is closed.
  if(child&&child.exitCode===null){child.kill();await sleep(1000);}

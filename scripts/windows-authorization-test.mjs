@@ -317,6 +317,17 @@ try{
  console.log('Authorization script elapsed ms',Date.now()-started);
  await writeFile(join(evidence,'authorization-output.txt'),output);
  assert.match(output,/Refreshing browser authorization/);
+ if(!/Edge silent refresh requested/.test(output)||/Automatic browser refresh was not confirmed/.test(output)){
+  const state=await runAuthorizationProcess('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-Command',"Get-CimInstance Win32_Process | Where-Object {$_.Name -eq 'msedge.exe' -and $_.ProcessId -eq "+originalPid+"} | Select-Object ProcessId,SessionId,ExecutablePath,CommandLine | ConvertTo-Json -Compress"],{timeout:15000});
+  await writeFile(join(evidence,'existing-edge.json'),state.stdout+'\n'+state.stderr);
+  const beforeControl=await snapshot(policy,'before-direct-control');
+  const direct=await runAuthorizationProcess(edgeExecutable,['--user-data-dir='+profileDir,'--refresh-platform-policy','--no-startup-window'],{timeout:25000});
+  await sleep(3000);
+  const afterControl=await snapshot(policy,'after-direct-control');
+  const control={profileDir,status:direct.status,stdout:direct.stdout,stderr:direct.stderr,beforeControl,afterControl,newTargets,newPages};
+  await writeFile(join(evidence,'direct-control.json'),JSON.stringify(control,null,2));
+  console.log('Same-run direct argv control (diagnostic only):',JSON.stringify(control));
+ }
  assert.match(output,/Edge silent refresh requested/);
  assert.doesNotMatch(output,/Automatic browser refresh was not confirmed/);
  assert.match(output,/Orna authorization complete/);

@@ -99,7 +99,7 @@ test('Windows authorization sends a native silent refresh to current-user Edge i
  assert.match(refresh,/--no-startup-window/);
  assert.match(refresh,/--user-data-dir/);
  assert.match(refresh,/UseShellExecute=\$false/);
- assert.match(refresh,/CreateNoWindow=\$true/);
+ assert.match(refresh,/CreateNoWindow=\$false/);
  assert.match(refresh,/WaitForExit\(20000\)/);
  assert.match(refresh,/Start-Sleep -Seconds 6/);
  assert.match(verify,/Exact.*policy/);
@@ -155,4 +155,13 @@ test('silent refresh never launches a browser when none is running and handles f
  assert.match(refresh,/Get-Process -Id/);
  assert.match(refresh,/ExitCode -notin @\(0,24\)/);
  assert.doesNotMatch(refresh,/Edge authorization values confirmed/);
+});
+
+test('native handoff preserves the exact data-directory spelling used by the running browser',()=>{
+ const {refresh}=windowsAuthorizationCommands({id,account});
+ assert.doesNotMatch(refresh,/GetFullPath|GetLongPathName|Resolve-Path/);
+ assert.match(refresh,/\$dir=\$dirs\[0\]\.Substring\(16\)/);
+ assert.match(refresh,/\$info\.Arguments=\$q\+'--user-data-dir='/);
+ assert.match(refresh,/CreateNoWindow=\$false/);
+ assert.match(refresh,/Edge refresh handoff PID/);
 });
