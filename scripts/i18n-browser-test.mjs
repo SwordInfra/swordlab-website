@@ -89,21 +89,19 @@ export async function testSiteLocales(browser,url) {
     await picker.selectOption('auto');
     await page.locator('[data-crx-step=download] [data-crx-go=policy]').click();
     assert.equal(await page.locator('[data-crx-step=policy] [data-crx-go=install]').count(),1);
-    assert.ok(await page.locator('#crx-native-refresh').isVisible());
-    assert.ok(await page.locator('#crx-manual-refresh').isHidden());
-    assert.match(await page.locator('[data-crx-step=policy] [data-crx-go=install]').textContent(),/刷新完成后继续/);
-    for(const [lang,expected] of [['zh-TW','重新整理後繼續'],['ja','更新後に続行'],['en','Continue after refresh']]){
+    assert.ok(await page.locator('[data-crx-step=policy] .crx-macos-only').first().isVisible());
+    assert.ok(await page.locator('[data-crx-step=policy] .crx-windows-only').first().isHidden());
+    assert.equal(await page.locator('#crx-policy-continue-label').textContent(),'已重启，继续安装');
+    assert.equal((await page.locator('#crx-restart-browser').textContent()).trim(),'重启浏览器');
+    for(const [lang,expected] of [['zh-TW','已重新啟動，繼續安裝'],['ja','再起動済み、インストールを続行'],['en','Restarted, continue installation']]){
       await picker.selectOption(lang);
       assert.equal(await page.locator('#crx-policy-continue-label').textContent(),expected);
     }
     await picker.selectOption('auto');
-    await page.locator('#crx-manual-refresh-fallback').click();
-    assert.ok(await page.locator('#crx-native-refresh').isHidden());
-    assert.ok(await page.locator('#crx-manual-refresh').isVisible());
-    assert.equal(await page.locator('#crx-policy-continue-label').textContent(),'策略已就绪');
-    await page.reload();
+    await page.evaluate(()=>sessionStorage.removeItem('orna-crx-install-v1'));
+    await page.goto(url+'/products/orna/download/');
     await page.locator('[data-crx-step=policy]').waitFor();
-    assert.ok(await page.locator('#crx-manual-refresh').isVisible());
+    assert.equal(await page.locator('#crx-policy-continue-label').textContent(),'已重启，继续安装');
     await page.locator('[data-crx-step=policy] [data-crx-go=install]').click();
     await page.locator('[data-crx-step=install]').waitFor();
     assert.equal(await version.textContent(),'v0.0.64');
