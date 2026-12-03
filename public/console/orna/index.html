@@ -13,7 +13,7 @@
     <aside class="orna-settings-sidebar">
       <a class="console-back" href="/console/"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6 6-6-6 6-6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>All products</a>
       <div class="orna-settings-heading"><img src="/assets/orna.png" width="42" height="42" alt=""><div><strong>Orna</strong><small>Product settings</small></div></div>
-      <nav aria-label="Orna settings"><a class="settings-nav-item" href="/console/orna/" aria-current="page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17H5a4 4 0 0 1-1-7.87A7 7 0 0 1 17.7 7 5 5 0 0 1 19 17h-1M9 15l3-3 3 3m-3-3v9"/></svg>Cloud Sync</a></nav>
+      <nav aria-label="Orna settings"><a class="settings-nav-item" href="/console/orna/" aria-current="page"><img src="/assets/orna-cloud.svg" width="18" height="18" alt="">Cloud Sync</a></nav>
     </aside>
     <main class="orna-settings-main">
       <div class="settings-breadcrumb">Settings / Cloud Sync</div>
@@ -28,7 +28,7 @@
             <p class="settings-hint">Choose your cloud sync provider.</p>
             <fieldset id="sync-options" disabled aria-labelledby="sync-mode-title">
               <label class="sync-option"><input type="radio" name="sync_mode" value="off"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg><span><strong>Off</strong><small>Keep your library on this device.</small></span></label>
-              <label class="sync-option"><input type="radio" name="sync_mode" value="orna_cloud"><img src="/assets/orna.png" alt="" width="26" height="26"><span><strong>Orna Cloud</strong><small>Sync with SwordLab.</small></span></label>
+              <label class="sync-option"><input type="radio" name="sync_mode" value="orna_cloud"><img src="/assets/orna-cloud.svg" alt="" width="26" height="26"><span><strong>Orna Cloud</strong><small>Sync with SwordLab.</small></span></label>
               <label class="sync-option planned"><input type="radio" name="sync_mode" value="google_drive" disabled><svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true"><path d="m10 3 8 0 9 16-8 0z" fill="#fbbc04"/><path d="M10 3 1 19l4 7 9-16z" fill="#34a853"/><path d="M1 19h26l-4 7H5z" fill="#4285f4"/></svg><span><strong>Google Drive</strong></span><span class="sync-planned">Coming soon</span></label>
               <label class="sync-option planned"><input type="radio" name="sync_mode" value="evernote" disabled><img src="/assets/evernote.svg" alt="" width="26" height="26"><span><strong>Evernote</strong></span><span class="sync-planned">Coming soon</span></label>
             </fieldset>

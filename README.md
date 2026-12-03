@@ -184,3 +184,7 @@ No public mutation endpoint, arbitrary file signer, or additional Worker is
 introduced. Orna CI uses disposable identities, exact fixture names and
 per-run cleanup. Keep this prefix separate from production releases and
 configure an R2 lifecycle expiration for orphaned CI objects.
+
+## Orna Cloud brand asset
+
+[Orna Cloud SVG](public/assets/orna-cloud.svg) is the canonical service mark (purple outline, no slash or arrow). Reuse it for Orna Cloud service references. The [Orna extension copy](https://github.com/SwordInfra/Orna/blob/main/src/assets/orna-cloud.svg) is bundled for offline use and must remain byte-identical. The original Orna product icon is unchanged. The SVG includes the upstream Lucide ISC notice.

@@ -343,3 +343,17 @@ test('the stable English privacy URL has the exact canonical policy and no autom
   assert.match(english,/This is the authoritative English version of the Privacy Policy\./);
   assert.match(english,/href="\/privacy\/">View in your preferred language<\/a>/);
 });
+
+test('Orna Cloud brand is one canonical SVG across landing, console and admin',async()=>{
+  const svg=await read('assets/orna-cloud.svg');
+  assert.match(svg,/stroke="#8050C4"/);
+  assert.match(svg,/M17\.5 19H9a7 7 0 1 1 6\.71-9h1\.79a4\.5 4\.5 0 1 1 0 9Z/);
+  for(const page of ['index.html','products/orna/index.html']){
+    const html=await read(page);
+    assert.match(html,/<img src="\/assets\/orna-cloud\.svg"[^>]*><b>Orna Cloud<\/b>/);
+  }
+  const settings=await read('console/orna/index.html');
+  assert.match(settings,/value="orna_cloud"><img src="\/assets\/orna-cloud\.svg"/);
+  assert.match(settings,/class="settings-nav-item"[^>]*><img src="\/assets\/orna-cloud\.svg"/);
+  assert.match(await read('admin/orna/index.html'),/<h3[^>]*><img src="\/assets\/orna-cloud\.svg"[^>]*>Orna Cloud<\/h3>/);
+});
