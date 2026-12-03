@@ -8,6 +8,32 @@ export async function testSiteLocales(browser,url) {
     await page.route('**/api/products/orna/install/crx**',r=>r.fulfill({json:{id:ORNA_CRX_ID,version:'0.0.64',url:'https://assets.swordlab.dev/orna/crx/releases/'+'b'.repeat(64)+'/Orna-0.0.64.crx'}}));
     await page.addInitScript(()=>{Object.defineProperty(navigator,'userAgentData',{value:{platform:'macOS',mobile:false}});});
     await page.goto(url+'/');
+    // Scan the original markup of every localized public page, including
+    // hidden dialogs and installation states, not merely the landing page.
+    const missing=await page.evaluate(async()=>{
+      const paths=['/','/products/orna/','/products/orna/download/','/products/orna/documentation/','/account/','/console/','/console/orna/','/privacy/'];
+      const catalog=globalThis.SwordLabTranslations['zh-CN'];
+      const uncovered=[];
+      for(const path of paths){
+        const html=await (await fetch(path)).text();
+        const doc=new DOMParser().parseFromString(html,'text/html');
+        const check=raw=>{
+          const source=raw?.trim().replace(/\s+/g,' ');
+          if(source&&/[A-Za-z]/.test(source)&&!Object.hasOwn(catalog,source))uncovered.push({path,source});
+        };
+        const walker=doc.createTreeWalker(doc.documentElement,4);
+        for(let n=walker.nextNode();n;n=walker.nextNode()){
+          if(n.parentElement?.closest('script,style,template,[data-i18n-ignore]'))continue;
+          check(n.nodeValue);
+        }
+        for(const el of doc.querySelectorAll('[aria-label],[title],[placeholder],[alt],meta[name="description"]')){
+          if(el.closest('[data-i18n-ignore]'))continue;
+          for(const name of ['aria-label','title','placeholder','alt','content'])check(el.getAttribute(name));
+        }
+      }
+      return uncovered;
+    });
+    assert.deepEqual(missing,[],'Public UI text missing from locale catalog');
     const picker=page.locator('.site-language select'),label=page.locator('.site-language-current');
     assert.equal(await picker.inputValue(),'auto');
     assert.equal(await label.textContent(),'简体中文');
@@ -24,7 +50,13 @@ export async function testSiteLocales(browser,url) {
     await page.goto(url+'/products/orna/download/');
     const version=page.locator('#crx-release-version');
     await page.locator('[data-crx-step=download]').waitFor();
+    for(const [lang,expected] of [['zh-CN','下载描述文件'],['zh-TW','下載描述檔'],['ja','プロファイルをダウンロード'],['en','Download Profile']]){
+      await picker.selectOption(lang);
+      assert.equal(await page.locator('#crx-download-profile .crx-macos-only').textContent(),expected);
+    }
+    await picker.selectOption('auto');
     await page.locator('[data-crx-step=download] [data-crx-go=policy]').click();
+    assert.match(await page.locator('[data-crx-step=policy] [data-crx-go=install]').textContent(),/策略已就绪/);
     await page.locator('[data-crx-step=policy] [data-crx-go=install]').click();
     await page.locator('[data-crx-step=install]').waitFor();
     assert.equal(await version.textContent(),'v0.0.64');
