@@ -43,11 +43,12 @@ export async function testSiteLocales(browser,url) {
     assert.equal(await page.locator('#availability,.roadmap-note,.hero-copy .lede,.benefit-status').count(),0);
     assert.equal(await page.locator('.preview-sidebar .preview-active').textContent(),'▤我的记录');
     assert.equal(await page.locator('.preview-record-actions .preview-read').first().textContent(),'阅读 ↗');
-    for(const width of [1440,768,375,320]){
+    for(const width of [1440,1024,800,768,731,730,600,430,375,320]){
       await page.setViewportSize({width,height:900});
       for(const lang of ['en','zh-CN','zh-TW','ja']){
         await picker.selectOption(lang);
         if(lang==='ja'){
+          await page.evaluate(()=>document.fonts.ready);
           assert.equal(await page.locator('#brand-story-title').textContent(),'一ページずつ、記憶に刻む');
           assert.equal(await page.locator('#cross-device-title').textContent(),'デバイスを越えて、同じページから');
           assert.match(await page.locator('.brand-story-copy p').first().textContent(),/『第二次マグ・トゥレドの戦い』。$/);

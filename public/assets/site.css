@@ -278,6 +278,11 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .benefit-copy { container-type: inline-size; }
 .benefit-copy h3 { margin: 0 0 7px; font-size: clamp(13px,7.4cqi,19px); white-space: nowrap; line-height: 1.35; letter-spacing: -.45px; font-weight: 680; }
 .benefit-copy p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
+/* Japanese glyphs are wider than Latin letters. Preserve the approved copy
+   and let headings reflow instead of clipping in narrow columns. */
+html:lang(ja) .pillar-heading h2 { font-size: clamp(19px, 4.8cqi, 46px); white-space: normal; line-height: 1.25; letter-spacing: -.025em; text-wrap: balance; overflow-wrap: anywhere; }
+html:lang(ja) .benefit-copy h3 { white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
+
 .roadmap-tag { font: 600 10px/1.5 var(--sans); letter-spacing: .1px; color: var(--muted-strong); border: 1px solid var(--line-strong); padding: 2px 7px; border-radius: 5px; }
 .pillar-link { display: inline-flex; gap: 8px; align-items: center; margin-top: 17px; font-size: 13px; color: var(--accent); font-weight: 650; }
 .pillar-link:hover { text-decoration: underline; }
