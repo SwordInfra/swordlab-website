@@ -36,7 +36,7 @@ async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete,pla
   localStorage:{getItem:k=>localStorage.get(k)??null,setItem:(k,v)=>localStorage.set(k,v),removeItem:k=>localStorage.delete(k)},
   fetch:async url=>url.endsWith('/windows/authorize.cmd')?new Response(windowsAuthorizationFile(metadata,'apply'),{headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename="Orna-authorize.cmd"'}}):url.endsWith('/profile/edge')?{ok:true,json:async()=>({url:profile})}:fetchRelease?fetchRelease():{ok:true,json:async()=>metadata}};
  const pending=initCrxInstall(doc,win);
- const view={storage,state:()=>root.dataset.state,restartLabel:()=>ids.get('crx-policy-continue-label').textContent,restart:()=>ids.get('crx-restart-browser').click(),download:()=>ids.get('crx-download-profile').click(),
+ const view={storage,state:()=>root.dataset.state,fallbackVisible:()=>!ids.get("crx-restart-fallback")?.hidden,restartLabel:()=>ids.get('crx-policy-continue-label').textContent,restart:()=>ids.get('crx-restart-browser').click(),download:()=>ids.get('crx-download-profile').click(),
   install:()=>ids.get('crx-install-link').click(),
   link:()=>ids.get('crx-install-link'),
   getStarted:()=>ids.get('crx-get-started').click(),openError:()=>ids.get('crx-open-error').hidden,
@@ -306,7 +306,7 @@ test('macOS restart checkpoint resumes in a new browser session without authoriz
  const w=await wizard(new Map(),undefined,{localStorage:durable});
  await w.download();w.go('Next');
  assert.equal(w.state(),'policy');
- assert.equal(w.restartLabel(),'Continue after restart');
+ assert.equal(w.restartLabel(),'Restarted, continue installation');
  assert.equal(w.link().href,undefined);
  const fresh=await wizard(new Map(),undefined,{localStorage:durable});
  assert.equal(fresh.state(),'policy');
@@ -346,12 +346,21 @@ test('restart request is explicit, preserves checkpoint, and never confirms inst
  const durable=new Map();
  const w=await wizard(new Map(),undefined,{localStorage:durable});
  await w.download();w.go('Next');
+ assert.equal(w.fallbackVisible(),false);
  const before=JSON.parse([...durable.values()][0]);
  await w.restart();
+ assert.equal(w.fallbackVisible(),true);
  assert.equal(w.state(),'policy');
  assert.equal(w.link().href,undefined);
  const after=JSON.parse([...durable.values()][0]);
  assert.equal(after.policyConfirmed,false);
  assert.equal(after.authorizationFrom,before.authorizationFrom);
  assert.match(html,/<a id="crx-restart-browser"[^>]*href="microsoft-edge:edge:\/\/restart"/);
+});
+
+test('restart view follows approved compact layout',()=>{
+ const policy=html.split('data-crx-step="policy"')[1].split('data-crx-step="install"')[0];
+ assert.match(policy,/id="crx-restart-fallback"[^>]*hidden/);
+ assert.doesNotMatch(policy,/Return to this page after restarting Edge|Your installation progress is saved/);
+ assert.match(policy,/id="crx-policy-continue"[^>]*data-crx-go="install"/);
 });

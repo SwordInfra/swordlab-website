@@ -229,7 +229,7 @@ test('profile approval offers a direct System Settings link and a manual fallbac
   assert.match(doc,/System Settings → General → Device Management/);
   const installDoc=doc.slice(doc.indexOf('id="installation"'),doc.indexOf('<h3>Update Orna</h3>'));
   assert.match(installDoc,/Command \+ Q \(⌘Q\)/);
-  assert.match(installDoc,/Continue after restart/);
+  assert.match(installDoc,/Restarted, continue installation/);
   assert.doesNotMatch(installDoc,/orna-refresh-policy|Download refresh command/i);
 });
 

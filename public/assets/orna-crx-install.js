@@ -200,7 +200,7 @@ export async function initCrxInstall(doc=document,win=window){
  // Preserve only the pending restart step across a complete browser exit.
  const restartKey='orna-crx-restart-v1',restartMaxAge=24*60*60*1000;
  const isMac=platform==='macos'&&browser==='edge';
- setCopy(by('crx-policy-continue-label'),isMac?'Continue after restart':'Policies are ready');
+ setCopy(by('crx-policy-continue-label'),isMac?'Restarted, continue installation':'Policies are ready');
 
  root.dataset.platform=platform||'unsupported';
  let release=null,installedVersion=null,state='loading',generation=0,profileBusy=false,authorizationFrom='download',installReturn='policy';
@@ -234,6 +234,7 @@ export async function initCrxInstall(doc=document,win=window){
    else if(state==='policy')installReturn='policy';
   }
   state=next;generation++;
+  by('crx-restart-fallback').hidden=true;
   const link=by('crx-install-link');
   if(state==='install'&&release)link.href=release.url;
   // Keep the href until the native link's click default action has run.
@@ -325,6 +326,12 @@ export async function initCrxInstall(doc=document,win=window){
  by('crx-restart-browser').addEventListener('click',event=>{
   if(!isMac||state!=='policy'||!release){event.preventDefault();return;}
   persist();
+  const restartGeneration=generation;
+  // A surviving page is not proof of failure (the OS prompt may be open).
+  // Offer the manual recovery only after an attempted restart.
+  win.setTimeout(()=>{
+   if(state==='policy'&&generation===restartGeneration)by('crx-restart-fallback').hidden=false;
+  },3000);
  });
  by('crx-copy-policy').addEventListener('click',async()=>{
   try{
