@@ -87,9 +87,10 @@ does not request elevation or install a companion app, and offers a removal
 file. A webpage cannot execute local commands or modify the registry itself.
 Windows may show download or execution warnings; do not bypass device policy.
 Other platforms show an unsupported state, without installation instructions.
-On Windows the authorization file sends Edge the native
-`--refresh-platform-policy` command for running instances in the current
-session and checks the exact current-user values before reporting completion.
+On Windows the authorization file runs `gpupdate /target:user /force /wait:30`,
+allows time for browser policy propagation, and checks the exact current-user
+values before reporting completion. The native Windows Edge acceptance in Orna
+#174 confirmed live refresh and first installation without a restart.
 Windows users go directly to Install after authorization or skipping existing
 authorization. Manual `edge://policy` refresh remains available after failure.
 On macOS, authorization still requires manual policy refresh and confirmation.

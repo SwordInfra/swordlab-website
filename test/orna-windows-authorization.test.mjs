@@ -84,26 +84,22 @@ test('Windows authorization download rejects HTTP errors, HTML, wrong filename a
  ])await assert.rejects(()=>readWindowsAuthorization(response,metadata,'apply'));
 });
 
-test('Windows authorization directly refreshes the existing Edge process before success',()=>{
- const {apply,remove}=windowsAuthorizationCommands({id,account});
- assert.match(apply,/--refresh-platform-policy/);
- assert.ok(apply.indexOf('--refresh-platform-policy')<apply.indexOf('Orna authorization complete.'));
- assert.match(apply,/Get-CimInstance.*Win32_Process/);
- assert.match(apply,/Start-Process -FilePath .* -ArgumentList .* -PassThru/);
- assert.match(apply,/--user-data-dir=/);
- assert.match(apply,/WaitForExit/);
- assert.match(apply,/\$refresh\.ExitCode -notin @\(0,24\)/);
- assert.match(apply,/Edge refresh exit code/);
- assert.match(apply,/Start-Sleep -Seconds 6/);
- assert.match(apply,/Exact.*policy.*Orna authorization complete/);
- assert.doesNotMatch(apply,/gpupdate|\/logoff|\/boot|Stop-Process|Restart-Computer|--remote-debugging|--disable-/);
- assert.doesNotMatch(remove,/refresh-platform-policy|Start-Process/);
-});
 
-test('native refresh acceptance uses desktop Edge and preserves browser process identity',()=>{
+test('Windows authorization uses the native-accepted current-user policy refresh and verifies registry values',()=>{
+ const {apply,remove}=windowsAuthorizationCommands({id,account});
+ assert.match(apply,/gpupdate\.exe.*\/target:user \/force \/wait:30/);
+ assert.ok(apply.indexOf('gpupdate.exe')<apply.indexOf('Orna authorization complete.'));
+ assert.match(apply,/\$LASTEXITCODE -ne 0/);
+ assert.match(apply,/Start-Sleep -Seconds 15/);
+ assert.match(apply,/Exact.*policy.*Orna authorization complete/);
+ assert.doesNotMatch(apply,/--refresh-platform-policy|Start-Process|\/logoff|\/boot|Stop-Process|Restart-Computer|--remote-debugging/);
+ assert.doesNotMatch(remove,/gpupdate/);
+});
+test('native refresh acceptance uses a normally launched desktop Edge and preserves process identity',()=>{
  const harness=readFileSync(new URL('../scripts/windows-authorization-test.mjs',import.meta.url),'utf8');
- assert.match(harness,/channel:'msedge',headless:false/);
+ assert.match(harness,/child=spawn\(executable,/);
+ assert.match(harness,/chromium.connectOverCDP/);
  assert.match(harness,/const originalPid=browserProcessId\(\)/);
  assert.match(harness,/assert.equal\(browserProcessId\(\),originalPid/);
- assert.doesNotMatch(harness,/await reload.click\(/);
+ assert.doesNotMatch(harness,/launchPersistentContext|await reload.click\(/);
 });

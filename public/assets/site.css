@@ -524,10 +524,56 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .crx-policy-names code { font-size:11px; overflow-wrap:anywhere; color:var(--ink); }
 
 /* Shared locale picker. Keep the native select keyboard and screen-reader accessible. */
-.site-language { display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 0; border: 1px solid var(--line-strong); border-radius: 10px; padding: 0 8px; height: 40px; background: var(--surface); color: var(--muted-strong); }
+.site-language { position: relative; display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 0; border: 1px solid var(--line-strong); border-radius: 10px; padding: 0 8px; height: 40px; background: var(--surface); color: var(--muted-strong); }
 .site-language:focus-within, .site-language:hover { border-color: var(--accent); color: var(--accent); }
 .site-language svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; flex: none; }
-.site-language select { font: inherit; color: inherit; border: 0; padding: 5px 0; background: transparent; max-width: 112px; cursor: pointer; }
+.site-language-current { white-space: nowrap; }
+.site-language-chevron { width: 7px; height: 7px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(45deg); margin: -3px 2px 0; }
+.site-language select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font: inherit; cursor: pointer; }
 .site-language select option { color: var(--ink); background: var(--surface); }
 @media (max-width: 600px) { .nav nav { flex-wrap: wrap; } .site-language { height: 36px; padding-inline: 6px; } }
-@media (max-width: 440px) { .site-language { height: 32px; gap: 3px; } .site-language svg { width: 15px; height: 15px; } .site-language select { max-width: 94px; } }
+@media (max-width: 440px) { .site-language { height: 32px; gap: 3px; } .site-language svg { width: 15px; height: 15px; } }
+
+/* A scaled, localized illustration of the current Orna library, not the retired popup layout. */
+.preview-library { max-width: 540px; container-type: inline-size; }
+.preview-header { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border-bottom:1px solid var(--line); background:var(--surface); }
+.preview-brand { display:flex; align-items:center; gap:7px; min-width:0; }
+.preview-brand img { width:27px; height:27px; flex:none; }
+.preview-brand strong { display:block; font-size:13px; line-height:1.2; }
+.preview-brand small { display:block; font-size:6px; letter-spacing:.45px; color:var(--muted); }
+.preview-header-actions { display:flex; align-items:center; gap:5px; flex:none; }
+.preview-header-actions > span { border:1px solid var(--line-strong); border-radius:5px; padding:3px 6px; font-size:9px; white-space:nowrap; }
+.preview-layout { display:grid; grid-template-columns:25% minmax(0,1fr); }
+.preview-sidebar { padding:12px 5px; background:var(--surface-raised); border-right:1px solid var(--line); }
+.preview-sidebar > div { display:flex; align-items:center; gap:4px; padding:7px 5px; font-size:9px; line-height:1.3; border-radius:5px; color:var(--muted-strong); }
+.preview-sidebar > div > span:first-child { flex:none; font-size:13px; }
+.preview-sidebar .preview-active { color:var(--accent); background:var(--accent-soft); font-weight:650; }
+.preview-library .library-body { padding:10px 10px 6px; min-width:0; }
+.preview-library .tabs { gap:10px; padding:4px 0 8px; font-size:9px; white-space:nowrap; }
+.preview-library .tabs b:after { bottom:-9px; }
+.preview-filters { display:flex; gap:5px; margin:11px 0 2px; font-size:8px; }
+.preview-filters > span { display:flex; align-items:center; gap:3px; min-width:0; padding:4px 5px; border:1px solid var(--line-strong); border-radius:4px; white-space:nowrap; }
+.preview-filters > span:first-child { flex:none; }
+.preview-filters i { font-style:normal; color:var(--muted); }
+.preview-filters .preview-search { flex:1; color:var(--muted); overflow:hidden; }
+.preview-search > span { overflow:hidden; text-overflow:ellipsis; }
+.preview-library .record { gap:7px; padding:9px 0; align-items:center; }
+.preview-library .cover { width:35px; height:49px; padding:4px; }
+.preview-library .cover b { font-size:7px; }
+.preview-library .cover small { font-size:5px; left:4px; }
+.preview-library .record-copy strong { font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.preview-library .record-copy strong i { font-style:normal; font-size:9px; color:var(--muted); }
+.preview-library .record-copy small { font-size:8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preview-source { display:flex!important; align-items:center; gap:3px; }
+.preview-source svg { width:11px; height:11px; fill:var(--accent); flex:none; }
+.preview-source span { overflow:hidden; text-overflow:ellipsis; }
+.preview-progress { display:flex; align-items:center; gap:5px; margin-top:4px; }
+.preview-progress > span { width:55px; max-width:60%; height:3px; border-radius:5px; background:var(--line-strong); }
+.preview-progress > span i { display:block; width:42%; height:100%; background:var(--accent); border-radius:5px; }
+.preview-record-actions { display:flex; flex-direction:column; align-items:stretch; gap:3px; flex:none; text-align:center; font-size:8px; }
+.preview-record-actions > span { padding:2px 4px; border:1px solid var(--line-strong); border-radius:4px; white-space:nowrap; }
+.preview-record-actions > span i { font-style:normal; }
+.preview-record-actions .preview-read { background:var(--accent-soft); border-color:transparent; color:var(--accent); font-weight:650; }
+.preview-record-actions > span:last-child { border:0; padding:0; line-height:1; }
+.preview-pagination { display:flex; justify-content:space-between; border-top:1px solid var(--line); padding-top:6px; color:var(--muted); font-size:8px; }
+@container (max-width:350px) { .preview-sidebar > div { font-size:8px; padding-inline:3px; } .preview-library .tabs { gap:6px; font-size:8px; } .preview-library .library-body { padding-inline:7px; } .preview-library .record { gap:5px; } .preview-library .cover { width:29px; height:42px; } .preview-record-actions { font-size:7px; } .preview-record-actions > span { padding-inline:2px; } }

@@ -55,29 +55,22 @@ export function windowsAuthorizationCommands({id,account}){
   "$pending=@()",
   "foreach($hive in @($lm,$cu)){foreach($name in @('ExtensionSettings','ExtensionInstallBlocklist','ExtensionInstallForcelist')){$key=$hive.OpenSubKey($base+'\\'+$name);if($key){$key.Close();throw 'Existing managed extension policy. Ask your administrator.'};$parent=$hive.OpenSubKey($base);if($parent){$direct=$parent.GetValueNames() -contains $name;$parent.Close();if($direct){throw 'Existing managed extension policy. Ask your administrator.'}}}}",
 
-  "foreach($name in $policy.Keys){$path=$base+'\\'+$name;$machine=$lm.OpenSubKey($path);if($machine){$machine.Close();throw 'Existing machine policy. Ask your administrator.'};$parent=$lm.OpenSubKey($base);if($parent){$direct=$parent.GetValueNames() -contains $name;$parent.Close();if($direct){throw 'Conflicting machine policy.'}};$parent=$cu.OpenSubKey($base);if($parent){$direct=$parent.GetValueNames() -contains $name;$parent.Close();if($direct){throw 'Conflicting user policy.'}};$key=$cu.OpenSubKey($path);if($key){try{if(-not (Exact $key $policy[$name])){throw 'Conflicting existing Edge policy. No changes made.'}}finally{$key.Close()}}else{$pending+=$name}}",
+  "foreach($name in @('ExtensionInstallSources','ExtensionInstallAllowlist')){$path=$base+'\\'+$name;$machine=$lm.OpenSubKey($path);if($machine){$machine.Close();throw 'Existing machine policy. Ask your administrator.'};$parent=$lm.OpenSubKey($base);if($parent){$direct=$parent.GetValueNames() -contains $name;$parent.Close();if($direct){throw 'Conflicting machine policy.'}};$parent=$cu.OpenSubKey($base);if($parent){$direct=$parent.GetValueNames() -contains $name;$parent.Close();if($direct){throw 'Conflicting user policy.'}};$key=$cu.OpenSubKey($path);if($key){try{if(-not (Exact $key $policy[$name])){throw 'Conflicting existing Edge policy. No changes made.'}}finally{$key.Close()}}else{$pending+=$name}}",
   "$created=@()",
   "try{foreach($name in $pending){$path=$base+'\\'+$name;$existing=$cu.OpenSubKey($path);if($existing){$existing.Close();throw 'Policy changed during authorization.'};$key=$cu.CreateSubKey($path);$created+=$name;try{if($key.ValueCount -ne 0 -or $key.SubKeyCount -ne 0){throw 'Policy changed during authorization.'};for($i=0;$i -lt $policy[$name].Count;$i++){$key.SetValue([string]($i+1),$policy[$name][$i],[Microsoft.Win32.RegistryValueKind]::String)}}finally{$key.Close()}}}catch{foreach($name in $created){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){$safe=$key.SubKeyCount -eq 0;foreach($n in $key.GetValueNames()){$i=0;if(-not [int]::TryParse($n,[ref]$i) -or $i -lt 1 -or $i -gt $policy[$name].Count -or $key.GetValue($n) -cne $policy[$name][$i-1]){$safe=$false}};$key.Close();if($safe){$cu.DeleteSubKey($path,$false)}}};throw}",
   "Write-Host 'Refreshing browser authorization...'",
-  // Chromium's native singleton command refreshes platform policies in the
-  // running instance. gpupdate alone did not refresh Edge in real Windows CI.
-  // Invoke only installed Edge binaries in our own session, and only pass the
-  // exact data-directory switch if the running instance uses a custom one.
-  "$q=[char]34",
-  "$paths=@([Environment]::GetFolderPath('ProgramFilesX86'),[Environment]::GetFolderPath('ProgramFiles'),[Environment]::GetFolderPath('LocalApplicationData')) | Where-Object {$_} | ForEach-Object {Join-Path $_ 'Microsoft\\Edge\\Application\\msedge.exe'}",
-  "$session=(Get-Process -Id $PID).SessionId",
-  "$browsers=@(Get-CimInstance Win32_Process | Where-Object {$_.Name -eq 'msedge.exe' -and $_.SessionId -eq $session -and $_.ExecutablePath -in $paths -and $_.CommandLine -and $_.CommandLine -notmatch '(?:^|\\s|Q)--type(?:=|\\s)'.Replace('Q',[string]$q)})",
-  "foreach($browser in $browsers){$refreshArgs='--refresh-platform-policy';$pattern='(?:^|\\s)(?:Q--user-data-dir=([^Q]+)Q|--user-data-dir=(?:Q([^Q]+)Q|([^\\sQ]+)))'.Replace('Q',[string]$q);if($browser.CommandLine -match $pattern){$dir=@($Matches[1],$Matches[2],$Matches[3]) | Where-Object {$_} | Select-Object -First 1;if($dir -notmatch '^[A-Za-z]:\\\\' -or $dir.EndsWith('\\')){throw 'Unsupported Edge profile path. Reload policies in Edge.'};$refreshArgs+=' --user-data-dir='+$q+$dir+$q}elseif($browser.CommandLine -match '--user-data-dir(?:=|\\s)'){throw 'Unable to identify Edge profile. Reload policies in Edge.'};if(-not (Get-Process -Id $browser.ProcessId -ErrorAction SilentlyContinue)){continue};Write-Host 'Refreshing running Edge instance...';$refresh=Start-Process -FilePath $browser.ExecutablePath -ArgumentList $refreshArgs -PassThru;if(-not $refresh.WaitForExit(20000)){throw 'Edge policy refresh timed out. Open edge://policy and click Reload policies.'};Write-Host ('Edge refresh exit code: '+$refresh.ExitCode);if($refresh.ExitCode -notin @(0,24)){throw ('Edge policy refresh failed (exit '+$refresh.ExitCode+'). Open edge://policy and click Reload policies.')}}",
-  // Chromium result code 24 means the command line was handed off to the
-  // existing browser process (NORMAL_EXIT_PROCESS_NOTIFIED), not a crash.
-  // Policy application inside the browser is asynchronous.
-  "Start-Sleep -Seconds 6",
-  "foreach($name in $policy.Keys){$key=$cu.OpenSubKey($base+'\\'+$name);try{if(-not (Exact $key $policy[$name])){throw 'Authorization changed during policy refresh. Ask your administrator.'}}finally{if($key){$key.Close()}}}",
+  // Match the native Windows Edge acceptance in Orna #174: refresh user
+  // Group Policy without elevation, logoff or reboot. Policy application
+  // in the running browser is asynchronous; allow propagation to settle.
+  "'N' | & (Join-Path ([Environment]::SystemDirectory) 'gpupdate.exe') /target:user /force /wait:30",
+  "if($LASTEXITCODE -ne 0){throw 'Policy refresh failed. Open edge://policy in Edge and click Reload policies before installing Orna.'}",
+  "Start-Sleep -Seconds 15",
+  "foreach($name in @('ExtensionInstallSources','ExtensionInstallAllowlist')){$key=$cu.OpenSubKey($base+'\\'+$name);try{if(-not (Exact $key $policy[$name])){throw 'Authorization changed during policy refresh. Ask your administrator.'}}finally{if($key){$key.Close()}}}",
   "Write-Host 'Orna authorization complete.'",
  ];
  const remove=[
-  "foreach($name in $policy.Keys){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){try{if(-not (Exact $key $policy[$name])){throw 'Conflicting or changed Edge policy. No changes made.'}}finally{$key.Close()}}}",
-  "foreach($name in $policy.Keys){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){$same=Exact $key $policy[$name];$key.Close();if(-not $same){throw 'Policy changed during removal.'};$cu.DeleteSubKey($path,$false)}}",
+  "foreach($name in @('ExtensionInstallSources','ExtensionInstallAllowlist')){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){try{if(-not (Exact $key $policy[$name])){throw 'Conflicting or changed Edge policy. No changes made.'}}finally{$key.Close()}}}",
+  "foreach($name in @('ExtensionInstallSources','ExtensionInstallAllowlist')){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){$same=Exact $key $policy[$name];$key.Close();if(-not $same){throw 'Policy changed during removal.'};$cu.DeleteSubKey($path,$false)}}",
   "Write-Host 'Orna authorization removed.'",
  ];
  const command=parts=>'& { '+[...common,...parts].join('; ')+' }';

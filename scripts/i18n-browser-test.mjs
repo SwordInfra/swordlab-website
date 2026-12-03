@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import {ORNA_CRX_ID} from '../public/assets/orna-crx-install.js';
+
+export async function testSiteLocales(browser,url) {
+  const page=await browser.newPage({locale:'zh-CN',viewport:{width:768,height:900},userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0'});
+  try{
+    await page.route('**/api/auth/get-session',r=>r.fulfill({json:null}));
+    await page.route('**/api/products/orna/install/crx**',r=>r.fulfill({json:{id:ORNA_CRX_ID,version:'0.0.64',url:'https://assets.swordlab.dev/orna/crx/releases/'+'b'.repeat(64)+'/Orna-0.0.64.crx'}}));
+    await page.addInitScript(()=>{Object.defineProperty(navigator,'userAgentData',{value:{platform:'macOS',mobile:false}});});
+    await page.goto(url+'/');
+    // Scan the original markup of every localized public page, including
+    // hidden dialogs and installation states, not merely the landing page.
+    const missing=await page.evaluate(async()=>{
+      const paths=['/','/products/orna/','/products/orna/download/','/products/orna/documentation/','/account/','/console/','/console/orna/','/privacy/'];
+      const catalog=globalThis.SwordLabTranslations['zh-CN'];
+      const uncovered=[];
+      for(const path of paths){
+        const html=await (await fetch(path)).text();
+        const doc=new DOMParser().parseFromString(html,'text/html');
+        const check=raw=>{
+          const source=raw?.trim().replace(/\s+/g,' ');
+          if(source&&/[A-Za-z]/.test(source)&&!Object.hasOwn(catalog,source))uncovered.push({path,source});
+        };
+        const walker=doc.createTreeWalker(doc.documentElement,4);
+        for(let n=walker.nextNode();n;n=walker.nextNode()){
+          if(n.parentElement?.closest('script,style,template,[data-i18n-ignore]'))continue;
+          check(n.nodeValue);
+        }
+        for(const el of doc.querySelectorAll('[aria-label],[title],[placeholder],[alt],meta[name="description"]')){
+          if(el.closest('[data-i18n-ignore]'))continue;
+          for(const name of ['aria-label','title','placeholder','alt','content'])check(el.getAttribute(name));
+        }
+      }
+      return uncovered;
+    });
+    assert.deepEqual(missing,[],'Public UI text missing from locale catalog');
+    const picker=page.locator('.site-language select'),label=page.locator('.site-language-current');
+    assert.equal(await picker.inputValue(),'auto');
+    assert.equal(await label.textContent(),'简体中文');
+    assert.equal(await page.locator('#brand-story-title').textContent(),'每一页，皆有迹可循');
+    assert.match(await page.locator('.brand-story-copy p').first().textContent(),/《第二次莫伊图拉之战》。$/);
+    assert.doesNotMatch(await page.locator('#availability').textContent(),/商店链接/);
+    assert.equal(await page.locator('.preview-sidebar .preview-active').textContent(),'▤我的记录');
+    assert.equal(await page.locator('.preview-record-actions .preview-read').first().textContent(),'阅读 ↗');
+    for(const width of [1440,768,375,320]){
+      await page.setViewportSize({width,height:900});
+      for(const lang of ['en','zh-CN','zh-TW','ja']){
+        await picker.selectOption(lang);
+        const clipped=await page.locator('.preview-library').evaluate(el=>{
+          const bounds=el.getBoundingClientRect();
+          return [...el.querySelectorAll('.preview-header-actions,.preview-sidebar,.tabs,.preview-filters,.record,.preview-record-actions,.preview-pagination')].some(node=>{
+            const rect=node.getBoundingClientRect();
+            return rect.left<bounds.left-1||rect.right>bounds.right+1||rect.bottom>bounds.bottom+1||node.scrollWidth>node.clientWidth+1;
+          });
+        });
+        assert.equal(clipped,false,'Preview overflow at '+width+' / '+lang);
+      }
+    }
+    await page.setViewportSize({width:768,height:900});
+    await picker.selectOption('en');
+    assert.equal(await label.textContent(),'English');
+    assert.equal(await page.locator('#brand-story-title').textContent(),'Every page. Remembered.');
+    assert.match(await page.locator('.brand-story-copy p').first().textContent(),/Mag Tuired\.$/);
+    await picker.selectOption('auto');
+    assert.equal(await label.textContent(),'简体中文');
+    assert.equal(await picker.inputValue(),'auto');
+    await page.goto(url+'/products/orna/download/');
+    const version=page.locator('#crx-release-version');
+    await page.locator('[data-crx-step=download]').waitFor();
+    for(const [lang,expected] of [['zh-CN','下载描述文件'],['zh-TW','下載描述檔'],['ja','プロファイルをダウンロード'],['en','Download Profile']]){
+      await picker.selectOption(lang);
+      assert.equal(await page.locator('#crx-download-profile .crx-macos-only').textContent(),expected);
+    }
+    await picker.selectOption('auto');
+    await page.locator('[data-crx-step=download] [data-crx-go=policy]').click();
+    assert.match(await page.locator('[data-crx-step=policy] [data-crx-go=install]').textContent(),/策略已就绪/);
+    await page.locator('[data-crx-step=policy] [data-crx-go=install]').click();
+    await page.locator('[data-crx-step=install]').waitFor();
+    assert.equal(await version.textContent(),'v0.0.64');
+    for(const [lang,expected] of [['zh-CN','安装 Orna'],['zh-TW','安裝 Orna'],['ja','Orna をインストール'],['en','Install Orna']]){
+      await picker.selectOption(lang);
+      assert.equal(await page.locator('#crx-install-link [data-i18n-source]').textContent(),expected);
+      assert.equal(await version.textContent(),'v0.0.64');
+      assert.equal(await page.locator('[data-crx-step="install"] h2').textContent(),expected);
+      assert.equal(await page.locator('html').getAttribute('lang'),lang);
+    }
+    await picker.selectOption('auto');
+    await page.reload();
+    await page.locator('[data-crx-step=install]').waitFor();
+    assert.equal(await picker.inputValue(),'auto');
+    assert.equal(await label.textContent(),'简体中文');
+    assert.equal(await page.locator('#crx-install-link [data-i18n-source]').textContent(),'安装 Orna');
+    console.log('Browser passed: locale preference, Chinese punctuation, install label and version');
+  } finally {await page.close();}
+}

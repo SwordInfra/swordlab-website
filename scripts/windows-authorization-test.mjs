@@ -1,7 +1,8 @@
 // Run the actual HTTP-generated command files only on a disposable Windows CI runner.
 import assert from 'node:assert/strict';
-import {execFileSync,spawnSync} from 'node:child_process';
-import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {execFileSync,spawnSync,spawn} from 'node:child_process';
+import {mkdtemp,writeFile,rm,mkdir,readFile} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
@@ -20,21 +21,49 @@ const reg=(...args)=>spawnSync('reg.exe',args,{encoding:'utf8',timeout:10000});
 const missing=key=>reg('query',key).status!==0;
 assert.ok(missing(sources)&&missing(allow),'runner already has policy; refusing test');
 const dir=await mkdtemp(join(tmpdir(),'orna-auth-'));
-let context;
+let context,browser,child;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const profileDir=join(dir,'edge-profile');
-// Use the actual Edge root process ID, not just the Playwright connection.
-// The disposable profile makes it possible to identify only this test browser.
+// Mirror the successful Orna #174 desktop startup: launch the genuine
+// browser normally, then attach for observation only. No Playwright default
+// startup flags, headless mode, policy reload, or browser replacement.
 function browserProcessId(){
- const output=execFileSync('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-Command',
-  "$p=@(Get-CimInstance Win32_Process | Where-Object {$_.Name -eq 'msedge.exe' -and $_.CommandLine -and $_.CommandLine.IndexOf($env:ORNA_TEST_EDGE_PROFILE,[StringComparison]::OrdinalIgnoreCase) -ge 0 -and $_.CommandLine -notmatch '--type='}); $p | Select-Object ProcessId,ParentProcessId,SessionId,CommandLine | ConvertTo-Json -Compress"],
-  {encoding:'utf8',timeout:10000,env:{...process.env,ORNA_TEST_EDGE_PROFILE:profileDir}}).trim();
- const parsed=output?JSON.parse(output):[];
- const processes=Array.isArray(parsed)?parsed:[parsed];
- console.log('Test Edge root processes:',JSON.stringify(processes));
- assert.equal(processes.length,1,'expected exactly one test browser root process');
- const pid=processes[0].ProcessId;
- assert.ok(Number.isInteger(pid)&&pid>0);
- return pid;
+ assert.ok(child&&child.exitCode===null&&child.signalCode===null,'original browser must be running');
+ return child.pid;
+}
+async function launchEdge(){
+ await mkdir(profileDir,{recursive:true});
+ const executable=[process.env['ProgramFiles(x86)'],process.env.ProgramFiles,process.env.LOCALAPPDATA]
+  .filter(Boolean).map(base=>join(base,'Microsoft','Edge','Application','msedge.exe')).find(existsSync);
+ assert.ok(executable,'installed Edge executable missing');
+ child=spawn(executable,['--user-data-dir='+profileDir,'--remote-debugging-port=0','--no-first-run','--no-default-browser-check','--enable-logging=stderr','about:blank'],{stdio:['ignore','ignore','ignore']});
+ let port;
+ const deadline=Date.now()+30000;
+ while(Date.now()<deadline){
+  browserProcessId();
+  try{
+   const value=Number((await readFile(join(profileDir,'DevToolsActivePort'),'utf8')).split('\n')[0]);
+   if(value>0&&(await fetch('http://127.0.0.1:'+value+'/json/version',{signal:AbortSignal.timeout(1000)})).ok){port=value;break;}
+  }catch{}
+  await sleep(500);
+ }
+ assert.ok(port,'Edge CDP did not become ready');
+ browser=await chromium.connectOverCDP('http://127.0.0.1:'+port,{noDefaults:true});
+ console.log('Desktop Edge version',browser.version(),'PID',browserProcessId());
+ context=browser.contexts()[0];assert.ok(context);
+}
+async function stopEdge(){
+ if(browser){
+  const session=await browser.newBrowserCDPSession().catch(()=>null);
+  await session?.send('Browser.close').catch(()=>{});
+  await browser.close().catch(()=>{});
+ }
+ if(child){
+  const deadline=Date.now()+15000;
+  while(child.exitCode===null&&child.signalCode===null&&Date.now()<deadline)await sleep(250);
+  if(child.exitCode===null&&child.signalCode===null){child.kill();throw Error('test browser did not close normally');}
+ }
+ context=null;browser=null;child=null;
 }
 const expectedSources=['https://swordlab.dev/products/orna/download/*','https://assets.swordlab.dev/orna/crx/releases/*','https://'+account+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/releases/*'];
 // Edge's current policy UI uses ARIA rows and truncates long list values.
@@ -98,9 +127,7 @@ function run(name,expected){
 try{
  await download('authorize.cmd','authorize.cmd');await download('remove.cmd','remove.cmd');
  // A real branded Edge instance must be running before the registry changes.
- // Chromium headless mode has different singleton handoff semantics.
- // Exercise the actual desktop installation path, with no replacement context.
- context=await chromium.launchPersistentContext(profileDir,{channel:'msedge',headless:false,args:['--lang=en-US','--no-first-run','--no-default-browser-check']});
+ await launchEdge();
  const policy=await context.newPage();
  await policy.goto('edge://policy/');
  const reload=policy.getByRole('button',{name:/reload policies/i});
@@ -110,8 +137,10 @@ try{
  console.log('Before authorization',JSON.stringify(before));
  const originalPid=browserProcessId();
  const beforePages=context.pages().length;
+ const started=Date.now();
  const output=run('authorize.cmd',0);
- assert.match(output,/Refreshing running Edge instance/);
+ console.log('Authorization script elapsed ms',Date.now()-started);
+ assert.match(output,/Refreshing browser authorization/);
  assert.match(output,/Orna authorization complete/);
  const s=reg('query',sources),a=reg('query',allow);
  assert.equal(s.status,0);assert.equal(a.status,0);
@@ -124,7 +153,7 @@ try{
  assert.equal(browserProcessId(),originalPid,'authorization must not restart or replace Edge');
  assert.equal(context.pages().length,beforePages,'refresh must not open additional browser tabs');
  console.log('Live Edge policy refresh confirmed without restart:',JSON.stringify(effective));
- await context.close();context=null;
+ await stopEdge();
  run('authorize.cmd',0); // Idempotent.
  assert.equal(reg('query',sources).stdout,s.stdout);
  assert.equal(reg('query',allow).stdout,a.stdout);
@@ -140,7 +169,7 @@ try{
  assert.equal(reg('delete',allow,'/f').status,0);
  console.log('Actual generated authorization files passed Windows execution, repeat, conflict protection, and removal.');
 }finally{
- if(context)await context.close().catch(()=>{});
+ if(child)await stopEdge().catch(()=>{});
  // Keys were verified absent on this disposable runner before this test.
  for(const k of [sources,allow])if(!missing(k))execFileSync('reg.exe',['delete',k,'/f'],{stdio:'ignore'});
  await rm(dir,{recursive:true,force:true});
