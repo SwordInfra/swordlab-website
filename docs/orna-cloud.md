@@ -35,6 +35,19 @@ max 20 distinct records per request. No cross-user lookups. Account deletion
 removes rows; local record removal does not erase cloud copies. Confirmed Cloud Sync disable purges the account’s cloud data.
 PDF byte storage is not implemented yet. Its eventual rollout must extend the confirmed disable purge to private object storage.
 
+## Cloud data generation
+
+Both authenticated settings endpoints return a read-only `sync_generation`
+integer, scoped to the account. Migration 0016 establishes zero as the
+initial baseline for existing accounts and missing settings. Ordinary PDF
+preferences and settings revisions leave it unchanged. A successful
+confirmed disable increments it atomically with deleting the cloud progress
+and catalog; re-enabling retains that increment. Rejected/stale settings
+writes do not increment it. Clients must not mistake a preference change
+for a new cloud data generation. The field is groundwork for the client
+reconciliation change in Orna #203; it does not yet fence individual
+catalog/progress requests against an intervening reset.
+
 ## Wire protocol
 
 POST /api/orna/v1/progress/pull with {keys:[key,...]} returns

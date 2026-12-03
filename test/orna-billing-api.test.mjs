@@ -27,7 +27,7 @@ test('authenticated billing API isolates accounts, validates migration and prese
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for (const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean)) await db.prepare(stmt).run();
     };
-    for (const file of ['0001_auth.sql','0002_extension.sql','0004_orna_settings.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0012_orna_device_sessions.sql']) await migrate(file);
+    for (const file of ['0001_auth.sql','0002_extension.sql','0004_orna_settings.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0012_orna_device_sessions.sql','0016_orna_sync_generation.sql']) await migrate(file);
     const now=Date.now(), expires=new Date(now+3600000).toISOString(), env={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:'a'.repeat(32),BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()};
     for (const user of ['a','b']) {
       await db.prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();

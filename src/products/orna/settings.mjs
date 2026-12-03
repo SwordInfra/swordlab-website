@@ -32,8 +32,8 @@ export function validVersionedSettings(input){
   if(input.sync_mode==='off')return input.confirm_disable===true;
   return !Object.hasOwn(input,'confirm_disable')&&typeof input.sync_local_pdfs==='boolean'&&typeof input.store_online_pdfs==='boolean';
 }
-const settingsStatement=(db,userId)=>db.prepare('SELECT sync_mode,updated_at,sync_local_pdfs,store_online_pdfs,online_pdf_preference FROM orna_settings WHERE user_id=?').bind(userId);
-const response=(userId,row)=>({user_id:userId,sync_mode:row?.sync_mode||'off',sync_local_pdfs:row?.sync_local_pdfs===1,store_online_pdfs:row?.store_online_pdfs===1,online_pdf_preference:row?.online_pdf_preference||'source',updated_at:row?.updated_at??null,providers});
+const settingsStatement=(db,userId)=>db.prepare('SELECT sync_mode,updated_at,sync_local_pdfs,store_online_pdfs,online_pdf_preference,sync_generation FROM orna_settings WHERE user_id=?').bind(userId);
+const response=(userId,row)=>({user_id:userId,sync_mode:row?.sync_mode||'off',sync_local_pdfs:row?.sync_local_pdfs===1,store_online_pdfs:row?.store_online_pdfs===1,online_pdf_preference:row?.online_pdf_preference||'source',updated_at:row?.updated_at??null,sync_generation:row?.sync_generation??0,providers});
 export async function getSettings(db,userId){return response(userId,await settingsStatement(db,userId).first());}
 export async function setSettings(db,userId,input,now=Date.now()){
   if(!validSettings(input))throw Error('Unsupported settings');
@@ -46,7 +46,7 @@ export async function setSettings(db,userId,input,now=Date.now()){
     const active="EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud' AND updated_at=?)";
     const deletes=['orna_progress','orna_library','orna_library_state'].map(table=>
       db.prepare('DELETE FROM '+table+' WHERE user_id=? AND '+active).bind(userId,userId,version));
-    const update=db.prepare(`UPDATE orna_settings SET sync_mode='off',updated_at=MAX(updated_at+1,?),
+    const update=db.prepare(`UPDATE orna_settings SET sync_mode='off',updated_at=MAX(updated_at+1,?),sync_generation=sync_generation+1,
       sync_local_pdfs=COALESCE(?,sync_local_pdfs),store_online_pdfs=COALESCE(?,store_online_pdfs),online_pdf_preference=COALESCE(?,online_pdf_preference)
       WHERE user_id=? AND sync_mode='orna_cloud' AND updated_at=?`)
       .bind(now,local===undefined?null:Number(local),online===undefined?null:Number(online),preference??null,userId,version);
