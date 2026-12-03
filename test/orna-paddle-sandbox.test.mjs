@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
-import {createSandboxCheckout,processSandboxWebhook,verifyPaddleSignature,sandboxStatus,sandboxPageRequest,checkSandboxCatalog,recoverSandboxCheckout} from '../src/products/orna/paddle-sandbox.mjs';
+import {createSandboxCheckout,processSandboxWebhook,verifyPaddleSignature,sandboxStatus,sandboxPageRequest,checkSandboxCatalog,recoverSandboxCheckout,previewSandboxPlanChange,applySandboxPlanChange,createSandboxPortal,syncSandboxSubscription} from '../src/products/orna/paddle-sandbox.mjs';
 import worker from '../src/index.mjs';
 
 const secret='sandbox-webhook-test-secret';
@@ -167,5 +167,77 @@ test('catalog uses real Workers fetch with deployment compatibility date and ref
     calls.length=0;redirectPlus=true;
     assert.deepEqual(await (await mf.dispatchFetch('https://test.invalid/')).json(),{plus:{ok:false,error:'sandbox_provider_unexpected_redirect'},pro:{ok:true}});
     assert.deepEqual(calls.sort(),['https://sandbox-api.paddle.com/prices/pri_plus','https://sandbox-api.paddle.com/prices/pri_pro']);
+  }finally{await mf.dispose();}
+});
+
+
+test('sandbox management: authenticated portal, quoted two-way changes, failure, cancellation and sync',async()=>{
+  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'management'},compatibilityDate:'2026-11-28'}));
+  try{
+    const db=await mf.getD1Database('AUTH_DB'),env={...envConfig,AUTH_DB:db};
+    for(const file of ['0001_auth.sql','0013_orna_billing.sql','0015_orna_paddle_sandbox.sql','0016_orna_paddle_sandbox_management.sql']){
+      const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
+      for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
+    }
+    for(const user of ['a','b'])await db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',now,now).run();
+    await db.prepare("INSERT INTO orna_paddle_sandbox_checkout(user_id,attempt_id,requested_plan,transaction_id,customer_id,subscription_id,plan,status,period_start_at,period_end_at,provider_updated_at,created_at) VALUES ('a','attempt','plus','txn_test','ctm_test','sub_test','plus','active',?,?,?,?)").bind(now-1000,now+86400000,now,now).run();
+    let plan='plus',version=now,status='active',scheduled=null,charge='250',fail=false,uncertain=false,patches=0,unsafePortal=false,periodEnd=now+86400000;
+    const priceId=p=>'pri_'+p;
+    const snapshot=(p=plan)=>({id:'sub_test',customer_id:'ctm_test',status,collection_mode:'automatic',currency_code:'USD',items:[{price:{id:priceId(p)},quantity:1}],updated_at:new Date(version).toISOString(),current_billing_period:status==='canceled'?null:{starts_at:new Date(now-1000).toISOString(),ends_at:new Date(periodEnd).toISOString()},scheduled_change:scheduled});
+    const provider=async(url,options={})=>{
+      const u=new URL(url);assert.equal(u.origin,'https://sandbox-api.paddle.com');
+      assert.equal(options.headers.Authorization,'Bearer '+envConfig.PADDLE_SANDBOX_API_KEY);
+      const body=options.body?JSON.parse(options.body):null;
+      if(u.pathname==='/customers/ctm_test/portal-sessions'){
+        assert.deepEqual(body,{subscription_ids:['sub_test']});
+        return Response.json({data:{customer_id:'ctm_test',urls:{general:{overview:unsafePortal?'https://customer-portal.paddle.com/cpl_example?token=fixture':'https://sandbox-customer-portal.paddle.com/cpl_example?token=fixture'}}}});
+      }
+      if(u.pathname.startsWith('/prices/')){const p=u.pathname.endsWith('plus')?'plus':'pro';return Response.json({data:{id:priceId(p),status:'active',unit_price:{amount:p==='plus'?'500':'1000',currency_code:'USD'},billing_cycle:{interval:'month',frequency:1},trial_period:null}});}
+      assert.ok(u.pathname==='/subscriptions/sub_test'||u.pathname==='/subscriptions/sub_test/preview');
+      if(options.method==='GET')return Response.json({data:snapshot()});
+      assert.equal(options.method,'PATCH');
+      const target=body.items[0].price_id.slice(4);assert.deepEqual(body,{items:[{price_id:priceId(target),quantity:1}],proration_billing_mode:'prorated_immediately',on_payment_failure:'prevent_change'});
+      if(u.pathname.endsWith('/preview'))return Response.json({data:{...snapshot(target),update_summary:{result:{action:target==='pro'?'charge':'credit',amount:target==='pro'?charge:'-125',currency_code:'USD'}}}});
+      patches++;
+      if(uncertain)throw new DOMException('lost response','TimeoutError');
+      if(fail)return Response.json({error:{code:'subscription_payment_failed'}},{status:400});
+      plan=target;version++;return Response.json({data:snapshot()});
+    };
+    await assert.rejects(createSandboxPortal(env,'b',provider),/sandbox_subscription_required/);
+    assert.equal((await createSandboxPortal(env,'a',provider)).url,'https://sandbox-customer-portal.paddle.com/cpl_example?token=fixture');
+    unsafePortal=true;await assert.rejects(createSandboxPortal(env,'a',provider),/sandbox_portal_response/);unsafePortal=false;
+    const quote=await previewSandboxPlanChange(env,'a','pro',provider);
+    assert.equal(quote.amount_cents,250);assert.equal(quote.action,'charge');assert.equal(quote.from,'plus');assert.equal(quote.to,'pro');assert.equal(patches,0);
+    charge='251';await assert.rejects(applySandboxPlanChange(env,'a',quote,provider),/sandbox_quote_changed/);assert.equal(patches,0);
+    charge='250';fail=true;await assert.rejects(applySandboxPlanChange(env,'a',quote,provider),/sandbox_/);assert.equal((await sandboxStatus(env,'a')).checkout.plan,'plus');
+    fail=false;assert.equal((await applySandboxPlanChange(env,'a',quote,provider)).plan,'pro');
+    assert.equal((await sandboxStatus(env,'a')).checkout.effective_plan,'pro');
+    await assert.rejects(applySandboxPlanChange(env,'a',quote,provider),/sandbox_/);
+    const down=await previewSandboxPlanChange(env,'a','plus',provider);assert.equal(down.action,'credit');assert.equal(down.amount_cents,125);
+    assert.equal((await applySandboxPlanChange(env,'a',down,provider)).plan,'plus');
+    scheduled={action:'cancel'};version++;assert.equal((await syncSandboxSubscription(env,'a',provider)).cancel_at_period_end,true);
+    await assert.rejects(previewSandboxPlanChange(env,'a','pro',provider),/sandbox_change_not_available/);
+    scheduled=null;version++;status='past_due';assert.equal((await syncSandboxSubscription(env,'a',provider)).effective_plan,'free');
+    status='active';version++;assert.equal((await syncSandboxSubscription(env,'a',provider)).effective_plan,'plus');
+    const next=await previewSandboxPlanChange(env,'a','pro',provider);uncertain=true;await assert.rejects(applySandboxPlanChange(env,'a',next,provider),/sandbox_provider_timeout/);
+    uncertain=false;await assert.rejects(applySandboxPlanChange(env,'a',next,provider),/sandbox_change_pending/);
+    plan='pro';version++;await syncSandboxSubscription(env,'a',provider);
+    assert.equal((await db.prepare('SELECT count(*) AS n FROM orna_paddle_sandbox_changes').first()).n,1);
+    await db.prepare('UPDATE orna_paddle_sandbox_changes SET created_at=? WHERE user_id=?').bind(Date.now()-180000,'a').run();
+    await syncSandboxSubscription(env,'a',provider);
+    const back=await previewSandboxPlanChange(env,'a','plus',provider);assert.equal((await applySandboxPlanChange(env,'a',back,provider)).plan,'plus');
+    periodEnd+=30*86400000;version++;assert.equal((await processSandboxWebhook(await webhook({event_id:'evt_renewal',event_type:'subscription.updated',data:{id:'sub_test'}}),env,provider)).status,200);
+    assert.equal((await sandboxStatus(env,'a')).checkout.period_end_at,periodEnd);
+    status='canceled';version++;assert.equal((await syncSandboxSubscription(env,'a',provider)).effective_plan,'free');
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_subscriptions').first()).n,0);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_trials').first()).n,0);
+    const root='https://swordlab.dev/admin/orna/preview/paddle/';
+    assert.equal((await sandboxPageRequest(new Request(root+'portal',{method:'POST'}),env,null,provider)).status,401);
+    assert.equal((await sandboxPageRequest(new Request(root+'portal',{method:'POST',headers:{origin:'https://evil.test'}}),env,'a',provider)).status,403);
+    for(const op of ['portal','sync','change-preview','change-plan']){
+      assert.equal((await worker.fetch(new Request(root+op,{method:'POST',headers:{origin:'https://swordlab.dev'}}),{...env,ADMIN_ACCESS_TEAM_DOMAIN:'https://test.cloudflareaccess.com',ADMIN_ACCESS_AUD:'a'.repeat(64)},{})).status,403);
+      assert.equal((await sandboxPageRequest(new Request(root+op),env,'a',provider)).status,405);
+    }
+    assert.equal((await sandboxPageRequest(new Request(root+'change-plan',{method:'POST',headers:{origin:'https://swordlab.dev','Content-Type':'application/json'},body:JSON.stringify({quote:back,confirm:false})}),env,'a',provider)).status,400);
   }finally{await mf.dispose();}
 });
