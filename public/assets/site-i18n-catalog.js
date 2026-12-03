@@ -1,6 +1,12 @@
 // English source strings with localized application copy. Product names and system identifiers remain unchanged.
 globalThis.SwordLabTranslations = {
   "zh-CN": {
+    "example.com/design.pdf": "example.com/design.pdf",
+    "example.com/quiet-web": "example.com/quiet-web",
+    "example.com/field-notes": "example.com/field-notes",
+    "✎": "✎",
+    "All categories": "全部类别",
+    "Search records": "搜索记录",
     "SwordLab creates software designed with humanity. Discover our products, starting with Orna.": "SwordLab 用心打造以人为本的软件，从 Orna 开始，探索更自在的数字生活。",
     "SwordLab - Software, designed with humanity": "SwordLab — 以人为本，设计有温度",
     "Skip to content": "跳至正文",
@@ -551,6 +557,12 @@ globalThis.SwordLabTranslations = {
     ".": "。"
   },
   "zh-TW": {
+    "example.com/design.pdf": "example.com/design.pdf",
+    "example.com/quiet-web": "example.com/quiet-web",
+    "example.com/field-notes": "example.com/field-notes",
+    "✎": "✎",
+    "All categories": "所有類別",
+    "Search records": "搜尋記錄",
     "SwordLab creates software designed with humanity. Discover our products, starting with Orna.": "SwordLab 用心打造以人為本的軟體，從 Orna 開始，探索更自在的數字生活。",
     "SwordLab - Software, designed with humanity": "SwordLab — 以人為本，設計有溫度",
     "Skip to content": "跳至正文",
@@ -1101,6 +1113,12 @@ globalThis.SwordLabTranslations = {
     ".": "。"
   },
   "ja": {
+    "example.com/design.pdf": "example.com/design.pdf",
+    "example.com/quiet-web": "example.com/quiet-web",
+    "example.com/field-notes": "example.com/field-notes",
+    "✎": "✎",
+    "All categories": "すべてのカテゴリー",
+    "Search records": "記録を検索",
     "SwordLab creates software designed with humanity. Discover our products, starting with Orna.": "SwordLab は人を中心に考えたソフトウェアを設計します。まずは Orna から、私たちの製品をご覧ください。",
     "SwordLab - Software, designed with humanity": "SwordLab - 人を中心に考えたソフトウェア",
     "Skip to content": "本文へ移動",

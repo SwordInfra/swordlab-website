@@ -40,6 +40,23 @@ export async function testSiteLocales(browser,url) {
     assert.equal(await page.locator('#brand-story-title').textContent(),'每一页，皆有迹可循');
     assert.match(await page.locator('.brand-story-copy p').first().textContent(),/《第二次莫伊图拉之战》。$/);
     assert.doesNotMatch(await page.locator('#availability').textContent(),/商店链接/);
+    assert.equal(await page.locator('.preview-sidebar .preview-active').textContent(),'▤我的记录');
+    assert.equal(await page.locator('.preview-record-actions .preview-read').first().textContent(),'阅读 ↗');
+    for(const width of [1440,768,375,320]){
+      await page.setViewportSize({width,height:900});
+      for(const lang of ['en','zh-CN','zh-TW','ja']){
+        await picker.selectOption(lang);
+        const clipped=await page.locator('.preview-library').evaluate(el=>{
+          const bounds=el.getBoundingClientRect();
+          return [...el.querySelectorAll('.preview-header-actions,.preview-sidebar,.tabs,.preview-filters,.record,.preview-record-actions,.preview-pagination')].some(node=>{
+            const rect=node.getBoundingClientRect();
+            return rect.left<bounds.left-1||rect.right>bounds.right+1||rect.bottom>bounds.bottom+1||node.scrollWidth>node.clientWidth+1;
+          });
+        });
+        assert.equal(clipped,false,'Preview overflow at '+width+' / '+lang);
+      }
+    }
+    await page.setViewportSize({width:768,height:900});
     await picker.selectOption('en');
     assert.equal(await label.textContent(),'English');
     assert.equal(await page.locator('#brand-story-title').textContent(),'Every page. Remembered.');
