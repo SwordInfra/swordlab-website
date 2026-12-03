@@ -85,15 +85,21 @@ test('Windows authorization download rejects HTTP errors, HTML, wrong filename a
 });
 
 
-test('Windows authorization uses the native-accepted current-user policy refresh and verifies registry values',()=>{
- const {apply,remove}=windowsAuthorizationCommands({id,account});
- assert.match(apply,/gpupdate\.exe.*\/target:user \/force \/wait:30/);
- assert.ok(apply.indexOf('gpupdate.exe')<apply.indexOf('Orna authorization complete.'));
- assert.match(apply,/\$LASTEXITCODE -ne 0/);
- assert.match(apply,/Start-Sleep -Seconds 15/);
- assert.match(apply,/Exact.*policy.*Orna authorization complete/);
- assert.doesNotMatch(apply,/--refresh-platform-policy|Start-Process|\/logoff|\/boot|Stop-Process|Restart-Computer|--remote-debugging/);
- assert.doesNotMatch(remove,/gpupdate/);
+test('Windows authorization refreshes after the registry writer has exited, then verifies in a fresh process',()=>{
+ const {apply,remove,verify}=windowsAuthorizationCommands({id,account});
+ const body=windowsAuthorizationFile({id,account},'apply');
+ const lines=body.split('\r\n');
+ const writeIndex=lines.findIndex(line=>line.includes(apply));
+ const refreshIndex=lines.findIndex(line=>line.includes('gpupdate.exe'));
+ const verifyIndex=lines.findIndex(line=>line.includes(verify));
+ assert.ok(writeIndex>=0&&refreshIndex>writeIndex&&verifyIndex>refreshIndex);
+ assert.match(lines[refreshIndex],/gpupdate\.exe" \/target:user \/force \/wait:30 <nul$/);
+ assert.match(lines[refreshIndex+1],/^if errorlevel 1/);
+ assert.match(verify,/Start-Sleep -Seconds 15/);
+ assert.match(verify,/Exact.*policy.*Orna authorization complete/);
+ assert.doesNotMatch(apply,/gpupdate|Orna authorization complete/);
+ assert.doesNotMatch(body,/--refresh-platform-policy|Start-Process|\/logoff|\/boot|Stop-Process|Restart-Computer|--remote-debugging/);
+ assert.doesNotMatch(windowsAuthorizationFile({id,account},'remove'),/gpupdate/);
 });
 test('native refresh acceptance uses a normally launched desktop Edge and preserves process identity',()=>{
  const harness=readFileSync(new URL('../scripts/windows-authorization-test.mjs',import.meta.url),'utf8');

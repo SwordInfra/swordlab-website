@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync,spawnSync,spawn} from 'node:child_process';
 import {mkdtemp,writeFile,rm,mkdir,readFile} from 'node:fs/promises';
-import {existsSync} from 'node:fs';
+import {existsSync,openSync,closeSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
@@ -21,6 +21,8 @@ const reg=(...args)=>spawnSync('reg.exe',args,{encoding:'utf8',timeout:10000});
 const missing=key=>reg('query',key).status!==0;
 assert.ok(missing(sources)&&missing(allow),'runner already has policy; refusing test');
 const dir=await mkdtemp(join(tmpdir(),'orna-auth-'));
+const evidence=join(process.cwd(),'artifacts','windows-authorization');
+await mkdir(evidence,{recursive:true});
 let context,browser,child;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const profileDir=join(dir,'edge-profile');
@@ -36,7 +38,10 @@ async function launchEdge(){
  const executable=[process.env['ProgramFiles(x86)'],process.env.ProgramFiles,process.env.LOCALAPPDATA]
   .filter(Boolean).map(base=>join(base,'Microsoft','Edge','Application','msedge.exe')).find(existsSync);
  assert.ok(executable,'installed Edge executable missing');
- child=spawn(executable,['--user-data-dir='+profileDir,'--remote-debugging-port=0','--no-first-run','--no-default-browser-check','--enable-logging=stderr','about:blank'],{stdio:['ignore','ignore','ignore']});
+ const log=openSync(join(evidence,'browser.log'),'a');
+ try{
+  child=spawn(executable,['--user-data-dir='+profileDir,'--remote-debugging-port=0','--no-first-run','--no-default-browser-check','--enable-logging=stderr','--vmodule=policy_loader_win=2,async_policy_loader=2','about:blank'],{stdio:['ignore',log,log]});
+ }finally{closeSync(log);}
  let port;
  const deadline=Date.now()+30000;
  while(Date.now()<deadline){
@@ -66,52 +71,127 @@ async function stopEdge(){
  context=null;browser=null;child=null;
 }
 const expectedSources=['https://swordlab.dev/products/orna/download/*','https://assets.swordlab.dev/orna/crx/releases/*','https://'+account+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/releases/*'];
-// Edge's current policy UI uses ARIA rows and truncates long list values.
-// Read the complete expanded value and the effective status, not a registry
-// value or a substring of an unrelated policy.
-async function effectiveRows(page){
- return page.evaluate(()=>{
-  const names=['ExtensionInstallSources','ExtensionInstallAllowlist'];
-  const rows=[];
-  const parse=text=>{try{const value=JSON.parse(text);return Array.isArray(value)&&value.every(x=>typeof x==='string')?value:null;}catch{return null;}};
-  for(const row of document.querySelectorAll('#chrome-table [role="row"]')){
-   const name=row.querySelector(':scope > [role="rowheader"]')?.textContent.trim();
-   if(!names.includes(name))continue;
-   const cells=[...row.querySelectorAll(':scope > [role="cell"]')];
+// Keep the policy-page reader aligned with Orna's native acceptance (#174).
+function readPolicyRows(doc=globalThis.document){
+ const names=new Set(['ExtensionInstallSources','ExtensionInstallAllowlist']);
+ const rows=[];
+ function parse(value){
+  if(typeof value==='string'){try{value=JSON.parse(value);}catch{return null;}}
+  return Array.isArray(value)&&value.every(v=>typeof v==='string')?Array.from(value):null;
+ }
+ function visit(root){
+  for(const row of root.querySelectorAll('policy-row, .policy-data')){
+   const content=row.shadowRoot||row;
+   const summary=content.querySelector('.policy.row')||content.querySelector('.policy')||content;
+   const label=summary.querySelector('#name')||summary.querySelector('.name');
+   const model=row.policy||row.policy_;
+   const name=label?.textContent.trim()||model?.name;
+   if(!names.has(name))continue;
+   const field=selector=>summary.querySelector(selector)?.textContent.trim()||'';
+   let value=model?.name===name?parse(model.value):null;
+   if(!value){
+    const detail=content.querySelector('.value.row > .value')||content.querySelector('.expanded .value');
+    value=parse(detail?.textContent.trim());
+   }
+   // The short summary is usable only if it is itself complete JSON.
+   if(!value)value=parse(field('.value'));
+   if(!value){
+    const toggle=summary.querySelector('.toggle')||summary.querySelector('button[aria-expanded="false"]')||summary.querySelector('[aria-label="Show More"]')||summary.querySelector('[aria-label="Show more"]')||summary.querySelector('.show-more');
+    if(toggle&&row.expanded!==true&&row.getAttribute('expanded')===null)toggle.click();
+   }
+   rows.push({name,value,source:field('.source'),scope:field('.scope'),level:field('.level'),status:field('.messages')||field('.status')});
+  }
+  // Edge 158 uses a React-rendered ARIA table rather than policy-row.
+  // Match the real browser's row headers and columns; the title and summary
+  // are both truncated. Expanded details must belong to this exact row.
+  for(const row of root.querySelectorAll('#chrome-table [role="row"]')){
+   const header=row.querySelector(':scope > [role="rowheader"]');
+   const name=header?.textContent.trim();
+   if(!names.has(name))continue;
+   const cells=Array.from(row.querySelectorAll(':scope > [role="cell"]'));
    if(cells.length<6)continue;
    const summary=cells[0].textContent.trim();
    let value=parse(summary);
-   if(!value&&summary.endsWith('…')){
-    const prefix=summary.slice(0,-1);
-    for(let el=row;el&&!value;el=el.nextElementSibling){
-     if(el!==row&&(el.matches('.entry')||el.querySelector('[role="rowheader"] a[title^="ExtensionInstall"]')))break;
+   if(!value){
+    const prefix=summary.endsWith('…')?summary.slice(0,-1):null;
+    const candidate=el=>{
+     if(!el||!prefix)return null;
      for(const node of [el,...el.querySelectorAll('*')]){
       const parsed=parse(node.textContent.trim());
-      if(parsed&&JSON.stringify(parsed).startsWith(prefix)){value=parsed;break;}
+      if(parsed&&JSON.stringify(parsed).startsWith(prefix))return parsed;
      }
+     return null;
+    };
+    // Scan this row and its expanded siblings, stopping at the next
+    // policy row. A value from an unrelated policy is never accepted.
+    value=candidate(row);
+    for(let detail=row.nextElementSibling;!value&&detail;detail=detail.nextElementSibling){
+     if(detail.matches('.entry')||detail.querySelector('[role="rowheader"] a[title^="ExtensionInstall"]'))break;
+     if(detail.matches('[role="row"]')&&names.has(detail.querySelector('[role="rowheader"]')?.textContent.trim()))break;
+     value=candidate(detail);
     }
-    if(!value)cells[5].querySelector('button[aria-label="Show more for '+name+'"]')?.click();
+    if(!value){
+     const toggle=cells[5].querySelector('button[aria-label="Show more for '+name+'"]');
+     if(toggle)toggle.click();
+    }
    }
    rows.push({name,value,source:cells[1].textContent.trim(),scope:cells[2].textContent.trim(),level:cells[3].textContent.trim(),status:cells[4].textContent.trim()});
   }
-  return rows;
- });
+  for(const el of root.querySelectorAll('*'))if(el.shadowRoot)visit(el.shadowRoot);
+ }
+ visit(doc);
+ return rows;
 }
+async function effectiveRows(page){return page.evaluate(readPolicyRows);}
 function matchesPolicy(rows,name,expected){
  const selected=rows.filter(row=>row.name===name);
  if(selected.length!==1)return false;
  const row=selected[0];
  return row.source==='Platform'&&row.scope==='Current user'&&row.level==='Mandatory'&&row.status==='OK'&&Array.isArray(row.value)&&row.value.length===expected.length&&expected.every(x=>row.value.includes(x));
 }
+const ready=rows=>matchesPolicy(rows,'ExtensionInstallSources',expectedSources)&&matchesPolicy(rows,'ExtensionInstallAllowlist',[id]);
+async function snapshot(page,name){
+ const rows=await effectiveRows(page);
+ await writeFile(join(evidence,name+'.json'),JSON.stringify(rows,null,2));
+ await writeFile(join(evidence,name+'.html'),await page.content());
+ await page.screenshot({path:join(evidence,name+'.png')}).catch(()=>{});
+ return rows;
+}
 async function waitPolicy(page){
  const deadline=Date.now()+3000;
  let rows;
  do{
   rows=await effectiveRows(page);
-  if(matchesPolicy(rows,'ExtensionInstallSources',expectedSources)&&matchesPolicy(rows,'ExtensionInstallAllowlist',[id]))return rows;
-  await new Promise(r=>setTimeout(r,500));
+  if(ready(rows))return rows;
+  await sleep(500);
  }while(Date.now()<deadline);
+ // Keep the actual acceptance strict. A later diagnostic cannot pass it.
+ await snapshot(page,'at-deadline');
  throw Error('Live Edge policy refresh not confirmed at authorization completion: '+JSON.stringify(rows));
+}
+async function diagnose(page){
+ // This is failure-only evidence, never a recovery that passes the test.
+ const started=Date.now();
+ try{
+  const fresh=await context.newPage();
+  try{
+   await fresh.goto('edge://policy/');
+   await fresh.getByRole('button',{name:/reload policies/i}).waitFor({timeout:10000});
+   console.log('Fresh policy view (no manual refresh):',JSON.stringify(await snapshot(fresh,'fresh-policy-view')));
+  }finally{await fresh.close();}
+  const direct=spawnSync('gpupdate.exe',['/target:user','/force','/wait:30'],{encoding:'utf8',timeout:45000,stdio:['ignore','pipe','pipe']});
+  console.log('Independent gpupdate control:',direct.status,direct.stdout,direct.stderr);
+  await writeFile(join(evidence,'gpupdate-control.json'),JSON.stringify({status:direct.status,stdout:direct.stdout,stderr:direct.stderr},null,2));
+  const until=Date.now()+60000;
+  let rows;
+  do{
+   rows=await effectiveRows(page);
+   if(ready(rows))break;
+   await sleep(1000);
+  }while(Date.now()<until);
+  console.log('Independent refresh control, elapsed ms:',Date.now()-started,JSON.stringify(rows));
+  await snapshot(page,'independent-refresh-control');
+ }catch(error){console.log('Diagnostic control failed:',error.message);}
 }
 async function download(route,name){
  const r=await crxInstallRelease(new Request('https://swordlab.dev/api/products/orna/install/crx/windows/'+route),env);
@@ -132,7 +212,7 @@ try{
  await policy.goto('edge://policy/');
  const reload=policy.getByRole('button',{name:/reload policies/i});
  await reload.waitFor({timeout:15000});
- const before=await effectiveRows(policy);
+ const before=await snapshot(policy,'before-authorization');
  assert.ok(!matchesPolicy(before,'ExtensionInstallAllowlist',[id]),'authorization must start absent');
  console.log('Before authorization',JSON.stringify(before));
  const originalPid=browserProcessId();
@@ -140,15 +220,19 @@ try{
  const started=Date.now();
  const output=run('authorize.cmd',0);
  console.log('Authorization script elapsed ms',Date.now()-started);
+ await writeFile(join(evidence,'authorization-output.txt'),output);
  assert.match(output,/Refreshing browser authorization/);
  assert.match(output,/Orna authorization complete/);
  const s=reg('query',sources),a=reg('query',allow);
  assert.equal(s.status,0);assert.equal(a.status,0);
  for(const source of ['https://swordlab.dev/products/orna/download/*','https://assets.swordlab.dev/orna/crx/releases/*','https://'+account+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/releases/*'])assert.ok(s.stdout.includes(source));
  assert.ok(a.stdout.includes(id));
+ await writeFile(join(evidence,'registry.json'),JSON.stringify({sources:s.stdout,allowlist:a.stdout},null,2));
  // Do not click Reload policies, reopen the page, or restart Edge: verify
  // that the downloaded command itself notified the already-running browser.
- const effective=await waitPolicy(policy);
+ let effective;
+ try{effective=await waitPolicy(policy);}catch(error){await diagnose(policy);throw error;}
+ await snapshot(policy,'effective-policy');
  assert.ok(!policy.isClosed());
  assert.equal(browserProcessId(),originalPid,'authorization must not restart or replace Edge');
  assert.equal(context.pages().length,beforePages,'refresh must not open additional browser tabs');

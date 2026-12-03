@@ -58,12 +58,10 @@ export function windowsAuthorizationCommands({id,account}){
   "foreach($name in @('ExtensionInstallSources','ExtensionInstallAllowlist')){$path=$base+'\\'+$name;$machine=$lm.OpenSubKey($path);if($machine){$machine.Close();throw 'Existing machine policy. Ask your administrator.'};$parent=$lm.OpenSubKey($base);if($parent){$direct=$parent.GetValueNames() -contains $name;$parent.Close();if($direct){throw 'Conflicting machine policy.'}};$parent=$cu.OpenSubKey($base);if($parent){$direct=$parent.GetValueNames() -contains $name;$parent.Close();if($direct){throw 'Conflicting user policy.'}};$key=$cu.OpenSubKey($path);if($key){try{if(-not (Exact $key $policy[$name])){throw 'Conflicting existing Edge policy. No changes made.'}}finally{$key.Close()}}else{$pending+=$name}}",
   "$created=@()",
   "try{foreach($name in $pending){$path=$base+'\\'+$name;$existing=$cu.OpenSubKey($path);if($existing){$existing.Close();throw 'Policy changed during authorization.'};$key=$cu.CreateSubKey($path);$created+=$name;try{if($key.ValueCount -ne 0 -or $key.SubKeyCount -ne 0){throw 'Policy changed during authorization.'};for($i=0;$i -lt $policy[$name].Count;$i++){$key.SetValue([string]($i+1),$policy[$name][$i],[Microsoft.Win32.RegistryValueKind]::String)}}finally{$key.Close()}}}catch{foreach($name in $created){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){$safe=$key.SubKeyCount -eq 0;foreach($n in $key.GetValueNames()){$i=0;if(-not [int]::TryParse($n,[ref]$i) -or $i -lt 1 -or $i -gt $policy[$name].Count -or $key.GetValue($n) -cne $policy[$name][$i-1]){$safe=$false}};$key.Close();if($safe){$cu.DeleteSubKey($path,$false)}}};throw}",
-  "Write-Host 'Refreshing browser authorization...'",
-  // Match the native Windows Edge acceptance in Orna #174: refresh user
-  // Group Policy without elevation, logoff or reboot. Policy application
-  // in the running browser is asynchronous; allow propagation to settle.
-  "'N' | & (Join-Path ([Environment]::SystemDirectory) 'gpupdate.exe') /target:user /force /wait:30",
-  "if($LASTEXITCODE -ne 0){throw 'Policy refresh failed. Open edge://policy in Edge and click Reload policies before installing Orna.'}",
+ ];
+ const verify=[
+  // The registry writer has exited and gpupdate has finished in its own
+  // process, matching the native acceptance. Allow policy propagation.
   "Start-Sleep -Seconds 15",
   "foreach($name in @('ExtensionInstallSources','ExtensionInstallAllowlist')){$key=$cu.OpenSubKey($base+'\\'+$name);try{if(-not (Exact $key $policy[$name])){throw 'Authorization changed during policy refresh. Ask your administrator.'}}finally{if($key){$key.Close()}}}",
   "Write-Host 'Orna authorization complete.'",
@@ -74,13 +72,24 @@ export function windowsAuthorizationCommands({id,account}){
   "Write-Host 'Orna authorization removed.'",
  ];
  const command=parts=>'& { '+[...common,...parts].join('; ')+' }';
- return {apply:command(apply),remove:command(remove)};
+ return {apply:command(apply),verify:command(verify),remove:command(remove)};
 }
 export function windowsAuthorizationFile(metadata,action){
  if(action!=='apply'&&action!=='remove')throw Error('Invalid authorization action');
- const command=windowsAuthorizationCommands(metadata)[action];
- if(/["%\r\n]/.test(command))throw Error('Invalid authorization command');
- return ['@echo off','title Orna authorization - SwordLab','echo SwordLab - Orna','echo.', '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "'+command+'"','if errorlevel 1 (','  echo.','  echo Authorization could not be completed. No conflicting policies should be overwritten.','  pause','  exit /b 1',')','echo.','echo Return to the Orna installation page.','timeout /t 3 /nobreak >nul','exit /b 0',''].join('\r\n');
+ const commands=windowsAuthorizationCommands(metadata);
+ const ps=command=>{
+  if(/["%\r\n]/.test(command))throw Error('Invalid authorization command');
+  return '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "'+command+'"';
+ };
+ const failed=['if errorlevel 1 (','  echo.','  echo Authorization could not be completed. No conflicting policies should be overwritten.','  pause','  exit /b 1',')'];
+ const lines=['@echo off','title Orna authorization - SwordLab','echo SwordLab - Orna','echo.',ps(commands[action]),...failed];
+ if(action==='apply')lines.push(
+  'echo Refreshing browser authorization...',
+  '"%SystemRoot%\\System32\\gpupdate.exe" /target:user /force /wait:30 <nul',
+  'if errorlevel 1 (','  echo Policy refresh failed. Open edge://policy in Edge and click Reload policies before installing Orna.','  pause','  exit /b 1',')',
+  ps(commands.verify),...failed
+ );
+ return [...lines,'echo.','echo Return to the Orna installation page.','timeout /t 3 /nobreak >nul 2>nul','exit /b 0',''].join('\r\n');
 }
 export async function readWindowsAuthorization(response,metadata,action){
  const filename=action==='remove'?'Orna-remove-authorization.cmd':'Orna-authorize.cmd';
