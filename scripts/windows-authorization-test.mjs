@@ -28,7 +28,7 @@ const evidence=join(process.cwd(),'artifacts','windows-authorization');
 await mkdir(evidence,{recursive:true});
 let context,browser,child,edgeExecutable;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const profileDir=join(dir,'edge-profile');
+const profileDir=join(dir,'edge profile with spaces');
 // Mirror the successful Orna #174 desktop startup: launch the genuine
 // browser normally, then attach for observation only. No Playwright default
 // startup flags, headless mode, policy reload, or browser replacement.
@@ -297,45 +297,59 @@ try{
  assert.ok(!matchesPolicy(before,'ExtensionInstallAllowlist',[id]),'authorization must start absent');
  console.log('Before authorization',JSON.stringify(before));
  const originalPid=browserProcessId();
- // The script must navigate to the policy UI itself. A regular installation
- // tab is active; the original policy tab remains only a read-only observer.
+ // The original policy tab is a read-only CI observer. The installation
+ // tab remains active; the authorization script may not open any page.
  const install=await context.newPage();
  await install.route('https://swordlab.dev/products/orna/download/',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><title>Install Orna</title><h1>Install Orna</h1>'}));
  await install.goto('https://swordlab.dev/products/orna/download/');
  await install.bringToFront();
  const beforePages=context.pages().length;
+ const originalPages=new Set(context.pages());
+ const observer=await browser.newBrowserCDPSession();
+ await observer.send('Target.setDiscoverTargets',{discover:true});
+ const initialTargets=new Set((await observer.send('Target.getTargets')).targetInfos.map(t=>t.targetId));
+ const newTargets=[],newPages=[];
+ observer.on('Target.targetCreated',({targetInfo:t})=>{if(t.type==='page'&&!initialTargets.has(t.targetId))newTargets.push({id:t.targetId,url:t.url});});
+ context.on('page',p=>newPages.push(p.url()));
  const started=Date.now();
- context.on('page',p=>{console.log('Native window attached during authorization',p.url());p.on('framenavigated',frame=>{if(frame===p.mainFrame())console.log('Native window navigated',frame.url());});});
  let output;
  try{output=await run('authorize.cmd',0);}catch(error){await diagnose(policy);throw error;}
  console.log('Authorization script elapsed ms',Date.now()-started);
  await writeFile(join(evidence,'authorization-output.txt'),output);
  assert.match(output,/Refreshing browser authorization/);
- assert.match(output,/Edge Reload Policies invoked/);
- assert.match(output,/Edge authorization values confirmed/);
+ assert.match(output,/Edge silent refresh requested/);
+ assert.doesNotMatch(output,/Automatic browser refresh was not confirmed/);
  assert.match(output,/Orna authorization complete/);
  const s=reg('query',sources),a=reg('query',allow);
  assert.equal(s.status,0);assert.equal(a.status,0);
  for(const source of ['https://swordlab.dev/products/orna/download/*','https://assets.swordlab.dev/orna/crx/releases/*','https://'+account+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/releases/*'])assert.ok(s.stdout.includes(source));
  assert.ok(a.stdout.includes(id));
  await writeFile(join(evidence,'registry.json'),JSON.stringify({sources:s.stdout,allowlist:a.stdout},null,2));
- // Only the actual downloaded command may invoke Edge's UI action. The
- // test observer never clicks Reload policies or restarts the browser.
+ // The observer never clicks Reload policies or restarts the browser.
  let effective;
  try{effective=await waitPolicy(policy);}catch(error){await diagnose(policy);throw error;}
  await snapshot(policy,'effective-policy');
  assert.ok(!policy.isClosed());
  assert.equal(browserProcessId(),originalPid,'authorization must not restart or replace Edge');
  assert.equal(context.pages().length,beforePages,'refresh must not open additional browser tabs');
+ assert.deepEqual(newTargets,[],'no transient page targets');
+ assert.deepEqual(newPages,[],'no transient pages');
+ for(const p of originalPages)assert.ok(!p.isClosed());
+ assert.match(await run('authorize.cmd',0),/Edge silent refresh requested/);
+ assert.deepEqual(newTargets,[],'repeat authorization must not open any page');
+ assert.deepEqual(newPages,[]);
+ assert.equal(browserProcessId(),originalPid);
+ assert.ok(ready(await effectiveRows(policy)));
+ await writeFile(join(evidence,'silent-acceptance.json'),JSON.stringify({pid:originalPid,rows:effective,newTargets,newPages,repeat:true},null,2));
  console.log('Live Edge policy refresh confirmed without restart:',JSON.stringify(effective));
- // Fault injection: reproduce the reported foreground refusal at the exact
+ // Fault injection: reproduce a native refresh refusal at the exact
  // refresh boundary. The full, unmodified download must already have passed
  // live Edge acceptance above. This exercises CMD's real recovery/exit path.
  const original=await readFile(join(dir,'authorize.cmd'),'utf8');
  const refresh=windowsAuthorizationCommands({id,account}).refresh;
  assert.ok(original.includes(refresh));
- await writeFile(join(dir,'authorize-focus-denied.cmd'),original.replace(refresh,"& { [Console]::Error.WriteLine('Edge is not foreground. Reload policies manually.'); exit 1 }"));
- const fallback=await run('authorize-focus-denied.cmd',0);
+ await writeFile(join(dir,'authorize-refresh-denied.cmd'),original.replace(refresh,"& { [Console]::Error.WriteLine('Injected native refresh refusal.'); exit 1 }"));
+ const fallback=await run('authorize-refresh-denied.cmd',0);
  assert.match(fallback,/Authorization saved. Automatic browser refresh was not confirmed/);
  assert.match(fallback,/If installation fails, select Try again/);
  assert.doesNotMatch(fallback,/Orna authorization complete/);
@@ -343,9 +357,10 @@ try{
  assert.equal(reg('query',allow).stdout,a.stdout);
  assert.equal(browserProcessId(),originalPid);
  assert.equal(context.pages().length,beforePages);
- console.log('Foreground-denial recovery exits without input, preserves authorization, and does not report refresh success.');
+ console.log('Native refresh refusal recovery exits without input, preserves authorization, and does not report refresh success.');
+ await observer.detach();
  await stopEdge();
- await run('authorize.cmd',0); // Idempotent.
+ assert.match(await run('authorize.cmd',0),/No running Edge instance/); // Idempotent, no browser launch.
  assert.equal(reg('query',sources).stdout,s.stdout);
  assert.equal(reg('query',allow).stdout,a.stdout);
  assert.match(await run('remove.cmd',0),/Orna authorization removed/);

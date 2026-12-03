@@ -6,6 +6,8 @@ on:
       - 'src/products/orna/crx-install.mjs'
       - 'src/products/orna/download-signing.mjs'
       - 'scripts/windows-authorization-test.mjs'
+      - 'scripts/windows-default-profile-test.mjs'
+      - 'scripts/silent-refresh-result.mjs'
       - 'scripts/authorization-process.mjs'
       - 'test/orna-windows-authorization.test.mjs'
       - 'test/fixtures/download-signing.mjs'
@@ -33,5 +35,24 @@ jobs:
         with:
           name: windows-authorization-evidence
           path: artifacts/windows-authorization/
+          if-no-files-found: warn
+          retention-days: 7
+
+  default-profile:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/windows-default-profile-test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-default-profile-evidence
+          path: artifacts/windows-default-profile/
           if-no-files-found: warn
           retention-days: 7

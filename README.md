@@ -87,17 +87,18 @@ does not request elevation or install a companion app, and offers a removal
 file. A webpage cannot execute local commands or modify the registry itself.
 Windows may show download or execution warnings; do not bypass device policy.
 Other platforms show an unsupported state, without installation instructions.
-On Windows the authorization file opens a temporary Edge policy window using
-Windows UI Automation, invokes Edge’s own Reload Policies control, verifies
-the expected policy values, and closes only its own unmodified window. It then
-rechecks the exact current-user registry values. Run the file without administrator
-permissions. If Edge cannot be activated, it allows a bounded return-to-Edge
-window; if automatic refresh is still unconfirmed, it rechecks the registry,
-reports the incomplete refresh, and exits normally so installation can be tried.
-Registry conflicts remain failures. No outcome waits for console input.
-No browser restart, debugging
-interface, companion app, or extra download is required. Group Policy refresh
-alone proved unreliable in real Edge CI, despite the earlier Orna #174 result.
+On Windows the authorization file sends the existing current-user Edge
+instances the native `--refresh-platform-policy --no-startup-window`
+command, targeting each active data directory. No keyboard simulation,
+foreground activation, temporary policy tab, browser restart, debugging
+interface, companion app, or extra download is required. Run without
+administrator permissions. The command acknowledges dispatch, not effective
+policy values: the script allows a propagation interval and rechecks the
+registry; the website verifies actual installation. If refresh is unconfirmed
+the script exits after verifying the saved authorization and the website
+offers manual recovery on installation failure. Registry conflicts remain
+failures. No outcome waits for console input. Windows native CI verifies
+actual policy values and no new page targets in the same browser process.
 Windows users go directly to Install after authorization or skipping existing
 authorization. Manual `edge://policy` refresh remains available after failure.
 On macOS, authorization still requires manual policy refresh and confirmation.
