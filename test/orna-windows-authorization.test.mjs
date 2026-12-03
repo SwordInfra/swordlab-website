@@ -85,39 +85,26 @@ test('Windows authorization download rejects HTTP errors, HTML, wrong filename a
 });
 
 
-test('Windows authorization invokes Edge policy UI in a temporary window after registry write and verifies the exact values',()=>{
- const {apply,remove,verify,refresh}=windowsAuthorizationCommands({id,account});
+test('Windows authorization sends a native silent refresh to current-user Edge instances',()=>{
+ const {apply,verify,refresh}=windowsAuthorizationCommands({id,account});
  const body=windowsAuthorizationFile({id,account},'apply');
  const lines=body.split('\r\n');
- const writeIndex=lines.findIndex(line=>line.includes(apply));
- const refreshIndex=lines.findIndex(line=>line.includes(refresh));
- const verifyIndex=lines.findIndex(line=>line.includes(verify));
- assert.ok(writeIndex>=0&&refreshIndex>writeIndex&&verifyIndex>refreshIndex);
- assert.match(lines[refreshIndex],/powershell\.exe" -Mta -NoLogo/);
- assert.ok(/^[\x00-\x7f]*$/.test(body),'authorization file must remain ASCII across Windows code pages');
- assert.match(refresh,/UIAutomationClient,UIAutomationTypes/);
- assert.match(refresh,/reload-policies/);
- assert.match(refresh,/export-policies/);
- assert.match(refresh,/ControlTree/);
- assert.match(refresh,/AutomationElement\]::FromHandle/);
- assert.match(refresh,/SendKeys\('edge:\/\/policy\/'\)/);
- assert.match(refresh,/SendKeys\('\{F6\}'\)/);
- assert.match(refresh,/PolicyDocument/);
- assert.match(refresh,/Reload Policies.*Reload policies|Reload Policies/);
- assert.match(refresh,/Policy UIA controls/);
- assert.match(refresh,/PolicyAddress/);
- assert.match(refresh,/GetForegroundWindow/);
- assert.match(refresh,/edge:\/\/policy/);
- assert.match(refresh,/InvokePattern/);
- assert.match(refresh,/WindowPattern/);
- assert.match(refresh,/Edge Reload Policies invoked/);
- assert.match(refresh,/ConvertTo-Json.*-Compress/);
+ assert.ok(lines.findIndex(line=>line.includes(apply))<lines.findIndex(line=>line.includes(refresh)));
+ assert.ok(lines.findIndex(line=>line.includes(refresh))<lines.findIndex(line=>line.includes(verify)));
+ assert.ok(/^[\x00-\x7f]*$/.test(body));
+ assert.match(refresh,/Get-CimInstance Win32_Process/);
+ assert.match(refresh,/GetOwnerSid/);
+ assert.match(refresh,/CommandLineToArgvW/);
+ assert.match(refresh,/--refresh-platform-policy/);
+ assert.match(refresh,/--no-startup-window/);
+ assert.match(refresh,/--user-data-dir/);
+ assert.match(refresh,/UseShellExecute=\$false/);
+ assert.match(refresh,/CreateNoWindow=\$false/);
+ assert.match(refresh,/WaitForExit\(20000\)/);
+ assert.match(refresh,/Start-Sleep -Seconds 6/);
  assert.match(verify,/Exact.*policy/);
- assert.doesNotMatch(verify,/Orna authorization complete/);
- assert.match(body,/echo Orna authorization complete\./);
- assert.doesNotMatch(apply,/Orna authorization complete/);
- assert.doesNotMatch(body,/gpupdate|--refresh-platform-policy|\/logoff|\/boot|Stop-Process|Restart-Computer|--remote-debugging|Start-Process/);
- assert.doesNotMatch(windowsAuthorizationFile({id,account},'remove'),/UIAutomation|reload-policies/);
+ assert.doesNotMatch(body,/UIAutomation|SendKeys|AppActivate|GetForegroundWindow|InvokePattern|WindowPattern|edge:\/\/policy|gpupdate|Stop-Process|Restart-Computer|--remote-debugging|ExecutionPolicy Bypass/);
+ assert.doesNotMatch(windowsAuthorizationFile({id,account},'remove'),/--refresh-platform-policy/);
 });
 test('native refresh acceptance uses a normally launched desktop Edge and preserves process identity',()=>{
  const harness=readFileSync(new URL('../scripts/windows-authorization-test.mjs',import.meta.url),'utf8');
@@ -162,11 +149,41 @@ test('authorization and removal never wait indefinitely for console input',()=>{
  assert.match(fallback,/exit \/b 0/);
  assert.doesNotMatch(fallback,/echo Orna authorization complete/);
 });
-test('foreground activation has a bounded recovery window and checks focus before sending input',()=>{
+test('silent refresh never launches a browser when none is running and handles failure without false confirmation',()=>{
  const {refresh}=windowsAuthorizationCommands({id,account});
- assert.match(refresh,/AddSeconds\(8\)/);
- assert.match(refresh,/Switch back to Edge/);
- assert.match(refresh,/AppActivate/);
- assert.match(refresh,/while\(.*ForegroundHandle.*deadline/);
- assert.ok(refresh.indexOf("throw 'Edge is not foreground")<refresh.indexOf("SendKeys('^n')"));
+ assert.match(refresh,/if\(\$instances.Count -eq 0\).*return/);
+ assert.match(refresh,/Get-Process -Id/);
+ assert.match(refresh,/ExitCode -notin @\(0,24\)/);
+ assert.doesNotMatch(refresh,/Edge authorization values confirmed/);
+});
+
+test('native handoff preserves the exact data-directory spelling used by the running browser',()=>{
+ const {refresh}=windowsAuthorizationCommands({id,account});
+ assert.doesNotMatch(refresh,/GetFullPath|GetLongPathName|Resolve-Path/);
+ assert.match(refresh,/\$dir=\$dirs\[0\]\.Substring\(16\)/);
+ assert.match(refresh,/\$info\.Arguments=\$q\+'--user-data-dir='/);
+ assert.match(refresh,/CreateNoWindow=\$false/);
+ assert.match(refresh,/Edge refresh handoff PID/);
+});
+
+test('default-profile acceptance prepares policy observers after startup and ignores web-page tab controls',()=>{
+ const harness=readFileSync(new URL('../scripts/windows-default-profile-test.mjs',import.meta.url),'utf8');
+ assert.match(harness,/function IsBrowserTab/);
+ assert.match(harness,/RawViewWalker/);
+ assert.match(harness,/ControlType -eq \$ct::Document/);
+ assert.match(harness,/await preparePolicyObserver/);
+ assert.match(harness,/--profile-directory=Default/);
+ assert.match(harness,/--profile-directory=Profile 1/);
+ assert.doesNotMatch(harness,/--remote-debugging-port|--user-data-dir=/);
+});
+
+test('default profile test navigates explicitly before authorization without invoking policy reload',()=>{
+ const harness=readFileSync(new URL('../scripts/windows-default-profile-test.mjs',import.meta.url),'utf8');
+ assert.match(harness,/async function navigateObserver/);
+ assert.match(harness,/GetForegroundWindow/);
+ assert.match(harness,/SendKeys\('edge:\/\/policy\/'\)/);
+ assert.match(harness,/await navigateObserver\(/);
+ assert.doesNotMatch(harness,/InvokePattern|reload\.click|--refresh-platform-policy/);
+ const {refresh}=windowsAuthorizationCommands({id,account});
+ assert.doesNotMatch(refresh,/SendKeys|UIAutomation|GetForegroundWindow/);
 });
