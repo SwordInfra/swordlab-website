@@ -16,3 +16,11 @@ Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
 - Review branch protection, required checks, external workflow approval, secret scanning and push protection. Do not bypass required checks or force-push `main`.
 - Scan the complete reachable Git history and review published collaboration records and build artifacts for sensitive material. Keep findings private and redacted; revoke or rotate exposed credentials promptly. A clean scan does not prove absence of secrets.
 - Public repository history and forks may persist indefinitely. Do not commit confidential material, production credentials, user data or unreleased confidential plans.
+
+### Cloudflare Worker previews
+
+The production Worker explicitly disables `workers.dev` and version/preview URLs and has only the approved custom domains. Keep the `previews` block empty unless isolated non-production resources have been provisioned and reviewed. The deployment-security tests enforce this repository baseline; they do not validate account-side overrides.
+
+In Workers & Pages → swordlab-website → Settings → Builds, verify that the production branch is `main`, and disable automatic builds from non-production branches unless the build credentials and all resource bindings are demonstrably isolated from production. Audit existing previews and the preview base configuration separately, including build-time variables, deployment permissions, D1, R2, secrets, service bindings and custom preview domains. Do not use production data or tokens in untrusted builds. Cloudflare Access on the website does not replace build isolation. Recheck the live Worker subdomain settings after deployment.
+
+See [Cloudflare build branches](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/) and [Preview configuration](https://developers.cloudflare.com/workers/previews/configuration/).
