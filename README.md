@@ -33,6 +33,8 @@ One Cloudflare Workers deployment serves static assets and, as product services 
 
 See [platform architecture](docs/architecture.md) for the intended module boundaries, routes and deployment model.
 
+See the [security policy](SECURITY.md) for private vulnerability reporting and the [security development checklist](docs/security.md) for contributor and release requirements.
+
 The current implementation contains the public website, product navigation, Orna landing page and its localized privacy policy. Shared account authentication is implemented with Better Auth and a dedicated D1 schema. Production account bindings are declared in Wrangler; independent Worker secrets must be configured before account services are available. Orna Cloud record and progress sync and optional online PDF storage are available. See [shared account setup](docs/account.md).
 
 The Evernote mark used to illustrate the planned integration is the unmodified icon from the [official Evernote website](https://evernote.com/images/evernote-logo-icon.svg).
