@@ -165,3 +165,14 @@ test('native handoff preserves the exact data-directory spelling used by the run
  assert.match(refresh,/CreateNoWindow=\$false/);
  assert.match(refresh,/Edge refresh handoff PID/);
 });
+
+test('default-profile acceptance prepares policy observers after startup and ignores web-page tab controls',()=>{
+ const harness=readFileSync(new URL('../scripts/windows-default-profile-test.mjs',import.meta.url),'utf8');
+ assert.match(harness,/function IsBrowserTab/);
+ assert.match(harness,/RawViewWalker/);
+ assert.match(harness,/ControlType -eq \$ct::Document/);
+ assert.match(harness,/await preparePolicyObserver/);
+ assert.match(harness,/--profile-directory=Default/);
+ assert.match(harness,/--profile-directory=Profile 1/);
+ assert.doesNotMatch(harness,/--remote-debugging-port|--user-data-dir=/);
+});
