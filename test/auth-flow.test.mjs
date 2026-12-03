@@ -292,6 +292,33 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await (await request(adminPath+'?q=%25',undefined,access)).json()).total,0);
     assert.equal((await (await request(adminPath+'?limit=1&page=2',undefined,access)).json()).users.length,1);
     assert.equal((await request(adminPath+'?limit=10000',undefined,access)).status,400);
+    // Internal commercialization preview uses the same Access JWT, but only
+    // the ordinary authenticated SwordLab account for its read-only usage.
+    const preview='/admin/orna/preview/';
+    const originalAssets=env.ASSETS;
+    env.ASSETS={fetch:async req=>{
+      const path=new URL(req.url).pathname;
+      if(!['/products/orna/download/','/console/orna/'].includes(path))return new Response('not found',{status:404});
+      return new Response(await readFile(new URL('../public'+path+'index.html',import.meta.url),'utf8'));
+    }};
+    try{
+      for(const path of ['', 'pricing/', 'install/', 'subscription/', 'billing.css']){
+        assert.equal((await request(preview+path,undefined,{cookie})).status,403);
+        assert.equal((await request(preview+path,undefined,{'cf-access-authenticated-user-email':'admin@unregistered.test'})).status,403);
+        const valid=await request(preview+path,undefined,access);
+        assert.equal(valid.status,200,path);
+        assert.match(valid.headers.get('cache-control'),/no-store/);
+        assert.match(valid.headers.get('x-robots-tag'),/noindex/);
+      }
+      const anonymousAccount=await (await request(preview+'subscription/',undefined,access)).text();
+      assert.match(anonymousAccount,/Sign in to your SwordLab account/);
+      const ownUsage=await (await request(preview+'subscription/?user_id='+otherUser,undefined,{...access,cookie})).text();
+      assert.match(ownUsage,/6 \/ 1,000/);
+      assert.match(ownUsage,/Live production usage/);
+      assert.doesNotMatch(ownUsage,/other@example.test|Private PDF/);
+      assert.equal((await request(preview+'subscription/',{},access)).status,405);
+      assert.equal((await request(preview+'pricing/',undefined,{'cf-access-jwt-assertion':await sign('wrong-audience')})).status,403);
+    }finally{env.ASSETS=originalAssets;}
     const detail=await (await request(adminPath+'/'+encodeURIComponent(adminId),undefined,access)).json();
     assert.equal(detail.user.last_cloud_sync_at,200007);
     assert.equal(detail.user.cloud_record_count,6);
