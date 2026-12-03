@@ -6,6 +6,7 @@ import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
 import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
+import {commercializationEnabled,isCommercialRoute,getEntitlements} from './products/orna/billing.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension } from './shared/auth/extension.mjs';
 import {profilePatch,passwordPatch,PROFILE_BODY_LIMIT} from './shared/auth/profile.mjs';
@@ -69,6 +70,8 @@ async function handle(request,env,ctx) {
   const url=new URL(request.url),path=url.pathname,origin=url.origin;
   // Asset-origin requests must never enter the website/auth/admin router.
   if(url.hostname==='assets.swordlab.dev')return brandAssets.fetch(request,env);
+  // A disabled release must not expose commercial APIs or direct HTML routes.
+  if(!commercializationEnabled(env)&&isCommercialRoute(path))return error(404,'not_found');
   const fixture=/^\/products\/orna\/download\/ci\/([a-f0-9]{32})\/$/.exec(path);
   if(fixture&&url.origin==='https://swordlab.dev')return fixturePage(request,env,fixture[1]);
   const adminPage=path==='/admin'||path.startsWith('/admin/');
@@ -151,6 +154,16 @@ async function handle(request,env,ctx) {
   }
   if(path==='/api/orna/v1/account/me'&&request.method==='GET'){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);return user?json({user}):error(401,'sign_in_required');
+  }
+  // Read-only, versioned entitlement contracts for each existing auth path.
+  // All future billing mutation and UI routes must share the release gate.
+  if(path==='/api/products/orna/billing/v1/entitlements'||path==='/api/orna/v1/billing/entitlements'){
+    if(request.method!=='GET')return error(405,'method_not_allowed');
+    const user=path.startsWith('/api/orna/')?
+      await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID):
+      (await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+    if(!user||(path.startsWith('/api/products/')&&!user.emailVerified))return error(401,'sign_in_required');
+    try{return json(await getEntitlements(env.AUTH_DB,user.id));}catch{return error(503,'entitlements_unavailable');}
   }
   if(path==='/api/products/orna/settings'){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
