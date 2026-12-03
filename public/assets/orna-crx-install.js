@@ -91,8 +91,8 @@ export function windowsAuthorizationCommands({id,account}){
   "$before=@(EdgeWindows $browserPid | ForEach-Object {$_.Current.NativeWindowHandle})",
   "if($before.Count -eq 0){throw 'Cannot identify Edge windows. Reload policies manually.'}",
   "$shell=New-Object -ComObject WScript.Shell",
-  "if(-not $shell.AppActivate([int]$browserPid)){throw 'Unable to activate Edge. Reload policies manually.'}",
-  "Start-Sleep -Milliseconds 300",
+  "$null=$shell.AppActivate([int]$browserPid)",
+  "if($before -notcontains (ForegroundHandle)){Write-Host 'Switch back to Edge to finish authorization.';$deadline=[DateTime]::UtcNow.AddSeconds(8);while(($before -notcontains (ForegroundHandle)) -and [DateTime]::UtcNow -lt $deadline){Start-Sleep -Milliseconds 200}}",
   "if($before -notcontains (ForegroundHandle)){throw 'Edge is not foreground. Reload policies manually.'}",
   "$shell.SendKeys('^n')",
   "$deadline=[DateTime]::UtcNow.AddSeconds(12)",
@@ -122,13 +122,13 @@ export function windowsAuthorizationCommands({id,account}){
   "$button=$null",
   "$reloadNames=@('Reload Policies',(-join [char[]]@(37325,26032,21152,36733,31574,30053)),(-join [char[]]@(37325,26032,36617,20837,21407,21063)),(-join [char[]]@(37325,26032,25972,29702,21407,21063)),(-join [char[]]@(12509,12522,12471,12540,12398,20877,35501,12415,36796,12415)))",
   "do{RequireForeground $handle;$controls=@(ControlTree);$doc=@(PolicyDocument $controls);if($doc.Count -eq 1){$content=@($doc[0].FindAll($desc,[System.Windows.Automation.Condition]::TrueCondition));$button=PolicyButton $content 'reload-policies' $reloadNames;$export=PolicyButton $content 'export-policies' @('Export to JSON')}else{$button=$null};if($button -and (PolicyAddress $controls) -and ($export -or $button.Current.AutomationId -eq 'reload-policies')){break};$button=$null;Start-Sleep -Milliseconds 300}while([DateTime]::UtcNow -lt $deadline)",
-  "if(-not $button){$summary=@(PolicyDocument $controls | ForEach-Object {$_.Current.Name});Write-Host ('Policy UIA controls: documents='+($summary -join ' | '));throw 'Cannot locate Edge Reload Policies.'}",
+  "if(-not $button){Write-Host 'Policy UIA controls: unavailable';throw 'Cannot locate Edge Reload Policies.'}",
   "$button.GetCurrentPattern($invoke).Invoke()",
   "Write-Host 'Edge Reload Policies invoked.'",
   "$deadline=[DateTime]::UtcNow.AddSeconds(15)",
   "$ready=$false",
   "do{RequireForeground $handle;$controls=@(ControlTree);if(-not (PolicyAddress $controls)){throw 'Edge policy page changed.'};$names=ControlNames $controls;$ready=$true;foreach($name in @('ExtensionInstallSources','ExtensionInstallAllowlist')){$expected=ConvertTo-Json -InputObject @($policy[$name]) -Compress;if($names -notcontains $name -or $names -notcontains $expected){$ready=$false;break}};if($ready){break};Start-Sleep -Milliseconds 300}while([DateTime]::UtcNow -lt $deadline)",
-  "if(-not $ready){$names=@(ControlNames $controls | Where-Object {$_ -match 'ExtensionInstall|swordlab|cloudflarestorage|No policies'});Write-Host ('Policy controls: '+($names -join ' | '));throw 'Edge has not reported the expected authorization values. Check edge://policy.'}",
+  "if(-not $ready){throw 'Edge authorization not confirmed. Check edge://policy.'}",
   "Write-Host 'Edge authorization values confirmed.'",
   // Only the new window we created can be closed. If the user added other
   // tabs or navigated elsewhere, leave the window alone.
@@ -139,15 +139,15 @@ export function windowsAuthorizationCommands({id,account}){
  const verify=[
   // Confirm registry values still match after the browser's native refresh.
   "foreach($name in @('ExtensionInstallSources','ExtensionInstallAllowlist')){$key=$cu.OpenSubKey($base+'\\'+$name);try{if(-not (Exact $key $policy[$name])){throw 'Authorization changed during policy refresh. Ask your administrator.'}}finally{if($key){$key.Close()}}}",
-  "Write-Host 'Orna authorization complete.'",
  ];
  const remove=[
   "foreach($name in @('ExtensionInstallSources','ExtensionInstallAllowlist')){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){try{if(-not (Exact $key $policy[$name])){throw 'Conflicting or changed Edge policy. No changes made.'}}finally{$key.Close()}}}",
   "foreach($name in @('ExtensionInstallSources','ExtensionInstallAllowlist')){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){$same=Exact $key $policy[$name];$key.Close();if(-not $same){throw 'Policy changed during removal.'};$cu.DeleteSubKey($path,$false)}}",
   "Write-Host 'Orna authorization removed.'",
  ];
- const command=parts=>'& { '+[...common,...parts].join('; ')+' }';
- return {apply:command(apply),refresh:'& { '+[common[0],common[4],...refresh].join('; ')+' }',verify:command(verify),remove:command(remove)};
+ const wrap=parts=>'& { try { '+parts.join('; ')+' } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 } }';
+ const command=parts=>wrap([...common,...parts]);
+ return {apply:command(apply),refresh:wrap([common[0],common[4],...refresh]),verify:command(verify),remove:command(remove)};
 }
 export function windowsAuthorizationFile(metadata,action){
  if(action!=='apply'&&action!=='remove')throw Error('Invalid authorization action');
@@ -156,15 +156,24 @@ export function windowsAuthorizationFile(metadata,action){
   if(/["%\r\n]/.test(command)||command.length>7900)throw Error('Invalid authorization command');
   return '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" '+(mta?'-Mta ':'')+'-NoLogo -NoProfile -NonInteractive -Command "'+command+'"';
  };
- const failed=['if errorlevel 1 (','  echo.','  echo Authorization could not be completed. No conflicting policies should be overwritten.','  pause','  exit /b 1',')'];
+ const failed=['if errorlevel 1 (','  echo.','  echo Authorization could not be completed. No conflicting policies should be overwritten.','  timeout /t 5 /nobreak >nul 2>nul','  exit /b 1',')'];
  const lines=['@echo off','title Orna authorization - SwordLab','echo SwordLab - Orna','echo.',ps(commands[action]),...failed];
  if(action==='apply')lines.push(
   'echo Refreshing browser authorization...',
   ps(commands.refresh,true),
-  'if errorlevel 1 (','  echo Policy refresh failed. Open edge://policy in Edge and click Reload policies before installing Orna.','  pause','  exit /b 1',')',
-  ps(commands.verify),...failed
+  'if errorlevel 1 goto refresh_unconfirmed',
+  ps(commands.verify),...failed,
+  'echo Orna authorization complete.'
  );
- return [...lines,'echo.','echo Return to the Orna installation page.','timeout /t 3 /nobreak >nul 2>nul','exit /b 0',''].join('\r\n');
+ lines.push('echo.','echo Return to the Orna installation page.','timeout /t 3 /nobreak >nul 2>nul','exit /b 0');
+ if(action==='apply')lines.push(
+  ':refresh_unconfirmed',
+  ps(commands.verify),...failed,
+  'echo Authorization saved. Automatic browser refresh was not confirmed.',
+  'echo Return to the installation page. If installation fails, select Try again.',
+  'timeout /t 5 /nobreak >nul 2>nul','exit /b 0'
+ );
+ return [...lines,''].join('\r\n');
 }
 export async function readWindowsAuthorization(response,metadata,action){
  const filename=action==='remove'?'Orna-remove-authorization.cmd':'Orna-authorize.cmd';

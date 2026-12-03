@@ -112,7 +112,9 @@ test('Windows authorization invokes Edge policy UI in a temporary window after r
  assert.match(refresh,/WindowPattern/);
  assert.match(refresh,/Edge Reload Policies invoked/);
  assert.match(refresh,/ConvertTo-Json.*-Compress/);
- assert.match(verify,/Exact.*policy.*Orna authorization complete/);
+ assert.match(verify,/Exact.*policy/);
+ assert.doesNotMatch(verify,/Orna authorization complete/);
+ assert.match(body,/echo Orna authorization complete\./);
  assert.doesNotMatch(apply,/Orna authorization complete/);
  assert.doesNotMatch(body,/gpupdate|--refresh-platform-policy|\/logoff|\/boot|Stop-Process|Restart-Computer|--remote-debugging|Start-Process/);
  assert.doesNotMatch(windowsAuthorizationFile({id,account},'remove'),/UIAutomation|reload-policies/);
@@ -141,4 +143,30 @@ test('Windows authorization execution never blocks the live CDP event loop',asyn
  const harness=readFileSync(new URL('../scripts/windows-authorization-test.mjs',import.meta.url),'utf8');
  assert.match(harness,/await runAuthorizationProcess\('cmd\.exe'/);
  assert.doesNotMatch(harness,/spawnSync\('cmd\.exe'/);
+});
+
+test('authorization and removal never wait indefinitely for console input',()=>{
+ for(const action of ['apply','remove']){
+  const body=windowsAuthorizationFile({id,account},action);
+  assert.doesNotMatch(body,/^\s*pause\b/im);
+  assert.match(body,/exit \/b 1/);
+  assert.match(body,/exit \/b 0/);
+  assert.match(body,/catch \{ \[Console\]::Error.WriteLine\(\$_.Exception.Message\); exit 1 \}/);
+ }
+ const apply=windowsAuthorizationFile({id,account},'apply');
+ assert.match(apply,/Authorization saved. Automatic browser refresh was not confirmed/);
+ assert.match(apply,/If installation fails, select Try again/);
+ assert.match(apply,/if errorlevel 1 goto refresh_unconfirmed/);
+ const fallback=apply.split(':refresh_unconfirmed\r\n')[1];
+ assert.ok(fallback.includes(windowsAuthorizationCommands({id,account}).verify));
+ assert.match(fallback,/exit \/b 0/);
+ assert.doesNotMatch(fallback,/echo Orna authorization complete/);
+});
+test('foreground activation has a bounded recovery window and checks focus before sending input',()=>{
+ const {refresh}=windowsAuthorizationCommands({id,account});
+ assert.match(refresh,/AddSeconds\(8\)/);
+ assert.match(refresh,/Switch back to Edge/);
+ assert.match(refresh,/AppActivate/);
+ assert.match(refresh,/while\(.*ForegroundHandle.*deadline/);
+ assert.ok(refresh.indexOf("throw 'Edge is not foreground")<refresh.indexOf("SendKeys('^n')"));
 });

@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {chromium} from 'playwright';
 import {runAuthorizationProcess} from './authorization-process.mjs';
 import {crxInstallRelease} from '../src/products/orna/crx-install.mjs';
+import {windowsAuthorizationCommands} from '../public/assets/orna-crx-install.js';
 import {downloadEnv,downloadObject} from '../test/fixtures/download-signing.mjs';
 assert.equal(process.platform,'win32');
 assert.equal(process.env.GITHUB_ACTIONS,'true');
@@ -192,11 +193,12 @@ async function download(route,name){
  await writeFile(join(dir,name),await r.text());
 }
 async function run(name,expected){
- const r=await runAuthorizationProcess('cmd.exe',['/d','/c',name],{cwd:dir,input:'\r\n',timeout:90000});
+ const r=await runAuthorizationProcess('cmd.exe',['/d','/c',name],{cwd:dir,timeout:90000});
  console.log(r.stdout,r.stderr);
  await writeFile(join(evidence,name+'-'+expected+'.txt'),String(r.stdout??'')+'\n'+String(r.stderr??''));
  assert.ifError(r.error);
  assert.equal(r.status,expected);
+ assert.doesNotMatch(String(r.stdout)+String(r.stderr),/Press any key|FullyQualifiedErrorId|CategoryInfo\s*:/i,'no blocking pause or raw PowerShell stack');
  return r.stdout;
 }
 try{
@@ -242,6 +244,22 @@ try{
  assert.equal(browserProcessId(),originalPid,'authorization must not restart or replace Edge');
  assert.equal(context.pages().length,beforePages,'refresh must not open additional browser tabs');
  console.log('Live Edge policy refresh confirmed without restart:',JSON.stringify(effective));
+ // Fault injection: reproduce the reported foreground refusal at the exact
+ // refresh boundary. The full, unmodified download must already have passed
+ // live Edge acceptance above. This exercises CMD's real recovery/exit path.
+ const original=await readFile(join(dir,'authorize.cmd'),'utf8');
+ const refresh=windowsAuthorizationCommands({id,account}).refresh;
+ assert.ok(original.includes(refresh));
+ await writeFile(join(dir,'authorize-focus-denied.cmd'),original.replace(refresh,"& { [Console]::Error.WriteLine('Edge is not foreground. Reload policies manually.'); exit 1 }"));
+ const fallback=await run('authorize-focus-denied.cmd',0);
+ assert.match(fallback,/Authorization saved. Automatic browser refresh was not confirmed/);
+ assert.match(fallback,/If installation fails, select Try again/);
+ assert.doesNotMatch(fallback,/Orna authorization complete/);
+ assert.equal(reg('query',sources).stdout,s.stdout);
+ assert.equal(reg('query',allow).stdout,a.stdout);
+ assert.equal(browserProcessId(),originalPid);
+ assert.equal(context.pages().length,beforePages);
+ console.log('Foreground-denial recovery exits without input, preserves authorization, and does not report refresh success.');
  await stopEdge();
  await run('authorize.cmd',0); // Idempotent.
  assert.equal(reg('query',sources).stdout,s.stdout);
