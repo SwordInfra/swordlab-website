@@ -197,26 +197,20 @@ export async function initCrxInstall(doc=document,win=window){
  const os=platform==='macos'?'macOS':platform==='windows'?'Windows':/Android/i.test(ua)?'Android':/iPhone|iPad|iPod/i.test(ua)||/Macintosh/.test(ua)&&win.navigator.maxTouchPoints>=2?'iOS / iPadOS':/Linux/i.test(ua)?'Linux':'This device';
  const key='orna-crx-install-v1';
  const isWindows=platform==='windows';
- // Only a deliberately requested macOS experiment changes the normal flow.
- const experimentKey='orna-macos-native-refresh-experiment-v1';
- const experimentRequest=new URLSearchParams(win.location.search).get('native-refresh');
- let nativeRefreshExperiment=false;
- if(platform==='macos'&&browser==='edge'){
-  try{
-   if(experimentRequest==='1')win.sessionStorage.setItem(experimentKey,'1');
-   if(experimentRequest==='0')win.sessionStorage.removeItem(experimentKey);
-   nativeRefreshExperiment=experimentRequest==='1'||(experimentRequest!=='0'&&win.sessionStorage.getItem(experimentKey)==='1');
-  }catch{nativeRefreshExperiment=experimentRequest==='1';}
- }
+ // macOS uses the native refresh command by default. Windows already
+ // refreshes during authorization; its policy step is a recovery route.
+ let nativeRefresh=platform==='macos'&&browser==='edge';
  const renderRefreshMethod=()=>{
-  by('crx-native-refresh-experiment').hidden=!nativeRefreshExperiment;
-  by('crx-manual-refresh').hidden=nativeRefreshExperiment;
+  by('crx-native-refresh').hidden=!nativeRefresh;
+  by('crx-manual-refresh').hidden=nativeRefresh;
+  setCopy(by('crx-policy-continue-label'),nativeRefresh?'Continue after refresh':'Policies are ready');
  };
  renderRefreshMethod();
  by('crx-manual-refresh-fallback').addEventListener('click',()=>{
-  nativeRefreshExperiment=false;
-  try{win.sessionStorage.removeItem(experimentKey);}catch{}
+  if(state!=='policy'||!nativeRefresh)return;
+  nativeRefresh=false;
   renderRefreshMethod();
+  persist();
  });
 
  root.dataset.platform=platform||'unsupported';
@@ -229,13 +223,15 @@ export async function initCrxInstall(doc=document,win=window){
  by('crx-profile-name').textContent=isWindows?'Orna-authorize.cmd':'Orna-edge.mobileconfig';
  setCopy(by('crx-detected'),'✓ Detected');
  const persist=()=>{try{
-  if(release&&['approve','policy','install','verify'].includes(state))win.sessionStorage.setItem(key,JSON.stringify({state,browser,platform,id:release.id,version:release.version,authorizationFrom,installReturn,policyConfirmed:state==='install'||state==='verify'}));
+  if(release&&['approve','policy','install','verify'].includes(state))win.sessionStorage.setItem(key,JSON.stringify({state,browser,platform,id:release.id,version:release.version,authorizationFrom,installReturn,manualRefresh:!nativeRefresh,policyConfirmed:state==='install'||state==='verify'}));
   else win.sessionStorage.removeItem(key);
  }catch{}};
  function show(next,{focus=true}={}){
   // Windows uses the authorization command's automatic refresh on the normal
   // route; the manual policy page remains a recovery route on both platforms.
+  if(next==='policy'&&state==='error'){nativeRefresh=false;renderRefreshMethod();}
   if(next==='policy'&&(state==='download'||state==='approve')){
+   nativeRefresh=platform==='macos'&&browser==='edge';renderRefreshMethod();
    authorizationFrom=state;
    if(isWindows)next='install';
   }
@@ -409,6 +405,7 @@ export async function initCrxInstall(doc=document,win=window){
   by('crx-release-version').textContent='v'+release.version;
   if(saved?.browser===browser&&saved.platform===platform&&saved.id===release.id&&saved.version===release.version){
    // Older sessions do not identify the authorization route. Return to its start.
+   nativeRefresh=platform==='macos'&&browser==='edge'&&saved.manualRefresh!==true;renderRefreshMethod();
    authorizationFrom=saved.authorizationFrom==='approve'?'approve':'download';
    installReturn=isWindows&&saved.installReturn==='authorization'?'authorization':'policy';
    if(saved.state==='verify'&&saved.policyConfirmed===true){void verify();return;}

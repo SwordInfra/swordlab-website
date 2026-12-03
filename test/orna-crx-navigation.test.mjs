@@ -35,7 +35,7 @@ async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete,pla
   sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
   fetch:async url=>url.endsWith('/windows/authorize.cmd')?new Response(windowsAuthorizationFile(metadata,'apply'),{headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename="Orna-authorize.cmd"'}}):url.endsWith('/profile/edge')?{ok:true,json:async()=>({url:profile})}:fetchRelease?fetchRelease():{ok:true,json:async()=>metadata}};
  const pending=initCrxInstall(doc,win);
- const view={storage,state:()=>root.dataset.state,nativeVisible:()=>!ids.get('crx-native-refresh-experiment').hidden,manualVisible:()=>!ids.get('crx-manual-refresh').hidden,manual:()=>ids.get('crx-manual-refresh-fallback').click(),download:()=>ids.get('crx-download-profile').click(),
+ const view={storage,state:()=>root.dataset.state,nativeVisible:()=>!ids.get('crx-native-refresh').hidden,manualVisible:()=>!ids.get('crx-manual-refresh').hidden,manual:()=>ids.get('crx-manual-refresh-fallback').click(),download:()=>ids.get('crx-download-profile').click(),
   install:()=>ids.get('crx-install-link').click(),
   link:()=>ids.get('crx-install-link'),
   getStarted:()=>ids.get('crx-get-started').click(),openError:()=>ids.get('crx-open-error').hidden,
@@ -300,26 +300,32 @@ test('Windows manual refresh is a failure-only recovery path and persists across
  resumed.go('Back');assert.equal(resumed.state(),'policy');resumed.go('Back');assert.equal(resumed.state(),'download');
 });
 
-test('macOS native-refresh experiment is explicitly opted in and preserves manual recovery',async()=>{
+test('macOS uses native refresh by default, with persistent manual recovery and no experimental switch',async()=>{
  const storage=new Map();
- const w=await wizard(storage,undefined,{search:'?native-refresh=1'});
+ const w=await wizard(storage);
  await w.download();
  w.go('Next');
  assert.equal(w.state(),'policy');
  assert.equal(w.nativeVisible(),true);
  assert.equal(w.manualVisible(),false);
- w.go('Continue after refresh');assert.equal(w.state(),'install');
+ w.go('Policies are ready');assert.equal(w.state(),'install');
  assert.equal(w.link().href,release.url);
  w.go('Back');assert.equal(w.state(),'policy');
  const restored=await wizard(storage);
- assert.equal(restored.state(),'policy');
  assert.equal(restored.nativeVisible(),true);
  restored.manual();
  assert.equal(restored.nativeVisible(),false);
  assert.equal(restored.manualVisible(),true);
+ const manual=await wizard(storage);
+ assert.equal(manual.manualVisible(),true);
  const normal=await wizard();
- assert.equal(normal.nativeVisible(),false);
- assert.equal(normal.manualVisible(),true);
- const win=await wizard(new Map(),undefined,{platform:'windows',search:'?native-refresh=1'});
+ assert.equal(normal.nativeVisible(),true);
+ const win=await wizard(new Map(),undefined,{platform:'windows'});
  assert.equal(win.nativeVisible(),false);
+ assert.equal(win.manualVisible(),true);
+});
+test('policy page has a single installation action',()=>{
+ const policy=html.split('data-crx-step="policy"')[1].split('data-crx-step="install"')[0];
+ assert.equal([...policy.matchAll(/data-crx-go="install"/g)].length,1);
+ assert.doesNotMatch(policy,/experimental/i);
 });

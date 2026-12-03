@@ -88,7 +88,22 @@ export async function testSiteLocales(browser,url) {
     }
     await picker.selectOption('auto');
     await page.locator('[data-crx-step=download] [data-crx-go=policy]').click();
-    assert.match(await page.locator('[data-crx-step=policy] [data-crx-go=install]').textContent(),/策略已就绪/);
+    assert.equal(await page.locator('[data-crx-step=policy] [data-crx-go=install]').count(),1);
+    assert.ok(await page.locator('#crx-native-refresh').isVisible());
+    assert.ok(await page.locator('#crx-manual-refresh').isHidden());
+    assert.match(await page.locator('[data-crx-step=policy] [data-crx-go=install]').textContent(),/刷新完成后继续/);
+    for(const [lang,expected] of [['zh-TW','重新整理後繼續'],['ja','更新後に続行'],['en','Continue after refresh']]){
+      await picker.selectOption(lang);
+      assert.equal(await page.locator('#crx-policy-continue-label').textContent(),expected);
+    }
+    await picker.selectOption('auto');
+    await page.locator('#crx-manual-refresh-fallback').click();
+    assert.ok(await page.locator('#crx-native-refresh').isHidden());
+    assert.ok(await page.locator('#crx-manual-refresh').isVisible());
+    assert.equal(await page.locator('#crx-policy-continue-label').textContent(),'策略已就绪');
+    await page.reload();
+    await page.locator('[data-crx-step=policy]').waitFor();
+    assert.ok(await page.locator('#crx-manual-refresh').isVisible());
     await page.locator('[data-crx-step=policy] [data-crx-go=install]').click();
     await page.locator('[data-crx-step=install]').waitFor();
     assert.equal(await version.textContent(),'v0.0.64');
