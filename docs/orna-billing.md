@@ -139,3 +139,9 @@ After launch, disable behavior must be reviewed against paid-customer and
 webhook obligations in phases 3/6/9; switching off this gate alone must not
 discard payment events. No production migration or deployment is performed by
 this PR.
+
+## Paid subscription reconciliation (phase 3a)
+
+See [payment provider evaluation and reconciliation](orna-payment-provider.md)
+for the provider decision, migration 0014, trusted adapter contract and
+remaining sandbox acceptance. No public payment route is registered yet.

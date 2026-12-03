@@ -173,6 +173,8 @@ Linux release workflow. Preserve the official installation page referrer for
 the CRX link; query strings are removed before navigation.
 
 - [SwordLab administration and administrator setup](docs/admin.md)
+- [Orna billing and entitlement contracts](docs/orna-billing.md)
+- [Payment provider evaluation and reconciliation](docs/orna-payment-provider.md)
 
 
 ### CRX native transport acceptance
