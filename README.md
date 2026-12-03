@@ -90,7 +90,12 @@ Other platforms show an unsupported state, without installation instructions.
 On Windows the authorization file opens a temporary Edge policy window using
 Windows UI Automation, invokes Edge’s own Reload Policies control, verifies
 the expected policy values, and closes only its own unmodified window. It then
-rechecks the exact current-user registry values. No browser restart, debugging
+rechecks the exact current-user registry values. Run the file without administrator
+permissions. If Edge cannot be activated, it allows a bounded return-to-Edge
+window; if automatic refresh is still unconfirmed, it rechecks the registry,
+reports the incomplete refresh, and exits normally so installation can be tried.
+Registry conflicts remain failures. No outcome waits for console input.
+No browser restart, debugging
 interface, companion app, or extra download is required. Group Policy refresh
 alone proved unreliable in real Edge CI, despite the earlier Orna #174 result.
 Windows users go directly to Install after authorization or skipping existing
