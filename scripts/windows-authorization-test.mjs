@@ -21,6 +21,21 @@ const missing=key=>reg('query',key).status!==0;
 assert.ok(missing(sources)&&missing(allow),'runner already has policy; refusing test');
 const dir=await mkdtemp(join(tmpdir(),'orna-auth-'));
 let context;
+const profileDir=join(dir,'edge-profile');
+// Use the actual Edge root process ID, not just the Playwright connection.
+// The disposable profile makes it possible to identify only this test browser.
+function browserProcessId(){
+ const output=execFileSync('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-Command',
+  "$p=@(Get-CimInstance Win32_Process | Where-Object {$_.Name -eq 'msedge.exe' -and $_.CommandLine -and $_.CommandLine.IndexOf($env:ORNA_TEST_EDGE_PROFILE,[StringComparison]::OrdinalIgnoreCase) -ge 0 -and $_.CommandLine -notmatch '--type='}); $p | Select-Object ProcessId,ParentProcessId,SessionId,CommandLine | ConvertTo-Json -Compress"],
+  {encoding:'utf8',timeout:10000,env:{...process.env,ORNA_TEST_EDGE_PROFILE:profileDir}}).trim();
+ const parsed=output?JSON.parse(output):[];
+ const processes=Array.isArray(parsed)?parsed:[parsed];
+ console.log('Test Edge root processes:',JSON.stringify(processes));
+ assert.equal(processes.length,1,'expected exactly one test browser root process');
+ const pid=processes[0].ProcessId;
+ assert.ok(Number.isInteger(pid)&&pid>0);
+ return pid;
+}
 const expectedSources=['https://swordlab.dev/products/orna/download/*','https://assets.swordlab.dev/orna/crx/releases/*','https://'+account+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/releases/*'];
 // Edge's current policy UI uses ARIA rows and truncates long list values.
 // Read the complete expanded value and the effective status, not a registry
@@ -83,8 +98,9 @@ function run(name,expected){
 try{
  await download('authorize.cmd','authorize.cmd');await download('remove.cmd','remove.cmd');
  // A real branded Edge instance must be running before the registry changes.
- // No relaunch or replacement context is allowed for this first refresh.
- context=await chromium.launchPersistentContext(join(dir,'edge-profile'),{channel:'msedge',headless:true,args:['--lang=en-US','--no-first-run','--no-default-browser-check']});
+ // Chromium headless mode has different singleton handoff semantics.
+ // Exercise the actual desktop installation path, with no replacement context.
+ context=await chromium.launchPersistentContext(profileDir,{channel:'msedge',headless:false,args:['--lang=en-US','--no-first-run','--no-default-browser-check']});
  const policy=await context.newPage();
  await policy.goto('edge://policy/');
  const reload=policy.getByRole('button',{name:/reload policies/i});
@@ -92,6 +108,7 @@ try{
  const before=await effectiveRows(policy);
  assert.ok(!matchesPolicy(before,'ExtensionInstallAllowlist',[id]),'authorization must start absent');
  console.log('Before authorization',JSON.stringify(before));
+ const originalPid=browserProcessId();
  const beforePages=context.pages().length;
  const output=run('authorize.cmd',0);
  assert.match(output,/Refreshing running Edge instance/);
@@ -104,6 +121,7 @@ try{
  // that the downloaded command itself notified the already-running browser.
  const effective=await waitPolicy(policy);
  assert.ok(!policy.isClosed());
+ assert.equal(browserProcessId(),originalPid,'authorization must not restart or replace Edge');
  assert.equal(context.pages().length,beforePages,'refresh must not open additional browser tabs');
  console.log('Live Edge policy refresh confirmed without restart:',JSON.stringify(effective));
  await context.close();context=null;

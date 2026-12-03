@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {detectCrxPlatform,detectCrxBrowser,windowsAuthorizationCommands,windowsAuthorizationFile,readWindowsAuthorization} from '../public/assets/orna-crx-install.js';
 import {crxInstallRelease} from '../src/products/orna/crx-install.mjs';
 import {downloadEnv,downloadObject} from './fixtures/download-signing.mjs';
@@ -97,4 +98,12 @@ test('Windows authorization directly refreshes the existing Edge process before 
  assert.match(apply,/Exact.*policy.*Orna authorization complete/);
  assert.doesNotMatch(apply,/gpupdate|\/logoff|\/boot|Stop-Process|Restart-Computer|--remote-debugging|--disable-/);
  assert.doesNotMatch(remove,/refresh-platform-policy|Start-Process/);
+});
+
+test('native refresh acceptance uses desktop Edge and preserves browser process identity',()=>{
+ const harness=readFileSync(new URL('../scripts/windows-authorization-test.mjs',import.meta.url),'utf8');
+ assert.match(harness,/channel:'msedge',headless:false/);
+ assert.match(harness,/const originalPid=browserProcessId\(\)/);
+ assert.match(harness,/assert.equal\(browserProcessId\(\),originalPid/);
+ assert.doesNotMatch(harness,/await reload.click\(/);
 });
