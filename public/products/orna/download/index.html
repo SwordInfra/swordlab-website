@@ -10,7 +10,7 @@
   <script src="/assets/theme.js"></script>
   <link rel="stylesheet" href="/assets/site.css">
   <script src="/assets/site.js" defer></script>
-  <script src="/assets/orna-crx-install.js" type="module"></script>
+  <script src="/assets/orna-crx-install.js?v=3" type="module"></script>
   <title>Install Orna - SwordLab</title>
 </head>
 <body>
@@ -59,8 +59,10 @@
         </ol>
         <div data-crx-step="loading" class="crx-step crx-centered">
           <div class="crx-spinner" aria-hidden="true"></div>
-          <h2 tabindex="-1">Checking availability…</h2>
-          <p role="status">Looking for the latest Orna release.</p>
+          <h2 id="crx-loading-title" tabindex="-1">Checking availability…</h2>
+          <p id="crx-loading-text" role="status">Looking for the latest Orna release.</p>
+          <button id="crx-check-open" class="primary crx-primary" type="button" hidden>Open Orna <span aria-hidden="true">→</span></button>
+          <p id="crx-check-open-error" class="crx-error crx-note" role="alert" hidden>Unable to open Orna. Open it from your browser toolbar.</p>
         </div>
         <div data-crx-step="download" class="crx-step" hidden>
           <h2 tabindex="-1">Authorize Orna</h2>
@@ -135,6 +137,7 @@
           <h2 id="crx-done-title" tabindex="-1">You’re all set!</h2>
           <p id="crx-done-description">Orna is installed and ready to use.</p>
           <span id="crx-installed-version" class="crx-verified" role="status"></span>
+          <p id="crx-installed-update-status" class="crx-note" role="status" hidden></p>
           <button id="crx-get-started" class="primary crx-primary" type="button"><span id="crx-get-started-label">Get started</span> <span aria-hidden="true">→</span></button>
           <p id="crx-open-error" class="crx-error crx-note" role="alert" hidden>Unable to open Orna. Open it from your browser toolbar.</p>
           <p id="crx-done-note" class="crx-note">Pin Orna to your toolbar and start reading.</p>
@@ -152,7 +155,7 @@
           <p id="crx-mismatch-text"></p>
           <button id="crx-open-update" class="primary crx-primary" type="button"><span id="crx-open-update-label">Open Orna to update</span> <span aria-hidden="true">→</span></button>
           <p id="crx-update-open-error" class="crx-error crx-note" role="alert" hidden>Unable to open Orna. Open it from your browser toolbar.</p>
-          <p id="crx-update-legacy" class="crx-note" hidden>Older versions without Software Update are updated automatically by Edge.</p>
+          <p id="crx-update-legacy" class="crx-note" hidden>Edge updates Orna automatically. To update now, open <code>edge://extensions/</code> in the address bar, enable Developer mode, then click Update. Do not uninstall Orna. You can turn Developer mode off afterward.</p>
         </div>
         <div data-crx-step="unavailable" class="crx-step crx-centered" hidden>
           <h2 tabindex="-1">Installation temporarily unavailable</h2>
