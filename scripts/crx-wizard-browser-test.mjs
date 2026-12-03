@@ -44,6 +44,16 @@ export async function testCrxWizard(browser,url){
    await step('install').waitFor();
   };
 
+  const proceedFromAuthorization=async()=>{
+   if(isWindows){
+    await step('install').waitFor();
+    assert.ok(await step('policy').isHidden(),'Windows must skip manual refresh on its normal route');
+   }else await confirmPolicy();
+  };
+  const backFromInstall=async()=>{
+   await step('install').getByRole('button',{name:'Back'}).click();
+   if(!isWindows)await step('policy').getByRole('button',{name:'Back'}).click();
+  };
   const screenshot=async (name,label=name)=>{
    await step(name).waitFor();
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+kind+' '+name);
@@ -57,11 +67,10 @@ export async function testCrxWizard(browser,url){
   assert.equal(await page.locator('.crx-'+(isWindows?'macos':'windows')+'-only:visible').count(),0);
   // Skipping authorization must not expose the profile approval screen on Back.
   await step('download').getByRole('button',{name:'Skip this step'}).click();
-  await step('policy').waitFor();
-  await page.reload();await step('policy').waitFor();
-  await confirmPolicy();
-  await step('install').getByRole('button',{name:'Back'}).click();
-  await step('policy').getByRole('button',{name:'Back'}).click();
+  await step(isWindows?'install':'policy').waitFor();
+  await page.reload();await step(isWindows?'install':'policy').waitFor();
+  await proceedFromAuthorization();
+  await backFromInstall();
   await step('download').waitFor();
   assert.equal(profileCalls,0);
   await page.locator('#crx-download-profile').click();
@@ -101,12 +110,13 @@ export async function testCrxWizard(browser,url){
   assert.equal(await secondFile.failure(),null);
   if(isWindows)assert.equal(await readFile(await secondFile.path(),'utf8'),authorization);
   await step('approve').waitFor();
-  await next.click();await confirmPolicy();
+  await next.click();await proceedFromAuthorization();
   await page.reload();await step('install').waitFor();
-  await step('install').getByRole('button',{name:'Back'}).click();
-  await step('policy').getByRole('button',{name:'Back'}).click();
+  await backFromInstall();
   await step('approve').waitFor();
-  await next.click();await screenshot('policy');await confirmPolicy();await screenshot('install');
+  await next.click();
+  if(!isWindows)await screenshot('policy');
+  await proceedFromAuthorization();await screenshot('install');
   assert.equal(await page.locator('#crx-release-version').innerText(),'v'+version);
   assert.equal(await page.locator('#crx-install-link').getAttribute('href'),release.url);
   // The actual browser/OS consent is covered separately on macOS. Stub only
@@ -119,10 +129,13 @@ export async function testCrxWizard(browser,url){
   await screenshot('error');
   assert.ok(!await step('done').isVisible());
   assert.equal(await step('error').getByRole('button').count(),2);
-  await step('error').getByRole('button',{name:'Back'}).click();
-  await step('approve').waitFor();
-  await next.click();await confirmPolicy();
-  // The retry path is separately exercised by the navigation unit tests.
+  await step('error').getByRole('button',{name:'Try again'}).click();
+  await screenshot('policy','retry-policy');
+  await confirmPolicy();
+  // A manual retry must preserve its own Back route, including on Windows.
+  await page.reload();await step('install').waitFor();
+  await step('install').getByRole('button',{name:'Back'}).click();
+  await confirmPolicy();
   await step('install').waitFor();
   const second=page.waitForEvent('download');await page.locator('#crx-install-link').click();await second;
   await page.evaluate(()=>window.setOrnaReply());

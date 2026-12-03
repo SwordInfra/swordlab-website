@@ -55,24 +55,116 @@ export function windowsAuthorizationCommands({id,account}){
   "$pending=@()",
   "foreach($hive in @($lm,$cu)){foreach($name in @('ExtensionSettings','ExtensionInstallBlocklist','ExtensionInstallForcelist')){$key=$hive.OpenSubKey($base+'\\'+$name);if($key){$key.Close();throw 'Existing managed extension policy. Ask your administrator.'};$parent=$hive.OpenSubKey($base);if($parent){$direct=$parent.GetValueNames() -contains $name;$parent.Close();if($direct){throw 'Existing managed extension policy. Ask your administrator.'}}}}",
 
-  "foreach($name in $policy.Keys){$path=$base+'\\'+$name;$machine=$lm.OpenSubKey($path);if($machine){$machine.Close();throw 'Existing machine policy. Ask your administrator.'};$parent=$lm.OpenSubKey($base);if($parent){$direct=$parent.GetValueNames() -contains $name;$parent.Close();if($direct){throw 'Conflicting machine policy.'}};$parent=$cu.OpenSubKey($base);if($parent){$direct=$parent.GetValueNames() -contains $name;$parent.Close();if($direct){throw 'Conflicting user policy.'}};$key=$cu.OpenSubKey($path);if($key){try{if(-not (Exact $key $policy[$name])){throw 'Conflicting existing Edge policy. No changes made.'}}finally{$key.Close()}}else{$pending+=$name}}",
+  "foreach($name in @('ExtensionInstallSources','ExtensionInstallAllowlist')){$path=$base+'\\'+$name;$machine=$lm.OpenSubKey($path);if($machine){$machine.Close();throw 'Existing machine policy. Ask your administrator.'};$parent=$lm.OpenSubKey($base);if($parent){$direct=$parent.GetValueNames() -contains $name;$parent.Close();if($direct){throw 'Conflicting machine policy.'}};$parent=$cu.OpenSubKey($base);if($parent){$direct=$parent.GetValueNames() -contains $name;$parent.Close();if($direct){throw 'Conflicting user policy.'}};$key=$cu.OpenSubKey($path);if($key){try{if(-not (Exact $key $policy[$name])){throw 'Conflicting existing Edge policy. No changes made.'}}finally{$key.Close()}}else{$pending+=$name}}",
   "$created=@()",
   "try{foreach($name in $pending){$path=$base+'\\'+$name;$existing=$cu.OpenSubKey($path);if($existing){$existing.Close();throw 'Policy changed during authorization.'};$key=$cu.CreateSubKey($path);$created+=$name;try{if($key.ValueCount -ne 0 -or $key.SubKeyCount -ne 0){throw 'Policy changed during authorization.'};for($i=0;$i -lt $policy[$name].Count;$i++){$key.SetValue([string]($i+1),$policy[$name][$i],[Microsoft.Win32.RegistryValueKind]::String)}}finally{$key.Close()}}}catch{foreach($name in $created){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){$safe=$key.SubKeyCount -eq 0;foreach($n in $key.GetValueNames()){$i=0;if(-not [int]::TryParse($n,[ref]$i) -or $i -lt 1 -or $i -gt $policy[$name].Count -or $key.GetValue($n) -cne $policy[$name][$i-1]){$safe=$false}};$key.Close();if($safe){$cu.DeleteSubKey($path,$false)}}};throw}",
+ ];
+ // Run the browser's actual Reload Policies action. Windows group policy
+ // refresh alone is not reliable in a live Edge instance. Use only the
+ // current desktop session and a uniquely identified temporary Edge window.
+ // No elevation, browser restart, external executable, or debug interface.
+ const refresh=[
+  "Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes",
+  "Add-Type -TypeDefinition ('using System; using System.Runtime.InteropServices; public static class OrnaWindow { [DllImport('+[char]34+'user32.dll'+[char]34+')] public static extern IntPtr GetForegroundWindow(); }')",
+  "$root=[System.Windows.Automation.AutomationElement]::RootElement",
+  "$children=[System.Windows.Automation.TreeScope]::Children",
+  "$desc=[System.Windows.Automation.TreeScope]::Descendants",
+  "$processProperty=[System.Windows.Automation.AutomationElement]::ProcessIdProperty",
+  "$invoke=[System.Windows.Automation.InvokePattern]::Pattern",
+  "$value=[System.Windows.Automation.ValuePattern]::Pattern",
+  "$windowPattern=[System.Windows.Automation.WindowPattern]::Pattern",
+  "function EdgeWindows($browserPid){$condition=[System.Windows.Automation.PropertyCondition]::new($processProperty,[int]$browserPid);@($root.FindAll($children,$condition) | Where-Object {$_.Current.NativeWindowHandle -gt 0 -and $_.Current.ClassName -eq 'Chrome_WidgetWin_1'})}",
+  "function ForegroundHandle(){[OrnaWindow]::GetForegroundWindow().ToInt64()}",
+  "function RequireForeground($handle){if((ForegroundHandle) -ne $handle){throw 'Edge lost focus. Reload policies manually.'}}",
+  "function ControlTree{$w=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$handle);@($w.FindAll($desc,[System.Windows.Automation.Condition]::TrueCondition))}",
+  "function IsPolicyAddress($address){try{return $address.GetCurrentPattern($value).Current.Value -match '^edge://policy/?$'}catch{return $false}}",
+  "function PolicyAddress($controls){foreach($control in $controls){if($control.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $control.Current.ProcessId -eq $browserPid -and (IsPolicyAddress $control)){return $true}};return $false}",
+  "function PolicyDocument($controls){@($controls | Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Document -and $_.Current.AutomationId -eq 'RootWebArea' -and -not $_.Current.IsOffscreen})}",
+  "function PolicyButton($controls,$elementId,$names){$matches=@($controls | Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.IsEnabled -and ($_.Current.AutomationId -eq $elementId -or $_.Current.Name -in $names)});if($matches.Count -eq 1){return $matches[0]};return $null}",
+  "function ControlNames($controls){@($controls | ForEach-Object {$_.Current.Name} | Where-Object {$_})}",
+  "$session=(Get-Process -Id $PID).SessionId",
+  "$paths=@([Environment]::GetFolderPath('ProgramFilesX86'),[Environment]::GetFolderPath('ProgramFiles'),[Environment]::GetFolderPath('LocalApplicationData')) | Where-Object {$_} | ForEach-Object {Join-Path $_ 'Microsoft\\Edge\\Application\\msedge.exe'}",
+  "$browsers=@(Get-Process -Name msedge -ErrorAction SilentlyContinue | Where-Object {$_.SessionId -eq $session -and $_.MainWindowHandle -ne 0 -and $_.Path -in $paths})",
+  "if($browsers.Count -eq 0){Write-Host 'No open Edge window; policies will be read on browser startup.';return}",
+  "if($browsers.Count -ne 1){throw 'Multiple Edge instances. Reload policies manually.'}",
+  "$browserPid=$browsers[0].Id",
+  "$before=@(EdgeWindows $browserPid | ForEach-Object {$_.Current.NativeWindowHandle})",
+  "if($before.Count -eq 0){throw 'Cannot identify Edge windows. Reload policies manually.'}",
+  "$shell=New-Object -ComObject WScript.Shell",
+  "if(-not $shell.AppActivate([int]$browserPid)){throw 'Unable to activate Edge. Reload policies manually.'}",
+  "Start-Sleep -Milliseconds 300",
+  "if($before -notcontains (ForegroundHandle)){throw 'Edge is not foreground. Reload policies manually.'}",
+  "$shell.SendKeys('^n')",
+  "$deadline=[DateTime]::UtcNow.AddSeconds(12)",
+  "$temporary=$null",
+  "do{$new=@(EdgeWindows $browserPid | Where-Object {$before -notcontains $_.Current.NativeWindowHandle});if($new.Count -gt 1){throw 'Ambiguous temporary Edge window.'};if($new.Count -eq 1){$temporary=$new[0];break};Start-Sleep -Milliseconds 250}while([DateTime]::UtcNow -lt $deadline)",
+  "if(-not $temporary){throw 'Unable to open temporary Edge policy window.'}",
+  "$handle=$temporary.Current.NativeWindowHandle",
+  "Write-Host 'Temporary Edge policy window opened.'",
+  "RequireForeground $handle",
+  "$shell.SendKeys('^l')",
+  "Start-Sleep -Milliseconds 200",
+  "RequireForeground $handle",
+  "$address=[System.Windows.Automation.AutomationElement]::FocusedElement",
+  "if($address.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit -or $address.Current.ProcessId -ne $browserPid){throw 'Invalid address bar.'}",
+  "$shell.SendKeys('^a')",
+  "$shell.SendKeys('edge://policy/')",
+  "Start-Sleep -Milliseconds 300",
+  "RequireForeground $handle",
+  "$focused=[System.Windows.Automation.AutomationElement]::FocusedElement",
+  "if($focused.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit -or $focused.Current.ProcessId -ne $browserPid -or -not (IsPolicyAddress $focused)){throw 'Edge policy URL was not entered in the address bar.'}",
+  "$shell.SendKeys('{ENTER}')",
+  "Start-Sleep -Milliseconds 700",
+  "RequireForeground $handle",
+  "$shell.SendKeys('{F6}')",
+  "Start-Sleep -Milliseconds 300",
+  "$deadline=[DateTime]::UtcNow.AddSeconds(15)",
+  "$button=$null",
+  "$reloadNames=@('Reload Policies',(-join [char[]]@(37325,26032,21152,36733,31574,30053)),(-join [char[]]@(37325,26032,36617,20837,21407,21063)),(-join [char[]]@(37325,26032,25972,29702,21407,21063)),(-join [char[]]@(12509,12522,12471,12540,12398,20877,35501,12415,36796,12415)))",
+  "do{RequireForeground $handle;$controls=@(ControlTree);$doc=@(PolicyDocument $controls);if($doc.Count -eq 1){$content=@($doc[0].FindAll($desc,[System.Windows.Automation.Condition]::TrueCondition));$button=PolicyButton $content 'reload-policies' $reloadNames;$export=PolicyButton $content 'export-policies' @('Export to JSON')}else{$button=$null};if($button -and (PolicyAddress $controls) -and ($export -or $button.Current.AutomationId -eq 'reload-policies')){break};$button=$null;Start-Sleep -Milliseconds 300}while([DateTime]::UtcNow -lt $deadline)",
+  "if(-not $button){$summary=@(PolicyDocument $controls | ForEach-Object {$_.Current.Name});Write-Host ('Policy UIA controls: documents='+($summary -join ' | '));throw 'Cannot locate Edge Reload Policies.'}",
+  "$button.GetCurrentPattern($invoke).Invoke()",
+  "Write-Host 'Edge Reload Policies invoked.'",
+  "$deadline=[DateTime]::UtcNow.AddSeconds(15)",
+  "$ready=$false",
+  "do{RequireForeground $handle;$controls=@(ControlTree);if(-not (PolicyAddress $controls)){throw 'Edge policy page changed.'};$names=ControlNames $controls;$ready=$true;foreach($name in @('ExtensionInstallSources','ExtensionInstallAllowlist')){$expected=ConvertTo-Json -InputObject @($policy[$name]) -Compress;if($names -notcontains $name -or $names -notcontains $expected){$ready=$false;break}};if($ready){break};Start-Sleep -Milliseconds 300}while([DateTime]::UtcNow -lt $deadline)",
+  "if(-not $ready){$names=@(ControlNames $controls | Where-Object {$_ -match 'ExtensionInstall|swordlab|cloudflarestorage|No policies'});Write-Host ('Policy controls: '+($names -join ' | '));throw 'Edge has not reported the expected authorization values. Check edge://policy.'}",
+  "Write-Host 'Edge authorization values confirmed.'",
+  // Only the new window we created can be closed. If the user added other
+  // tabs or navigated elsewhere, leave the window alone.
+  "$tabCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::TabItem)",
+  "$tabs=@($temporary.FindAll($desc,$tabCondition))",
+  "if($tabs.Count -eq 1 -and (PolicyAddress @(ControlTree)) -and (ForegroundHandle) -eq $handle){$temporary.GetCurrentPattern($windowPattern).Close()}",
+ ];
+ const verify=[
+  // Confirm registry values still match after the browser's native refresh.
+  "foreach($name in @('ExtensionInstallSources','ExtensionInstallAllowlist')){$key=$cu.OpenSubKey($base+'\\'+$name);try{if(-not (Exact $key $policy[$name])){throw 'Authorization changed during policy refresh. Ask your administrator.'}}finally{if($key){$key.Close()}}}",
   "Write-Host 'Orna authorization complete.'",
  ];
  const remove=[
-  "foreach($name in $policy.Keys){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){try{if(-not (Exact $key $policy[$name])){throw 'Conflicting or changed Edge policy. No changes made.'}}finally{$key.Close()}}}",
-  "foreach($name in $policy.Keys){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){$same=Exact $key $policy[$name];$key.Close();if(-not $same){throw 'Policy changed during removal.'};$cu.DeleteSubKey($path,$false)}}",
+  "foreach($name in @('ExtensionInstallSources','ExtensionInstallAllowlist')){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){try{if(-not (Exact $key $policy[$name])){throw 'Conflicting or changed Edge policy. No changes made.'}}finally{$key.Close()}}}",
+  "foreach($name in @('ExtensionInstallSources','ExtensionInstallAllowlist')){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){$same=Exact $key $policy[$name];$key.Close();if(-not $same){throw 'Policy changed during removal.'};$cu.DeleteSubKey($path,$false)}}",
   "Write-Host 'Orna authorization removed.'",
  ];
  const command=parts=>'& { '+[...common,...parts].join('; ')+' }';
- return {apply:command(apply),remove:command(remove)};
+ return {apply:command(apply),refresh:'& { '+[common[0],common[4],...refresh].join('; ')+' }',verify:command(verify),remove:command(remove)};
 }
 export function windowsAuthorizationFile(metadata,action){
  if(action!=='apply'&&action!=='remove')throw Error('Invalid authorization action');
- const command=windowsAuthorizationCommands(metadata)[action];
- if(/["%\r\n]/.test(command))throw Error('Invalid authorization command');
- return ['@echo off','title Orna authorization - SwordLab','echo SwordLab - Orna','echo.', '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "'+command+'"','if errorlevel 1 (','  echo.','  echo Authorization could not be completed. No conflicting policies should be overwritten.','  pause','  exit /b 1',')','echo.','echo Return to the Orna installation page.','timeout /t 3 /nobreak >nul','exit /b 0',''].join('\r\n');
+ const commands=windowsAuthorizationCommands(metadata);
+ const ps=(command,mta=false)=>{
+  if(/["%\r\n]/.test(command)||command.length>7900)throw Error('Invalid authorization command');
+  return '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" '+(mta?'-Mta ':'')+'-NoLogo -NoProfile -NonInteractive -Command "'+command+'"';
+ };
+ const failed=['if errorlevel 1 (','  echo.','  echo Authorization could not be completed. No conflicting policies should be overwritten.','  pause','  exit /b 1',')'];
+ const lines=['@echo off','title Orna authorization - SwordLab','echo SwordLab - Orna','echo.',ps(commands[action]),...failed];
+ if(action==='apply')lines.push(
+  'echo Refreshing browser authorization...',
+  ps(commands.refresh,true),
+  'if errorlevel 1 (','  echo Policy refresh failed. Open edge://policy in Edge and click Reload policies before installing Orna.','  pause','  exit /b 1',')',
+  ps(commands.verify),...failed
+ );
+ return [...lines,'echo.','echo Return to the Orna installation page.','timeout /t 3 /nobreak >nul 2>nul','exit /b 0',''].join('\r\n');
 }
 export async function readWindowsAuthorization(response,metadata,action){
  const filename=action==='remove'?'Orna-remove-authorization.cmd':'Orna-authorize.cmd';
@@ -156,7 +248,7 @@ export async function initCrxInstall(doc=document,win=window){
  const isWindows=platform==='windows';
 
  root.dataset.platform=platform||'unsupported';
- let release=null,installedVersion=null,state='loading',generation=0,profileBusy=false,authorizationFrom='download';
+ let release=null,installedVersion=null,state='loading',generation=0,profileBusy=false,authorizationFrom='download',installReturn='policy';
  setCopy(by('crx-browser-name'),browserName);
  setCopy(by('crx-platform'),os==='macOS'?'macOS · Apple silicon & Intel':os);
  by('crx-detected').hidden=!browser;
@@ -165,12 +257,20 @@ export async function initCrxInstall(doc=document,win=window){
  by('crx-profile-name').textContent=isWindows?'Orna-authorize.cmd':'Orna-edge.mobileconfig';
  setCopy(by('crx-detected'),'✓ Detected');
  const persist=()=>{try{
-  if(release&&['approve','policy','install','verify'].includes(state))win.sessionStorage.setItem(key,JSON.stringify({state,browser,platform,id:release.id,version:release.version,authorizationFrom,policyConfirmed:state==='install'||state==='verify'}));
+  if(release&&['approve','policy','install','verify'].includes(state))win.sessionStorage.setItem(key,JSON.stringify({state,browser,platform,id:release.id,version:release.version,authorizationFrom,installReturn,policyConfirmed:state==='install'||state==='verify'}));
   else win.sessionStorage.removeItem(key);
  }catch{}};
  function show(next,{focus=true}={}){
-  // Only entering policy refresh from an authorization screen changes its return destination.
-  if(next==='policy'&&(state==='download'||state==='approve'))authorizationFrom=state;
+  // Windows uses the authorization command's automatic refresh on the normal
+  // route; the manual policy page remains a recovery route on both platforms.
+  if(next==='policy'&&(state==='download'||state==='approve')){
+   authorizationFrom=state;
+   if(isWindows)next='install';
+  }
+  if(next==='install'){
+   if(state==='download'||state==='approve'){authorizationFrom=state;installReturn='authorization';}
+   else if(state==='policy')installReturn='policy';
+  }
   state=next;generation++;
   const link=by('crx-install-link');
   if(state==='install'&&release)link.href=release.url;
@@ -264,7 +364,13 @@ export async function initCrxInstall(doc=document,win=window){
    setCopy(by('crx-copy-policy'),'Copied');
   }catch{setCopy(by('crx-copy-policy'),'Copy address');}
  });
- for(const el of root.querySelectorAll('[data-crx-go]'))el.addEventListener('click',()=>{if(release)show(el.dataset.crxGo==='authorization'?authorizationFrom:el.dataset.crxGo);});
+ for(const el of root.querySelectorAll('[data-crx-go]'))el.addEventListener('click',()=>{
+  if(!release)return;
+  const next=el.dataset.crxGo;
+  if(next==='authorization')show(authorizationFrom);
+  else if(next==='install-back')show(installReturn==='authorization'?authorizationFrom:'policy');
+  else show(next);
+ });
  by('crx-install-link').addEventListener('click',event=>{
   if(!release||state!=='install'){event.preventDefault();return;}
   // Preserve only the approved official path in the cross-origin referrer.
@@ -332,6 +438,7 @@ export async function initCrxInstall(doc=document,win=window){
   if(saved?.browser===browser&&saved.platform===platform&&saved.id===release.id&&saved.version===release.version){
    // Older sessions do not identify the authorization route. Return to its start.
    authorizationFrom=saved.authorizationFrom==='approve'?'approve':'download';
+   installReturn=isWindows&&saved.installReturn==='authorization'?'authorization':'policy';
    if(saved.state==='verify'&&saved.policyConfirmed===true){void verify();return;}
    if(saved.state==='install'&&saved.policyConfirmed===true){show('install');return;}
    if(['policy','install','verify'].includes(saved.state)){show('policy');return;}

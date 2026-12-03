@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {detectCrxPlatform,detectCrxBrowser,windowsAuthorizationCommands,windowsAuthorizationFile,readWindowsAuthorization} from '../public/assets/orna-crx-install.js';
 import {crxInstallRelease} from '../src/products/orna/crx-install.mjs';
 import {downloadEnv,downloadObject} from './fixtures/download-signing.mjs';
@@ -27,7 +28,7 @@ test('Windows authorization only constructs narrow current-user policy commands 
   assert.match(value,/ExtensionInstallAllowlist/);
   assert.ok(value.includes(id));
   for(const source of ['https://swordlab.dev/products/orna/download/*','https://assets.swordlab.dev/orna/crx/releases/*','https://'+account+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/releases/*'])assert.ok(value.includes(source));
-  assert.doesNotMatch(value,/Set-ExecutionPolicy|ExecutionPolicy Bypass|ExtensionInstallForcelist[^']*=[^;]|Invoke-WebRequest|Invoke-Expression|Start-Process/);
+  assert.doesNotMatch(value,/Set-ExecutionPolicy|ExecutionPolicy Bypass|ExtensionInstallForcelist[^']*=[^;]|Invoke-WebRequest|Invoke-Expression/);
  }
  assert.match(commands.apply,/conflicting/i);assert.match(commands.remove,/DeleteSubKey/);
  for(const bad of [{id:'evil;echo hi',account},{id,account:"a';whoami"},{id,account:'wrong'}])assert.throws(()=>windowsAuthorizationCommands(bad));
@@ -61,7 +62,7 @@ test('Windows attachment routes serve only generated authorization files',async(
   const body=await res.text();assert.ok(body.includes(windowsAuthorizationCommands({id,account})[action]));
   assert.match(body,/powershell\.exe"? -NoLogo -NoProfile -NonInteractive -Command/);
   assert.doesNotMatch(body,/ExecutionPolicy Bypass|EncodedCommand|Invoke-WebRequest|https?:\/\/[^\s]+\.exe/);
-  assert.ok(body.length<8191,'CMD command length limit');
+  assert.ok(body.split('\r\n').every(line=>line.length<8191),'CMD per-line command length limit');
   assert.equal((await crxInstallRelease(new Request(base+route,{method:'POST'}),env)).status,405);
  }
  assert.equal((await crxInstallRelease(new Request(base+'unrecognized.cmd'),env)).status,404);
@@ -81,4 +82,63 @@ test('Windows authorization download rejects HTTP errors, HTML, wrong filename a
   new Response(body+'echo unexpected\r\n',{headers}),
   new Response(windowsAuthorizationFile({id:'d'.repeat(32),account},'apply'),{headers})
  ])await assert.rejects(()=>readWindowsAuthorization(response,metadata,'apply'));
+});
+
+
+test('Windows authorization invokes Edge policy UI in a temporary window after registry write and verifies the exact values',()=>{
+ const {apply,remove,verify,refresh}=windowsAuthorizationCommands({id,account});
+ const body=windowsAuthorizationFile({id,account},'apply');
+ const lines=body.split('\r\n');
+ const writeIndex=lines.findIndex(line=>line.includes(apply));
+ const refreshIndex=lines.findIndex(line=>line.includes(refresh));
+ const verifyIndex=lines.findIndex(line=>line.includes(verify));
+ assert.ok(writeIndex>=0&&refreshIndex>writeIndex&&verifyIndex>refreshIndex);
+ assert.match(lines[refreshIndex],/powershell\.exe" -Mta -NoLogo/);
+ assert.ok(/^[\x00-\x7f]*$/.test(body),'authorization file must remain ASCII across Windows code pages');
+ assert.match(refresh,/UIAutomationClient,UIAutomationTypes/);
+ assert.match(refresh,/reload-policies/);
+ assert.match(refresh,/export-policies/);
+ assert.match(refresh,/ControlTree/);
+ assert.match(refresh,/AutomationElement\]::FromHandle/);
+ assert.match(refresh,/SendKeys\('edge:\/\/policy\/'\)/);
+ assert.match(refresh,/SendKeys\('\{F6\}'\)/);
+ assert.match(refresh,/PolicyDocument/);
+ assert.match(refresh,/Reload Policies.*Reload policies|Reload Policies/);
+ assert.match(refresh,/Policy UIA controls/);
+ assert.match(refresh,/PolicyAddress/);
+ assert.match(refresh,/GetForegroundWindow/);
+ assert.match(refresh,/edge:\/\/policy/);
+ assert.match(refresh,/InvokePattern/);
+ assert.match(refresh,/WindowPattern/);
+ assert.match(refresh,/Edge Reload Policies invoked/);
+ assert.match(refresh,/ConvertTo-Json.*-Compress/);
+ assert.match(verify,/Exact.*policy.*Orna authorization complete/);
+ assert.doesNotMatch(apply,/Orna authorization complete/);
+ assert.doesNotMatch(body,/gpupdate|--refresh-platform-policy|\/logoff|\/boot|Stop-Process|Restart-Computer|--remote-debugging|Start-Process/);
+ assert.doesNotMatch(windowsAuthorizationFile({id,account},'remove'),/UIAutomation|reload-policies/);
+});
+test('native refresh acceptance uses a normally launched desktop Edge and preserves process identity',()=>{
+ const harness=readFileSync(new URL('../scripts/windows-authorization-test.mjs',import.meta.url),'utf8');
+ assert.match(harness,/child=spawn\(executable,/);
+ assert.match(harness,/chromium.connectOverCDP/);
+ assert.match(harness,/const originalPid=browserProcessId\(\)/);
+ assert.match(harness,/assert.equal\(browserProcessId\(\),originalPid/);
+ assert.doesNotMatch(harness,/launchPersistentContext|await reload.click\(/);
+});
+
+test('Windows authorization execution never blocks the live CDP event loop',async()=>{
+ const {runAuthorizationProcess}=await import('../scripts/authorization-process.mjs');
+ const started=Date.now();
+ let ticked=false;
+ const timer=setTimeout(()=>{ticked=true;},20);
+ try{
+  const result=await runAuthorizationProcess(process.execPath,['-e',"setTimeout(()=>console.log('done'),150)"],{timeout:3000});
+  assert.equal(result.status,0);
+  assert.match(result.stdout,/done/);
+  assert.ok(ticked,'browser event loop must run while the subprocess is active');
+  assert.ok(Date.now()-started>=100);
+ }finally{clearTimeout(timer);}
+ const harness=readFileSync(new URL('../scripts/windows-authorization-test.mjs',import.meta.url),'utf8');
+ assert.match(harness,/await runAuthorizationProcess\('cmd\.exe'/);
+ assert.doesNotMatch(harness,/spawnSync\('cmd\.exe'/);
 });
