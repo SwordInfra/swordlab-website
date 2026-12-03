@@ -83,6 +83,13 @@ does not request elevation or install a companion app, and offers a removal
 file. A webpage cannot execute local commands or modify the registry itself.
 Windows may show download or execution warnings; do not bypass device policy.
 Other platforms show an unsupported state, without installation instructions.
+Both authorization paths (including skipping an existing authorization) now
+require refreshing Edge policies on `edge://policy` and confirming that the
+two Orna policies have status OK before exposing the native CRX download.
+Browser restarts are only a failure fallback; normal installation does not
+require a restart. The website cannot inspect privileged browser pages.
+The Windows authorization CI also checks the effective policies in the same
+running Edge instance after executing the actual downloaded command.
 When an installed CRX is older than the published release, the Install page
 opens Orna and directs users to Settings → Software Update rather than
 repeating installation or refreshing the page. Versions without that feature

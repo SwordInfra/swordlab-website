@@ -516,3 +516,9 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
 .crx-wizard[data-state="unsupported"] .crx-panel { padding-block:32px; }
 .crx-wizard[data-state="unsupported"] .crx-supported { margin:18px auto; padding:10px 16px; border:1px solid var(--line); border-radius:9px; width:fit-content; max-width:100%; background:var(--surface-raised); }
 .crx-wizard[data-state="unsupported"] .crx-note { margin-top:18px; }
+
+.crx-policy-address { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border:1px solid var(--line); border-radius:9px; background:var(--surface-raised); }
+.crx-policy-address code { font-size:14px; color:var(--accent); }
+.crx-policy-address button { min-height:32px; padding:6px 10px; font-size:12px; white-space:nowrap; }
+.crx-policy-names { display:grid; gap:5px; margin-top:9px; }
+.crx-policy-names code { font-size:11px; overflow-wrap:anywhere; color:var(--ink); }

@@ -9,7 +9,7 @@ const profile='https://'+'c'.repeat(32)+'.r2.cloudflarestorage.com/swordlab-down
 const storageKey='orna-crx-install-v1';
 function element(dataset={}){
  const listeners={};
- return {dataset,hidden:false,classList:{toggle(){}},querySelector:()=>({focus(){}}),setAttribute(){},removeAttribute(){},focus(){},remove(){},
+ return {dataset,hidden:false,classList:{toggle(){}},querySelector:()=>({focus(){}}),setAttribute(){},removeAttribute(name){delete this[name];},focus(){},remove(){},
   addEventListener:(name,fn)=>{listeners[name]=fn;},click:()=>listeners.click?.({preventDefault(){}})};
 }
 async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete}={}){
@@ -35,6 +35,7 @@ async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete}={}
  const pending=initCrxInstall(doc,win);
  const view={storage,state:()=>root.dataset.state,download:()=>ids.get('crx-download-profile').click(),
   install:()=>ids.get('crx-install-link').click(),
+  link:()=>ids.get('crx-install-link'),
   getStarted:()=>ids.get('crx-get-started').click(),openError:()=>ids.get('crx-open-error').hidden,
   checkOpen:()=>ids.get('crx-check-open').click(),checkTitle:()=>ids.get('crx-loading-title').textContent,checkOpenHidden:()=>ids.get('crx-check-open').hidden,updateHidden:()=>ids.get('crx-open-update').hidden,doneHidden:()=>ids.get('crx-get-started').hidden,
   openUpdate:()=>ids.get('crx-open-update').click(),updateError:()=>ids.get('crx-update-open-error').hidden,updateTitle:()=>ids.get('crx-mismatch-title').textContent,updateText:()=>ids.get('crx-mismatch-text').textContent,updateAction:()=>ids.get('crx-open-update-label').textContent,legacyNote:()=>ids.get('crx-update-legacy').hidden,
@@ -48,13 +49,17 @@ async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete}={}
 test('skipping authorization returns directly to Authorize Orna',async()=>{
  const w=await wizard();
  assert.equal(w.state(),'download');
- w.go('Skip this step');assert.equal(w.state(),'install');
+ w.go('Skip this step');assert.equal(w.state(),'policy');
+ w.go('Policies are ready');assert.equal(w.state(),'install');
+ w.go('Back');assert.equal(w.state(),'policy');
  w.go('Back');assert.equal(w.state(),'download');
 });
 test('normal authorization returns to the profile instructions, then to Authorize Orna',async()=>{
  const w=await wizard();
  await w.download();assert.equal(w.state(),'approve');
- w.go('Next');assert.equal(w.state(),'install');
+ w.go('Next');assert.equal(w.state(),'policy');
+ w.go('Policies are ready');assert.equal(w.state(),'install');
+ w.go('Back');assert.equal(w.state(),'policy');
  w.go('Back');assert.equal(w.state(),'approve');
  w.go('Back');assert.equal(w.state(),'download');
  w.go('Skip this step');w.go('Back');assert.equal(w.state(),'download');
@@ -63,7 +68,9 @@ test('refresh preserves the actual authorization path for both routes',async()=>
  for(const skipped of [true,false]){
   const w=await wizard();
   if(skipped)w.go('Skip this step');else{await w.download();w.go('Next');}
+  assert.equal(w.state(),'policy');w.go('Policies are ready');
   const resumed=await wizard(w.storage);assert.equal(resumed.state(),'install');
+  resumed.go('Back');assert.equal(resumed.state(),'policy');
   resumed.go('Back');assert.equal(resumed.state(),skipped?'download':'approve');
  }
 });
@@ -71,9 +78,11 @@ test('verification Back preserves the authorization path across refresh',async()
  for(const skipped of [true,false]){
   const w=await wizard();
   if(skipped)w.go('Skip this step');else{await w.download();w.go('Next');}
+  assert.equal(w.state(),'policy');w.go('Policies are ready');
   w.install();assert.equal(w.state(),'verify');
   const resumed=await wizard(w.storage);assert.equal(resumed.state(),'verify');
   resumed.go('Back');assert.equal(resumed.state(),'install');
+  resumed.go('Back');assert.equal(resumed.state(),'policy');
   resumed.go('Back');assert.equal(resumed.state(),skipped?'download':'approve');
   w.go('Back');
  }
@@ -87,6 +96,7 @@ test('failed verification can retry or return to the actual authorization screen
  for(const skipped of [true,false]){
   const w=await wizard();
   if(skipped)w.go('Skip this step');else{await w.download();w.go('Next');}
+  assert.equal(w.state(),'policy');w.go('Policies are ready');
   w.install();
   for(let i=0;i<20;i++){
    await new Promise(r=>setImmediate(r));
@@ -94,7 +104,7 @@ test('failed verification can retry or return to the actual authorization screen
   }
   await new Promise(r=>setImmediate(r));
   assert.equal(w.state(),'error');
-  w.go('Try again');assert.equal(w.state(),'install');
+  w.go('Try again');assert.equal(w.state(),'policy');w.go('Policies are ready');assert.equal(w.state(),'install');
   w.install();
   for(let i=0;i<20;i++){
    await new Promise(r=>setImmediate(r));
@@ -187,6 +197,22 @@ test('newer installation opens Orna without prompting a downgrade or update',asy
  assert.equal(calls.at(-1),'orna-crx-open-library');
 });
 
+test('authorization cannot open the CRX before the separate policy readiness confirmation',async()=>{
+ const w=await wizard();
+ await w.download();w.go('Next');
+ assert.equal(w.state(),'policy');
+ assert.equal(w.link().href,undefined);
+ w.install();assert.equal(w.state(),'policy');
+ const resumed=await wizard(w.storage);assert.equal(resumed.state(),'policy');
+ resumed.go('Policies are ready');assert.equal(resumed.state(),'install');
+ assert.equal(resumed.link().href,release.url);
+ resumed.go('Back');assert.equal(resumed.state(),'policy');
+ assert.equal(resumed.link().href,undefined);
+});
+test('pre-fix saved install must go through policy refresh instead of bypassing it',async()=>{
+ const w=await wizard(new Map([[storageKey,JSON.stringify({state:'install',browser:'edge',platform:'macos',id:release.id,version:release.version,authorizationFrom:'approve'})]]));
+ assert.equal(w.state(),'policy');w.go('Back');assert.equal(w.state(),'approve');
+});
 
 test('installed Orna is usable immediately even while the release API is pending',async()=>{
  let complete;const calls=[];

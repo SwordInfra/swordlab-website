@@ -75,7 +75,7 @@
           </div>
           <p id="crx-download-error" class="crx-error" role="alert" hidden>Unable to download authorization. Please try again.</p>
           <button id="crx-download-profile" class="primary crx-primary" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg><span class="crx-macos-only">Download Profile</span><span class="crx-windows-only">Download Authorization</span></button>
-          <div class="crx-secondary crx-secondary-centered"><span>Already authorized?</span> <button type="button" data-crx-go="install">Skip this step</button></div>
+          <div class="crx-secondary crx-secondary-centered"><span>Already authorized?</span> <button type="button" data-crx-go="policy">Skip this step</button></div>
           <details class="crx-permissions crx-macos-only"><summary>What does this profile do?</summary><p>It allows installation of Orna from SwordLab in your selected browser. macOS requires your approval, and your browser may show a managed-policy notice. The profile is removable; it does not enroll your Mac in MDM or force-install Orna.</p></details>
           <details class="crx-permissions crx-windows-only"><summary>What does authorization change?</summary><p>It adds the exact Orna extension ID and SwordLab download sources to Edge’s current-user policies. It does not force-install extensions, disable browser security, or require device enrollment. Existing conflicting policies are not overwritten. Edge may show a managed-policy notice.</p></details>
         </div>
@@ -89,7 +89,7 @@
           </ol>
           <div class="crx-approval-actions">
             <a class="primary" href="x-apple.systempreferences:com.apple.Profiles-Settings.extension"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9 7 7m10 10 2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/><circle cx="12" cy="12" r="8"/></svg>Open System Settings</a>
-            <button class="secondary" data-crx-go="install" type="button">Next <span aria-hidden="true">→</span></button>
+            <button class="secondary" data-crx-go="policy" type="button">Next <span aria-hidden="true">→</span></button>
           </div>
           </div>
           <div class="crx-windows-only">
@@ -100,8 +100,20 @@
             </ol>
             <div class="crx-policy-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-4"/></svg><div><strong>One-time authorization</strong><small>Only your current user’s Orna policies are configured. Existing conflicting policies stop the setup.</small></div></div>
           </div>
-          <div class="crx-windows-only"><button class="primary crx-primary" data-crx-go="install" type="button">Next <span aria-hidden="true">→</span></button></div>
+          <div class="crx-windows-only"><button class="primary crx-primary" data-crx-go="policy" type="button">Next <span aria-hidden="true">→</span></button></div>
           <div class="crx-secondary"><button type="button" data-crx-go="download">← Back</button></div>
+        </div>
+        <div data-crx-step="policy" class="crx-step" hidden>
+          <h2 tabindex="-1">Refresh browser authorization</h2>
+          <p>Edge must load the new authorization before installing Orna.</p>
+          <div class="crx-policy-address"><code>edge://policy</code><button id="crx-copy-policy" type="button" class="secondary">Copy address</button></div>
+          <ol class="crx-instructions">
+            <li><span>1</span><div><strong>Open the policy page</strong><small>Paste the address above into a new Edge tab.</small></div></li>
+            <li><span>2</span><div><strong>Click Reload policies</strong><small>Wait until the following policies appear with status OK.</small><div class="crx-policy-names"><code>ExtensionInstallSources</code><code>ExtensionInstallAllowlist</code></div></div></li>
+            <li><span>3</span><div><strong>Return to this page</strong><small>Confirm both policies are ready before continuing.</small></div></li>
+          </ol>
+          <button class="primary crx-primary" data-crx-go="install" type="button">Policies are ready <span aria-hidden="true">→</span></button>
+          <div class="crx-secondary"><button type="button" data-crx-go="authorization">← Back</button></div>
         </div>
         <div data-crx-step="install" class="crx-step" hidden>
           <h2 tabindex="-1">Install Orna</h2>
@@ -110,7 +122,7 @@
             <strong>Orna for <span data-browser-name>Microsoft Edge</span></strong>
           </div>
           <a id="crx-install-link" class="primary crx-primary" referrerpolicy="no-referrer-when-downgrade">Install Orna <span id="crx-release-version" class="crx-version"></span><span aria-hidden="true">→</span></a>
-          <div class="crx-secondary"><button type="button" data-crx-go="authorization">← Back</button></div>
+          <div class="crx-secondary"><button type="button" data-crx-go="policy">← Back</button></div>
         </div>
         <div data-crx-step="verify" class="crx-step crx-centered" hidden>
           <div class="crx-spinner" aria-hidden="true"></div>
@@ -133,9 +145,9 @@
         <div data-crx-step="error" class="crx-step" hidden>
           <h2 tabindex="-1">Installation not confirmed</h2>
           <p>We couldn’t verify Orna in <span data-browser-name>Microsoft Edge</span>.</p>
-          <div class="crx-error crx-error-box crx-macos-only"><strong>Check your configuration profile</strong><p>Make sure the Orna profile is installed. Try again after a moment. If retrying fails, restart Microsoft Edge (⌘Q, then reopen).</p></div>
-          <div class="crx-error crx-error-box crx-windows-only"><strong>Check Windows authorization</strong><p>Make sure the authorization file completed successfully. Restart Edge if needed, then confirm the installation prompt.</p></div>
-          <button class="primary crx-primary" data-crx-go="install" type="button">Try again <span aria-hidden="true">→</span></button>
+          <div class="crx-error crx-error-box crx-macos-only"><strong>Check your configuration profile</strong><p>Make sure the Orna profile is installed and reload policies in Edge. If retrying fails, restart Microsoft Edge (⌘Q, then reopen).</p></div>
+          <div class="crx-error crx-error-box crx-windows-only"><strong>Check Windows authorization</strong><p>Make sure the authorization file completed successfully and reload policies in Edge. Restart Edge only if retrying fails.</p></div>
+          <button class="primary crx-primary" data-crx-go="policy" type="button">Try again <span aria-hidden="true">→</span></button>
           <div class="crx-secondary"><button data-crx-go="authorization" type="button">← Back</button></div>
         </div>
         <div data-crx-step="mismatch" class="crx-step" hidden>

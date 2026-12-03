@@ -4,6 +4,7 @@ import {execFileSync,spawnSync} from 'node:child_process';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {chromium} from 'playwright';
 import {crxInstallRelease} from '../src/products/orna/crx-install.mjs';
 import {downloadEnv,downloadObject} from '../test/fixtures/download-signing.mjs';
 assert.equal(process.platform,'win32');
@@ -19,6 +20,55 @@ const reg=(...args)=>spawnSync('reg.exe',args,{encoding:'utf8',timeout:10000});
 const missing=key=>reg('query',key).status!==0;
 assert.ok(missing(sources)&&missing(allow),'runner already has policy; refusing test');
 const dir=await mkdtemp(join(tmpdir(),'orna-auth-'));
+let context;
+const expectedSources=['https://swordlab.dev/products/orna/download/*','https://assets.swordlab.dev/orna/crx/releases/*','https://'+account+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/releases/*'];
+// Edge's current policy UI uses ARIA rows and truncates long list values.
+// Read the complete expanded value and the effective status, not a registry
+// value or a substring of an unrelated policy.
+async function effectiveRows(page){
+ return page.evaluate(()=>{
+  const names=['ExtensionInstallSources','ExtensionInstallAllowlist'];
+  const rows=[];
+  const parse=text=>{try{const value=JSON.parse(text);return Array.isArray(value)&&value.every(x=>typeof x==='string')?value:null;}catch{return null;}};
+  for(const row of document.querySelectorAll('#chrome-table [role="row"]')){
+   const name=row.querySelector(':scope > [role="rowheader"]')?.textContent.trim();
+   if(!names.includes(name))continue;
+   const cells=[...row.querySelectorAll(':scope > [role="cell"]')];
+   if(cells.length<6)continue;
+   const summary=cells[0].textContent.trim();
+   let value=parse(summary);
+   if(!value&&summary.endsWith('…')){
+    const prefix=summary.slice(0,-1);
+    for(let el=row;el&&!value;el=el.nextElementSibling){
+     if(el!==row&&(el.matches('.entry')||el.querySelector('[role="rowheader"] a[title^="ExtensionInstall"]')))break;
+     for(const node of [el,...el.querySelectorAll('*')]){
+      const parsed=parse(node.textContent.trim());
+      if(parsed&&JSON.stringify(parsed).startsWith(prefix)){value=parsed;break;}
+     }
+    }
+    if(!value)cells[5].querySelector('button[aria-label="Show more for '+name+'"]')?.click();
+   }
+   rows.push({name,value,source:cells[1].textContent.trim(),scope:cells[2].textContent.trim(),level:cells[3].textContent.trim(),status:cells[4].textContent.trim()});
+  }
+  return rows;
+ });
+}
+function matchesPolicy(rows,name,expected){
+ const selected=rows.filter(row=>row.name===name);
+ if(selected.length!==1)return false;
+ const row=selected[0];
+ return row.source==='Platform'&&row.scope==='Current user'&&row.level==='Mandatory'&&row.status==='OK'&&Array.isArray(row.value)&&row.value.length===expected.length&&expected.every(x=>row.value.includes(x));
+}
+async function waitPolicy(page){
+ const deadline=Date.now()+45000;
+ let rows;
+ do{
+  rows=await effectiveRows(page);
+  if(matchesPolicy(rows,'ExtensionInstallSources',expectedSources)&&matchesPolicy(rows,'ExtensionInstallAllowlist',[id]))return rows;
+  await new Promise(r=>setTimeout(r,500));
+ }while(Date.now()<deadline);
+ throw Error('Live Edge policy refresh not confirmed: '+JSON.stringify(rows));
+}
 async function download(route,name){
  const r=await crxInstallRelease(new Request('https://swordlab.dev/api/products/orna/install/crx/windows/'+route),env);
  assert.equal(r.status,200);
@@ -32,11 +82,26 @@ function run(name,expected){
 }
 try{
  await download('authorize.cmd','authorize.cmd');await download('remove.cmd','remove.cmd');
+ // A real branded Edge instance must be running before the registry changes.
+ // No relaunch or replacement context is allowed for this first refresh.
+ context=await chromium.launchPersistentContext(join(dir,'edge-profile'),{channel:'msedge',headless:true,args:['--lang=en-US','--no-first-run','--no-default-browser-check']});
+ const policy=await context.newPage();
+ await policy.goto('edge://policy/');
+ const reload=policy.getByRole('button',{name:/reload policies/i});
+ await reload.waitFor({timeout:15000});
+ const before=await effectiveRows(policy);
+ assert.ok(!matchesPolicy(before,'ExtensionInstallAllowlist',[id]),'authorization must start absent');
+ console.log('Before authorization',JSON.stringify(before));
  assert.match(run('authorize.cmd',0),/Orna authorization complete/);
  const s=reg('query',sources),a=reg('query',allow);
  assert.equal(s.status,0);assert.equal(a.status,0);
  for(const source of ['https://swordlab.dev/products/orna/download/*','https://assets.swordlab.dev/orna/crx/releases/*','https://'+account+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/releases/*'])assert.ok(s.stdout.includes(source));
  assert.ok(a.stdout.includes(id));
+ await reload.click();
+ const effective=await waitPolicy(policy);
+ assert.ok(!policy.isClosed());
+ console.log('Live Edge policy refresh confirmed without restart:',JSON.stringify(effective));
+ await context.close();context=null;
  run('authorize.cmd',0); // Idempotent.
  assert.equal(reg('query',sources).stdout,s.stdout);
  assert.equal(reg('query',allow).stdout,a.stdout);
@@ -52,6 +117,7 @@ try{
  assert.equal(reg('delete',allow,'/f').status,0);
  console.log('Actual generated authorization files passed Windows execution, repeat, conflict protection, and removal.');
 }finally{
+ if(context)await context.close().catch(()=>{});
  // Keys were verified absent on this disposable runner before this test.
  for(const k of [sources,allow])if(!missing(k))execFileSync('reg.exe',['delete',k,'/f'],{stdio:'ignore'});
  await rm(dir,{recursive:true,force:true});
