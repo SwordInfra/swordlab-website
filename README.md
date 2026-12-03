@@ -91,7 +91,7 @@ require a restart. The website cannot inspect privileged browser pages.
 The Windows authorization CI also checks the effective policies in the same
 running Edge instance after executing the actual downloaded command.
 When an installed CRX is older than the published release, the Install page
-opens Orna and directs users to Settings → Software Update rather than
+opens Orna directly at Settings → Software Update starting with 0.0.63, rather than
 repeating installation or refreshing the page. Versions without that feature
 continue to receive browser-managed updates.
 Both supported platforms share the same immutable CRX and exact runtime

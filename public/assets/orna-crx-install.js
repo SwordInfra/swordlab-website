@@ -83,6 +83,7 @@ export async function readWindowsAuthorization(response,metadata,action){
 // The external open message shipped in 0.0.59, Software Update in 0.0.60.
 const canOpen=v=>validVersion(v)&&cmp(v,'0.0.59')>=0;
 const canUpdate=v=>validVersion(v)&&cmp(v,'0.0.60')>=0;
+const canOpenUpdate=v=>validVersion(v)&&cmp(v,'0.0.63')>=0;
 const cmp=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]-y[i];}return 0;};
 export function probeInstalledCrx(api,browser,id,{timeout=2500}={}){
  return new Promise(resolve=>{
@@ -121,12 +122,12 @@ export async function fetchCrxRelease(fetcher,isWindows,{timeout=5000}={}){
   ]);
  }finally{clearTimeout(timer);}
 }
-export function openCrxLibrary(api,browser,id,{timeout=5000}={}){
+export function openCrxLibrary(api,browser,id,{timeout=5000,update=false}={}){
  return new Promise(resolve=>{
   if(browser!=='edge'||!validId(id)||!api?.runtime?.sendMessage)return resolve(false);
   const timer=setTimeout(()=>resolve(false),timeout);
   const finish=result=>{clearTimeout(timer);resolve(result);};
-  try{api.runtime.sendMessage(id,{type:'orna-crx-open-library'},reply=>{
+  try{api.runtime.sendMessage(id,{type:update?'orna-crx-open-update':'orna-crx-open-library'},reply=>{
    finish(!api.runtime.lastError&&reply?.opened===true);
   });}catch{finish(false);}
  });
@@ -275,7 +276,10 @@ export async function initCrxInstall(doc=document,win=window){
    if(state!==expectedState||button.disabled||button.hidden||!canOpen(installedVersion))return;
    button.disabled=true;error.hidden=true;
    if(win.location.search||win.location.hash)win.history.replaceState(null,'',win.location.pathname);
-   try{error.hidden=await openCrxLibrary(win.chrome,browser,ORNA_CRX_ID);}
+   try{
+    const update=expectedState==='mismatch'&&release&&cmp(installedVersion,release.version)<0&&canOpenUpdate(installedVersion);
+    error.hidden=await openCrxLibrary(win.chrome,browser,ORNA_CRX_ID,{update});
+   }
    finally{button.disabled=false;}
   });
  }
