@@ -119,3 +119,13 @@ and the user's display name linking to their account profile. No identity
 or session credential is persisted by the navigation itself. Restoring a
 page from browser history or revisiting its tab refreshes the session.
 Anonymous or unavailable sessions retain public sign-in and sign-up links.
+
+### Orna normal-tab authorization
+
+New Orna clients add `transport=tab` to the hosted account page request.
+After the same authenticated authorization API issues the PKCE-bound code,
+the account page replaces its own URL fragment with the validated callback.
+The initiating extension tab observes the fragment and performs the existing
+code exchange. The code is not sent in a new web request. Clients without
+this transport flag retain their existing browser identity redirect. Deploy
+this website support before publishing the matching extension release.
