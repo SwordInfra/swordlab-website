@@ -69,6 +69,8 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     assert.equal((await control('upload-complete',{session,parts:[],size:1024**3+1})).status,400);
     assert.equal((await control('upload-part',{session,partNumber:1,size:partSize+1})).status,400);
     assert.equal((await control('upload-part',{session,partNumber:1,size:pdf.length},'b')).status,403);
+    assert.equal((await control('upload-complete',{session,parts:[],size:pdf.length},'b')).status,403);
+    assert.equal((await control('upload-abort',{session},'b')).status,403);
     // Ordinary catalog changes must not invalidate an upload.
     assert.equal((await lib('push',{changes:[mutation({...p,reading_status:'finished'},1)]})).status,200);
     const signed=await control('upload-part',{session,partNumber:1,size:pdf.length});
@@ -103,6 +105,10 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     const {url}=await open.json();
     assert.equal(new URL(url).origin,'https://swordlab.dev');assert.ok(!url.includes('a'.repeat(43)));
     assert.equal(await (await worker.fetch(new Request(url),env,{})).text(),pdf);
+    const readTicket=new URL(url);
+    const wrongRecord=new URL(url);wrongRecord.pathname='/api/orna/v1/pdf/'+'A'.repeat(43)+'/content';
+    assert.equal((await worker.fetch(new Request(wrongRecord),env,{})).status,401);
+    assert.equal((await worker.fetch(new Request(readTicket,{headers:{authorization:'Bearer '+'b'.repeat(43)}}),env,{})).status,403);
     assert.equal((await lib('push',{changes:[mutation({...p,title:'Renamed'},3)]})).status,200);
     assert.deepEqual(await (await request(path)).json(),{status:'stored'});
     const renamed=await bucket.list({prefix:'a/'});
@@ -134,6 +140,14 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     assert.equal((await put(pdf)).status,200);
     assert.deepEqual(await usage(),{storage_bytes:Buffer.byteLength(pdf)});
     assert.equal((await meta({page_count:123,cover:jpeg.toString('base64')})).status,200);
+    const revokeToken='r'.repeat(43);
+    await db.prepare('INSERT INTO extension_session VALUES (?,?,?,?)').bind(await digest(revokeToken),'a'.repeat(32),'a',now+3600000).run();
+    const issued=await worker.fetch(new Request('https://swordlab.dev/api/orna/v1/'+path+'/open',{method:'POST',headers:{authorization:'Bearer '+revokeToken}}),env,{});
+    assert.equal(issued.status,200);
+    const revokedUrl=(await issued.json()).url;
+    assert.equal((await worker.fetch(new Request(revokedUrl),env,{})).status,200);
+    assert.equal((await worker.fetch(new Request('https://swordlab.dev/api/orna/v1/account/logout',{method:'POST',headers:{authorization:'Bearer '+revokeToken,'content-type':'application/json'},body:'{}'}),env,{})).status,200);
+    assert.equal((await worker.fetch(new Request(revokedUrl),env,{})).status,401);
     const settings=await (await request('settings')).json();
     assert.equal((await request('settings','POST',JSON.stringify({sync_mode:'off',confirm_disable:true,expected_updated_at:settings.updated_at}),'a',{'content-type':'application/json'})).status,200);
     assert.equal((await request(coverPath)).status,403);

@@ -24,3 +24,9 @@ The production Worker explicitly disables `workers.dev` and version/preview URLs
 In Workers & Pages → swordlab-website → Settings → Builds, verify that the production branch is `main`, and disable automatic builds from non-production branches unless the build credentials and all resource bindings are demonstrably isolated from production. Audit existing previews and the preview base configuration separately, including build-time variables, deployment permissions, D1, R2, secrets, service bindings and custom preview domains. Do not use production data or tokens in untrusted builds. Cloudflare Access on the website does not replace build isolation. Recheck the live Worker subdomain settings after deployment.
 
 See [Cloudflare build branches](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/) and [Preview configuration](https://developers.cloudflare.com/workers/previews/configuration/).
+
+### API authorization regression checks
+
+Run the API security, auth flow, device session, library, progress and PDF storage tests when changing protected routes. Keep routing and static asset path handling consistent; reject ambiguous protected-route aliases, require an authenticated principal before touching private resources, and derive ownership from the verified session rather than request input. Verify cross-account writes, signed upload operations and read tickets, explicit device revocation, password-change revocation and alternate-origin rejection.
+
+Direct R2 read URLs intentionally use temporary bearer capabilities rather than proxying PDF reads through the Worker. They are not individually revocable after issuance; avoid logging or sharing them and review expiry and bucket-scoped signing credentials independently of application session authorization. See [PDF storage security and deployment](orna-pdf-storage.md).

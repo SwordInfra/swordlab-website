@@ -66,10 +66,26 @@ async function human(token,env,request) {
     return {status:503,code:'verification_unavailable'};
   }
 }
+// Routing and static-asset resolution must agree on protected namespaces.
+// Reject ambiguous aliases instead of rewriting them into a privileged route.
+const protectedPath=path=>/^\/(?:admin|api)(?:\/|$)/i.test(path);
+function ambiguousProtectedPath(path){
+  if(/^\/(?:admin|api)(?:\/|$)/.test(path))return false;
+  let decoded=path;
+  for(let i=0;i<4;i++){
+    const normalized=new URL('https://routing.invalid'+decoded.replace(/\\/g,'/').replace(/\/{2,}/g,'/')).pathname;
+    if(protectedPath(normalized))return true;
+    let next;try{next=decodeURIComponent(decoded);}catch{return true;}
+    if(next===decoded)return false;
+    decoded=next;
+  }
+  return true; // Excessive encoding is not a supported route.
+}
 async function handle(request,env,ctx) {
   const url=new URL(request.url),path=url.pathname,origin=url.origin;
   // Asset-origin requests must never enter the website/auth/admin router.
   if(url.hostname==='assets.swordlab.dev')return brandAssets.fetch(request,env);
+  if(ambiguousProtectedPath(path)||path==='/api')return error(404,'not_found');
   const fixture=/^\/products\/orna\/download\/ci\/([a-f0-9]{32})\/$/.exec(path);
   if(fixture&&url.origin==='https://swordlab.dev')return fixturePage(request,env,fixture[1]);
   const adminPage=path==='/admin'||path.startsWith('/admin/');
