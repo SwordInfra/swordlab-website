@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
-import {createSandboxCheckout,processSandboxWebhook,verifyPaddleSignature,sandboxStatus,sandboxPageRequest} from '../src/products/orna/paddle-sandbox.mjs';
+import {createSandboxCheckout,processSandboxWebhook,verifyPaddleSignature,sandboxStatus,sandboxPageRequest,checkSandboxCatalog} from '../src/products/orna/paddle-sandbox.mjs';
 import worker from '../src/index.mjs';
 
 const secret='sandbox-webhook-test-secret';
@@ -78,4 +78,23 @@ test('sandbox checkout and verified reconciliation never write production entitl
     assert.equal((await worker.fetch(await webhook(completed),{...env},{})).status,200);
     assert.equal((await worker.fetch(new Request('https://swordlab.dev/api/products/orna/billing/v1/checkout',{method:'POST'}),env,{})).status,404);
   }finally{await mf.dispose();}
+});
+
+test('catalog diagnostics distinguish denied, missing and transient provider responses without leaking payloads',async()=>{
+  const fixture=(plan,amount)=>({id:'pri_'+plan,status:'active',unit_price:{amount,currency_code:'USD'},billing_cycle:{interval:'month',frequency:1},trial_period:null});
+  const response=(status,code)=>Response.json({error:{code,detail:'DO NOT EXPOSE private information'},meta:{request_id:'request-private'}},{status});
+  for(const [status,code,expected] of [[403,'forbidden','sandbox_price_permission_denied'],[403,'invalid_token','sandbox_api_key_rejected'],[404,'not_found','sandbox_price_not_found'],[429,'too_many_requests','sandbox_provider_rate_limited'],[503,'service_unavailable','sandbox_provider_unavailable']]){
+    const result=await checkSandboxCatalog(envConfig,async()=>response(status,code));
+    assert.equal(result.plus.error,expected);
+    assert.equal(result.pro.error,expected);
+    assert.doesNotMatch(JSON.stringify(result),/DO NOT EXPOSE|request-private|apikey/);
+  }
+  const checked=await checkSandboxCatalog(envConfig,async url=>Response.json({data:new URL(url).pathname.endsWith('pri_plus')?fixture('plus','500'):fixture('pro','1000')}));
+  assert.deepEqual(checked,{plus:{ok:true},pro:{ok:true}});
+  const mismatch=await checkSandboxCatalog(envConfig,async()=>Response.json({data:fixture('plus','501')}));
+  assert.equal(mismatch.plus.error,'sandbox_price_mismatch');
+  const network=await checkSandboxCatalog(envConfig,async()=>{throw new DOMException('private message','TimeoutError');});
+  assert.equal(network.plus.error,'sandbox_provider_timeout');
+  const invalid=await checkSandboxCatalog(envConfig,async()=>Response.json({data:null}));
+  assert.equal(invalid.plus.error,'sandbox_provider_response');
 });

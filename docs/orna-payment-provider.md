@@ -170,3 +170,17 @@ actions remain phase 3 follow-up work. A production adapter must reuse
 the phase 3a production reconciliation core, not these sandbox tables.
 Live credentials, webhook secret rotation, account deletion with active
 billing, refund/dispute handling and launch approval are still required.
+
+
+### Sandbox catalog diagnostics
+
+The private acceptance page automatically checks both configured prices using
+the Sandbox API. The Check Paddle connection button repeats the read-only
+check, without creating transactions. Ensure the key has price.read and
+transaction.write (subscription.read is required for reconciliation).
+A missing catalog price, rejected key, permission denial, network failure
+or price mismatch is shown explicitly. Only local diagnostic codes are
+returned, never provider payloads or secrets. Provider calls allow up to 15
+seconds, but an ambiguous transaction creation still must not be retried
+automatically. Sandbox-only; production access and entitlement gates remain
+unchanged.
