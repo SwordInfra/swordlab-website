@@ -2,6 +2,8 @@ import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import {testSiteLocales} from './i18n-browser-test.mjs';
+import {testCrxWizard} from './crx-wizard-browser-test.mjs';
 import { accountEmail, brandLogoURL } from '../src/shared/auth/email.mjs';
 const port = 18462;
 const url = 'http://127.0.0.1:'+port;
@@ -17,7 +19,7 @@ try {
   browser = await chromium.launch({headless:true});
   for(const width of [1440,375]){
     const page=await browser.newPage({viewport:{width,height:900}});
-    const users=Array.from({length:26},(_,i)=>({id:'user-'+i,name:i===0?'<script>Reader</script>':'Reader '+i,email:'reader'+i+'@example.test',email_verified:i%2===0,created_at:1796000000000,sync_mode:i===0?'orna_cloud':'off',cloud_record_count:i===0?12:0,last_cloud_sync_at:i===0?1796000000000:null}));
+    const users=Array.from({length:26},(_,i)=>({id:'user-'+i,name:i===0?'<script>Reader</script>':'Reader '+i,email:'reader'+i+'@example.test',email_verified:i%2===0,created_at:1796000000000,sync_mode:i===0?'orna_cloud':'off',cloud_record_count:i===0?6:0,web_record_count:i===0?4:0,online_pdf_record_count:i===0?2:0,local_pdf_record_count:0,progress_record_count:i===0?2:0,cloud_storage_bytes:i===0?1572864:i===2?1024:0,last_cloud_sync_at:i===0?1796000000000:null}));
     let forbidden=false;
     await page.route('**/admin/api/orna/users**',route=>{
       const request=new URL(route.request().url());
@@ -33,6 +35,8 @@ try {
     await page.getByText('26 registered accounts',{exact:true}).waitFor();
     assert.equal(await page.locator('#admin-rows tr').count(),25);
     assert.equal(await page.locator('#admin-rows script').count(),0);
+    assert.equal(await page.locator('#admin-rows tr').first().locator('td').nth(4).innerText(),'6');
+    assert.deepEqual(await page.locator('#admin-rows tr td.admin-storage').allTextContents().then(v=>v.slice(0,4)),['1.5 MiB','0 B','1 KiB','0 B']);
     await page.getByRole('button',{name:'Next'}).click();
     await page.getByText('Page 2 of 2').waitFor();
     assert.equal(await page.locator('#admin-rows tr').count(),1);
@@ -51,8 +55,11 @@ try {
     await page.locator('#detail-title').waitFor();
     assert.equal(await page.locator('#detail-title').innerText(),'<script>Reader</script>');
     assert.deepEqual(await page.locator('#detail-account dt').allTextContents(),['User ID','Email status','Registered']);
-    assert.deepEqual(await page.locator('#detail-cloud dt').allTextContents(),['Sync mode','Cloud records','Last cloud update']);
-    assert.match(await page.locator('#detail-cloud').innerText(),/Orna Cloud[\s\S]*12/);
+    assert.deepEqual(await page.locator('#detail-cloud dt').allTextContents(),['Sync mode','Cloud records','Cloud storage','Web records','Online PDF records','Local PDF records','PDF progress entries','Last cloud update']);
+    const cloudValues=await page.locator('#detail-cloud dd').allTextContents();
+    assert.deepEqual(cloudValues.slice(0,7),['Orna Cloud','6','1.5 MiB','4','2','0','2']);
+    assert.ok(cloudValues[7]&&cloudValues[7]!=='—');
+    assert.ok(!await page.locator('#detail-cloud').getByText('NaN',{exact:true}).count());
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.screenshot({path:'artifacts/admin-user-detail-'+width+'.png',fullPage:true});
     await page.getByRole('button',{name:'All users'}).click();
@@ -112,9 +119,10 @@ try {
         const lineHeight=parseFloat(style.lineHeight);
         const hero=heading.id==='hero-title';
         const fits=rect.left>=bounds.left-1 && rect.right<=bounds.right+1;
-        return {text:heading.textContent, fits:fits && (hero ? fontSize>=30 && bounds.height>lineHeight*1.5 && bounds.height<=lineHeight*4+1 : bounds.height<=lineHeight+1), fontSize, hero};
+        const featureHeading=heading.closest(".pillar")!==null;
+        return {text:heading.textContent, fits:fits && (hero ? fontSize>=30 && bounds.height>lineHeight*1.5 && bounds.height<=lineHeight*4+1 : bounds.height<=lineHeight*(featureHeading?2:1)+1), fontSize, hero};
       }));
-      assert.equal(slogans.length,15);
+      assert.equal(slogans.length,14);
       for (const slogan of slogans) {
         assert.ok(slogan.fits, 'Heading layout invalid at '+width+': '+slogan.text+' ('+slogan.fontSize+'px)');
         if(slogan.hero && width>=1200) assert.ok(slogan.fontSize>=48,'Desktop hero heading too small');
@@ -168,7 +176,7 @@ try {
     assert.equal(await page.locator('.provider-tile').count(),3);
     assert.equal((await page.locator('#hero-title').innerText()).replace(/\s+/g,' ').trim(),'A simple yet powerful browser-native reader.');
     assert.equal(await page.locator('.hero-copy .product-brand span').innerText(),'Orna');
-    assert.match(await page.locator('.hero-copy .lede').innerText(),/^Save webpages and PDFs\. Keep your progress\. Read on your terms\./);
+    assert.equal(await page.locator('.hero-copy .lede, .benefit-status').count(),0);
     const evernote=page.locator('.provider-tile img[src="/assets/evernote.svg"]');
     assert.equal(await evernote.count(),1);
     assert.ok(await evernote.evaluate(img=>img.complete&&img.naturalWidth>0));
@@ -191,13 +199,14 @@ try {
     assert.ok(await footerMark.evaluate(img=>img.complete && img.naturalWidth>0));
     async function assertNavigationFits() {
       const account = page.getByRole('link', {name:'Sign in', exact:true});
+      await account.waitFor();
       assert.ok(await account.isVisible());
       assert.equal(await account.getAttribute('href'), '/account/');
       const signup=page.getByRole('link',{name:'Sign up',exact:true});
       assert.ok(await signup.isVisible());
       assert.equal(await signup.getAttribute('href'),'/account/?mode=signup');
       assert.equal(await page.locator('.site-header').getByRole('link',{name:'Contact'}).count(),0);
-      const controls = await page.locator('.nav .wordmark, .nav .menu-toggle, .nav .nav-account, .nav .nav-download, .nav .theme-toggle').evaluateAll(elements => elements.map(element => {
+      const controls = await page.locator('.nav .wordmark, .nav .menu-toggle, .nav .nav-account, .nav .nav-download, .nav .nav-docs, .nav .theme-toggle').evaluateAll(elements => elements.map(element => {
         const rect = element.getBoundingClientRect();
         const shell = element.closest('.nav').getBoundingClientRect();
         return {label:element.textContent.trim() || element.getAttribute('aria-label'), fits:rect.left>=shell.left-1 && rect.right<=shell.right+1 && rect.top>=shell.top-1 && rect.bottom<=shell.bottom+1, rect:{left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom}};
@@ -217,8 +226,12 @@ try {
       if(width<=600) assert.ok(layout.stacked, 'Expected two-row navigation at '+width);
     }
     await assertNavigationFits();
-    assert.equal(await page.locator('.site-header').getByRole('link',{name:'Download',exact:true}).count(),0);
-    assert.equal(await page.getByRole('link',{name:'Download Orna',exact:false}).getAttribute('href'),'/products/orna/download/');
+    assert.equal(await page.locator('.site-header').getByRole('link',{name:'Install',exact:true}).count(),0);
+    assert.equal(await page.getByRole('link',{name:'Install Orna',exact:false}).getAttribute('href'),'/products/orna/download/');
+    await page.getByRole('link',{name:'Explore Orna',exact:false}).click();
+    assert.equal(new URL(page.url()).pathname,'/products/orna/');
+    assert.ok(await page.locator('.site-header').getByRole('link',{name:'Documentation',exact:true}).isVisible());
+    await page.goto(url+'/');
     await page.getByRole('button',{name:'Switch to light mode'}).click();
     await assertNavigationFits();
     await page.getByRole('button',{name:'Switch to dark mode'}).click();
@@ -243,34 +256,44 @@ try {
     await page.getByRole('button',{name:'Switch to dark mode'}).click();
     await assertSlogansFit();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'overflow '+width);
-    const downloadNav=page.locator('.site-header').getByRole('link',{name:'Download',exact:true});
+    const downloadNav=page.locator('.site-header').getByRole('link',{name:'Install',exact:true});
     assert.ok(await downloadNav.isVisible());
-    await page.route('**/api/products/orna/download/macos', route=>route.fulfill({status:200,headers:{'content-type':'application/x-apple-diskimage','content-disposition':'attachment; filename=Orna-Installer-0.0.1.dmg'}}));
-    await page.route('**/api/products/orna/download/version', route=>route.fulfill({status:200,json:{version:'0.0.9'}}));
     await downloadNav.click();
     assert.ok(page.url().endsWith('/products/orna/download/'));
     assert.equal(await downloadNav.getAttribute('aria-current'),'page');
-    await page.getByRole('link',{name:'Download for macOS',exact:false}).waitFor();
-    await page.waitForFunction(()=>document.querySelector('#orna-download-version')?.textContent==='Version 0.0.9 · DMG');
-    assert.equal(await page.locator('#orna-download-version').innerText(),'Version 0.0.9 · DMG');
-    assert.ok(!await page.locator('#orna-download-status').isVisible());
+    await page.locator('[data-crx-step="unsupported"]').waitFor();
+    assert.equal(await page.locator('.download-card').count(),0);
+    assert.equal(await page.locator('a[href^="/api/products/orna/download/"]').count(),0);
+    assert.equal(await page.getByRole('link',{name:'Installation help',exact:false}).count(),0);
+    assert.equal(await page.getByText('No developer mode',{exact:false}).count(),0);
     await assertNavigationFits();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'download page overflow '+width);
-    if (width===1440 || width===375 || width===320) {
-      await page.screenshot({path:'artifacts/orna-download-'+width+'.png',fullPage:true});
+    await page.screenshot({path:'artifacts/orna-download-'+width+'.png',fullPage:true});
+    await page.locator('.site-header').getByRole('link',{name:'Documentation',exact:true}).click();
+    await page.waitForURL('**/products/orna/documentation/',{waitUntil:'load'});
+    await page.locator('#installation').waitFor({state:'visible'});
+    assert.ok(await page.getByText('The page automatically detects your system and shows only the relevant instructions.',{exact:false}).isVisible());
+    assert.equal(await page.getByText(/companion app|unpacked extension|developer mode|native host|legacy installer/i).count(),0);
+    assert.ok(await page.getByText('Your browser checks for signed updates and installs them.',{exact:false}).isVisible());
+    assert.ok(await page.getByText('Windows authorization file',{exact:true}).isVisible());
+    assert.ok(await page.getByText('Download Profile',{exact:true}).isVisible());
+    await assertNavigationFits();
+    assert.ok(await page.getByRole('heading',{name:'Documentation',exact:true}).isVisible());
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'guide overflow '+width);
+    assert.equal(await page.locator('.guide-toc a').count(),9);
+    await page.locator('.guide-toc a[href="#cloud-sync"]').click();
+    await page.waitForFunction(()=>document.querySelector('.guide-toc a[aria-current]')?.hash==='#cloud-sync');
+    assert.ok(await page.locator('.guide-figure img').evaluateAll(images=>images.every(img=>img.complete&&img.naturalWidth>0)));
+    await page.locator('.guide-faq details').first().locator('summary').click();
+    assert.ok(await page.locator('.guide-faq details').first().getAttribute('open')!==null);
+    if(width===1440||width===375||width===320){
+      await page.goto(url+'/products/orna/documentation/');
+      await page.screenshot({path:'artifacts/orna-documentation-dark-'+width+'.png',fullPage:true});
       await page.getByRole('button',{name:'Switch to light mode'}).click();
       await assertNavigationFits();
-      await page.screenshot({path:'artifacts/orna-download-light-'+width+'.png',fullPage:true});
+      await page.screenshot({path:'artifacts/orna-documentation-light-'+width+'.png',fullPage:true});
       await page.getByRole('button',{name:'Switch to dark mode'}).click();
     }
-    await page.unroute('**/api/products/orna/download/version');
-    await page.unroute('**/api/products/orna/download/macos');
-    await page.route('**/api/products/orna/download/macos', route=>route.fulfill({status:404}));
-    await page.goto(url+'/');
-    await page.getByRole('link',{name:'Download Orna',exact:false}).click();
-    await page.getByText('Download temporarily unavailable. Please try again later.').waitFor();
-    assert.ok(!await page.getByRole('link',{name:'Download for macOS',exact:false}).isVisible());
-    await page.unroute('**/api/products/orna/download/macos');
     await page.goto(url+'/');
     await toggle.click();
     await page.locator('#hero-title').click();
@@ -376,7 +399,7 @@ try {
     assert.ok(await page.getByRole('button',{name:'Sign in',exact:true}).isVisible());
     assert.ok(!await page.getByRole('button',{name:'Resend verification email'}).isVisible());
     if(width===1440||width===375||width===320){
-      let signedIn=false, syncMode='off', updates=0, localPDF=false, onlinePDF=false, failNext=false, holdNext=null;
+      let signedIn=false, syncMode='off', updates=0, localPDF=false, onlinePDF=false, preference='source', failNext=false, holdNext=null;
       await page.unroute('**/api/account/config');
       await page.route('**/api/account/config',route=>route.fulfill({json:{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'test-site'}}));
       await page.unroute('**/api/auth/get-session');
@@ -387,14 +410,89 @@ try {
         if(route.request().method()==='POST'){
           const hold=holdNext;holdNext=null;if(hold)await hold;
           if(failNext){failNext=false;await route.fulfill({status:503,json:{error:'unavailable'}});return;}
-          const data=route.request().postDataJSON();syncMode=data.sync_mode;localPDF=data.sync_local_pdfs;onlinePDF=data.store_online_pdfs;updates++;
+          const data=route.request().postDataJSON();if(data.sync_mode==='off'){assert.equal(data.confirm_disable,true);assert.equal(data.expected_updated_at,100);}syncMode=data.sync_mode;localPDF=data.sync_local_pdfs;onlinePDF=data.store_online_pdfs;preference=data.online_pdf_preference;updates++;
         }
-        await route.fulfill({json:{user_id:'reader',sync_mode:syncMode,sync_local_pdfs:localPDF,store_online_pdfs:onlinePDF,updated_at:100,providers}});
+        await route.fulfill({json:{user_id:'reader',sync_mode:syncMode,sync_local_pdfs:localPDF,store_online_pdfs:onlinePDF,online_pdf_preference:preference,updated_at:100,providers}});
       });
       await page.goto(url+'/console/orna/');
       await page.waitForURL('**/account/?product=orna');
       await page.getByRole('button',{name:'Sign in',exact:true}).waitFor();
       signedIn=true;
+      for(const path of ['/','/products/orna/','/products/orna/download/']){
+        await page.goto(url+path);
+        const profile=page.getByRole('link',{name:'Account: Reader',exact:true});
+        await profile.waitFor();
+        assert.equal(await profile.getAttribute('href'),'/account/?view=profile');
+        assert.equal(await page.getByRole('link',{name:'Console',exact:true}).getAttribute('href'),'/console/');
+        assert.equal(await page.getByRole('link',{name:'Sign in',exact:true}).count(),0);
+        assert.equal(await page.getByRole('link',{name:'Sign up',exact:true}).count(),0);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      }
+      await page.getByRole('link',{name:'Console',exact:true}).click();
+      await page.waitForURL('**/console/');
+      await page.goto(url+'/');
+      await page.getByRole('link',{name:'Account: Reader',exact:true}).click();
+      await page.waitForURL('**/account/?view=profile');
+      await page.getByRole('heading',{name:'Profile',exact:true}).waitFor();
+      assert.equal(await page.locator('#profile-name').innerText(),'Reader');
+      assert.equal(await page.locator('#profile-email').innerText(),'reader@example.test');
+      assert.equal(await page.locator('#profile-name-input').isVisible(),false);
+      assert.equal(await page.getByRole('button',{name:'Save changes'}).count(),0);
+      let patches=[],passwordChanges=[],failName=false;
+      await page.route('**/api/auth/update-user',async route=>{
+        const patch=route.request().postDataJSON();patches.push(patch);
+        await route.fulfill(failName?{status:503,json:{error:'unavailable'}}:{json:{status:true}});
+      });
+      await page.route('**/api/auth/change-password',async route=>{passwordChanges.push(route.request().postDataJSON());await route.fulfill({json:{status:true}});});
+      await page.getByRole('button',{name:'Edit username'}).click();
+      await page.getByRole('textbox',{name:'Username',exact:true}).fill('New Reader');
+      await page.getByRole('textbox',{name:'Username',exact:true}).press('Enter');
+      await page.waitForFunction(()=>document.querySelector('#profile-name').textContent==='New Reader');
+      assert.deepEqual(patches.at(-1),{name:'New Reader'});
+      await page.getByRole('button',{name:'Edit username'}).click();
+      await page.getByRole('textbox',{name:'Username',exact:true}).fill('Discarded');
+      await page.getByRole('textbox',{name:'Username',exact:true}).press('Escape');
+      assert.equal(await page.locator('#profile-name').innerText(),'New Reader');
+      failName=true;
+      await page.getByRole('button',{name:'Edit username'}).click();
+      await page.getByRole('textbox',{name:'Username',exact:true}).fill('Failed name');
+      await page.getByRole('button',{name:'Confirm username'}).click();
+      await page.getByText('Unable to update your username. Try again.').waitFor();
+      await page.getByRole('button',{name:'Cancel editing'}).click();
+      assert.equal(await page.locator('#profile-name').innerText(),'New Reader');
+      failName=false;
+      const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=32;c.height=32;const x=c.getContext('2d');x.fillStyle='#7541bb';x.fillRect(0,0,32,32);return c.toDataURL().split(',')[1];});
+      await page.locator('#profile-file').setInputFiles({name:'avatar.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+      await page.locator('#profile-image').waitFor({state:'visible'});
+      assert.match(patches.at(-1).image,/^data:image\/jpeg;base64,/);
+      await page.getByRole('button',{name:'Remove',exact:true}).click();
+      await page.locator('#profile-image').waitFor({state:'hidden'});
+      assert.deepEqual(patches.at(-1),{image:null});
+      await page.getByRole('button',{name:'Change password',exact:true}).click();
+      await page.getByLabel('Current password',{exact:true}).fill('old-password-123');
+      await page.getByLabel('New password',{exact:true}).fill('new-password-123');
+      await page.getByLabel('Confirm new password',{exact:true}).fill('new-password-123');
+      await page.getByRole('button',{name:'Update password',exact:true}).click();
+      await page.getByText('Password updated.',{exact:true}).waitFor();
+      assert.deepEqual(passwordChanges.at(-1),{currentPassword:'old-password-123',newPassword:'new-password-123'});
+      await page.locator('#account-message').waitFor({state:'hidden',timeout:6000});
+      assert.equal(await page.locator('#account-message').textContent(),'');
+      for(const theme of ['light','dark']){
+        await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        await page.locator('.account-card').screenshot({path:'artifacts/profile-'+theme+'-'+width+'.png'});
+      }
+      await page.unroute('**/api/auth/update-user');
+      await page.unroute('**/api/auth/change-password');
+      await page.goto(url+'/');
+      await page.getByRole('link',{name:'Account: Reader',exact:true}).waitFor();
+      signedIn=false;
+      await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+      await page.getByRole('link',{name:'Sign in',exact:true}).waitFor();
+      assert.equal(await page.getByRole('link',{name:'Account: Reader',exact:true}).count(),0);
+      signedIn=true;
+      await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+      await page.getByRole('link',{name:'Account: Reader',exact:true}).waitFor();
       const extensionId='a'.repeat(32);
       const authQuery=new URLSearchParams({client_id:extensionId,redirect_uri:'https://'+extensionId+'.chromiumapp.org/swordlab',state:'s'.repeat(43),code_challenge:'c'.repeat(43),code_challenge_method:'S256'});
       let authorizationCode='account_unavailable';
@@ -435,9 +533,9 @@ try {
       await page.waitForURL('**/console/');
       await page.getByRole('heading',{name:'Your products'}).waitFor();
       await page.getByRole('link',{name:'Account',exact:true}).click();
-      await page.getByRole('heading',{name:'Your account'}).waitFor();
+      await page.getByRole('heading',{name:'Profile',exact:true}).waitFor();
       assert.equal(await page.getByRole('heading',{name:'Cloud Sync'}).count(),0);
-      await page.getByRole('link',{name:'Products',exact:true}).click();
+      await page.getByRole('link',{name:'Console',exact:true}).click();
       await page.getByRole('heading',{name:'Your products'}).waitFor();
       await page.screenshot({path:'artifacts/product-console-'+width+'.png',fullPage:true});
       await page.getByRole('link',{name:'Manage Orna'}).click();
@@ -456,7 +554,13 @@ try {
       assert.ok(rows.every((y,i)=>i===0||y>rows[i-1]));
       let release;holdNext=new Promise(resolve=>{release=resolve;});
       const firstPost=page.waitForRequest(req=>req.url().endsWith('/api/products/orna/settings')&&req.method()==='POST');
-      await page.locator('input[value=orna_cloud]').check();
+      await page.locator('input[value=orna_cloud]').click();
+      await page.getByRole('dialog',{name:'Enable Orna Cloud?'}).waitFor();
+      assert.equal(updates,0);
+      await page.getByRole('button',{name:'Cancel',exact:true}).click();
+      assert.ok(await page.locator('input[value=off]').isChecked());
+      await page.locator('input[value=orna_cloud]').click();
+      await page.getByRole('button',{name:'Enable Orna Cloud',exact:true}).click();
       await firstPost;
       assert.ok(await local.isEnabled()&&await online.isEnabled());
       await local.check();await online.check();
@@ -475,25 +579,47 @@ try {
       await online.check();
       await page.getByText('Changes saved.',{exact:true}).waitFor();
       assert.equal(onlinePDF,true);
+      const preferred=page.getByRole('combobox',{name:'Preferred PDF URL'});
+      assert.equal(await preferred.inputValue(),'source');
+      await preferred.selectOption('cloud');
+      await page.getByText('Changes saved.',{exact:true}).waitFor();
+      assert.equal(preference,'cloud');
       await page.reload();
       await page.getByRole('heading',{name:'Cloud Sync'}).waitFor();
       assert.ok(await page.locator('input[value=orna_cloud]').isChecked());
       assert.ok(await local.isChecked()&&await online.isChecked());
+      assert.equal(await preferred.inputValue(),'cloud');
       await page.screenshot({path:'artifacts/orna-settings-'+width+'.png',fullPage:true});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-      await page.locator('input[value=off]').check();
+      await page.locator('input[value=off]').click();
+      const disableDialog=page.getByRole('dialog',{name:'Disable Cloud Sync?'});
+      await disableDialog.waitFor();
+      assert.match(await disableDialog.innerText(),/permanently deleted/);
+      await disableDialog.getByRole('button',{name:'Cancel'}).click();
+      assert.ok(await page.locator('input[value=orna_cloud]').isChecked());
+      await page.locator('input[value=off]').click();
+      await disableDialog.getByRole('button',{name:'Disable Cloud Sync',exact:true}).click();
       await page.getByText('Changes saved.',{exact:true}).waitFor();
       assert.equal(syncMode,'off');
+      await page.locator('#sync-message').waitFor({state:'hidden',timeout:5000});
       await page.getByRole('link',{name:'All products'}).click();
       await page.getByRole('heading',{name:'Your products'}).waitFor();
+      // Wait for the signed-in session to finish loading before expiring it.
+      await page.locator('#console-products').waitFor({state:'visible'});
       signedIn=false;
-      await page.reload();
-      await page.waitForURL('**/account/');
+      // The reloaded console can immediately redirect; observe the final URL
+      // instead of waiting for a load event on the intermediate document.
+      await Promise.all([
+        page.waitForURL('**/account/'),
+        page.evaluate(()=>{setTimeout(()=>location.reload(),0);}),
+      ]);
     }
     assert.equal(errors.length,0);
     await page.close();
     console.log('Browser passed:',width);
   }
+  await testSiteLocales(browser,url);
+  await testCrxWizard(browser,url);
 } finally {
   if(browser) await browser.close();
   server.kill();

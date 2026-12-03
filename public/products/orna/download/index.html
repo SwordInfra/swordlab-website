@@ -3,21 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Download and install Orna for macOS, Microsoft Edge and Google Chrome.">
+  <meta name="description" content="Install Orna directly in your browser.">
   <meta name="theme-color" content="#181222">
   <link rel="canonical" href="https://swordlab.dev/products/orna/download/">
   <link rel="icon" href="/assets/swordlab.svg" type="image/svg+xml">
-  <script src="/assets/theme.js"></script>
+  <script src="/assets/site-i18n-catalog.js"></script><script src="/assets/site-i18n.js"></script><script src="/assets/theme.js"></script>
   <link rel="stylesheet" href="/assets/site.css">
   <script src="/assets/site.js" defer></script>
-  <title>Download Orna - SwordLab</title>
+  <script src="/assets/orna-crx-install.js?v=4" type="module"></script>
+  <title>Install Orna - SwordLab</title>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="shell nav">
       <a class="wordmark" href="/" aria-label="SwordLab home"><img src="/assets/swordlab.svg" width="30" height="30" alt=""><span class="brand-sword">Sword</span>Lab</a>
-      <nav aria-label="Main navigation">
+      <nav aria-label="Main navigation" data-account-nav>
         <div class="product-menu">
           <button type="button" class="menu-toggle" aria-expanded="false" aria-controls="product-list">Products <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
           <div id="product-list" class="dropdown" hidden>
@@ -25,9 +26,12 @@
             <a href="/products/orna/" class="product-link"><img src="/assets/orna.png" width="36" height="36" alt=""><span><strong>Orna</strong><small>A browser-native reader</small></span><span aria-hidden="true">↗</span></a>
           </div>
         </div>
-        <a class="nav-download" href="/products/orna/download/" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Download</a>
+        <a class="nav-docs" href="/products/orna/documentation/">Documentation</a>
+        <a class="nav-download" href="/products/orna/download/" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Install</a>
         <a class="nav-account" href="/account/">Sign in</a>
         <a class="nav-account nav-signup" href="/account/?mode=signup">Sign up</a>
+        <a class="nav-console" href="/console/" hidden>Console</a>
+        <a class="nav-profile" href="/account/?view=profile" hidden aria-label="Account"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg><span class="nav-profile-name"></span></a>
         <button class="theme-toggle" type="button" aria-label="Switch to light mode">
   <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
   <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.4A8.8 8.8 0 0 1 8.6 3.5a8.8 8.8 0 1 0 11.9 11.9Z"/></svg>
@@ -35,38 +39,142 @@
       </nav>
     </div>
   </header>
-  <main id="main" class="download-page shell">
+  <main id="main" class="download-page shell crx-download-page">
     <a class="pillar-link download-back" href="/products/orna/">← Back to Orna</a>
     <div class="download-intro">
       <div class="product-brand"><img src="/assets/orna.png" alt="" width="46" height="46"><span>Orna</span></div>
-      <h1>Download <em>Orna.</em></h1>
-      <p class="lede">Your reading journey starts here.</p>
+      <h1>Install <em>Orna.</em></h1>
     </div>
-    <section class="download-card" aria-labelledby="macos-title">
-      <div class="download-platform">
-        <div class="download-platform-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="13" rx="2"/><path d="M1 21h22m-11-5v5"/></svg></div>
-        <div><h2 id="macos-title">macOS</h2><p>macOS 12+ · Apple silicon &amp; Intel</p><p>Microsoft Edge &amp; Google Chrome</p></div>
+    <section id="crx-install" class="crx-wizard" data-state="loading" aria-label="Install Orna">
+      <div class="crx-platform">
+        <img id="crx-browser-logo" width="38" height="38" alt="" hidden>
+        <svg id="crx-generic-browser" viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true" hidden><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M6 6.5h1m2 0h1"/></svg>
+        <div class="crx-browser-info"><strong id="crx-browser-name">Your browser</strong><small id="crx-platform">Detecting your device…</small></div>
+        <span id="crx-detected" class="crx-detected" hidden>✓ Detected</span>
       </div>
-      <div class="download-card-action">
-        <p id="orna-download-status" role="status">Checking availability…</p>
-        <div id="orna-direct-download" hidden>
-          <a class="primary" href="/api/products/orna/download/macos">Download for macOS <span aria-hidden="true">↓</span></a>
-          <p id="orna-download-version" class="download-version"></p>
+      <div class="crx-panel">
+        <ol id="crx-progress" class="crx-progress" aria-label="Installation progress" hidden>
+          <li data-crx-progress="1"><span class="crx-step-number">1</span> Authorize</li>
+          <li data-crx-progress="2"><span class="crx-step-number">2</span> Install</li>
+        </ol>
+        <div data-crx-step="loading" class="crx-step crx-centered">
+          <div class="crx-spinner" aria-hidden="true"></div>
+          <h2 id="crx-loading-title" tabindex="-1">Checking availability…</h2>
+          <p id="crx-loading-text" role="status">Looking for the latest Orna release.</p>
+          <button id="crx-check-open" class="primary crx-primary" type="button" hidden>Open Orna <span aria-hidden="true">→</span></button>
+          <p id="crx-check-open-error" class="crx-error crx-note" role="alert" hidden>Unable to open Orna. Open it from your browser toolbar.</p>
         </div>
+        <div data-crx-step="download" class="crx-step" hidden>
+          <h2 tabindex="-1">Authorize Orna</h2>
+          <p class="crx-macos-only">Download the configuration profile to allow installation from SwordLab.</p>
+          <p class="crx-windows-only">Allow Edge to install Orna directly from SwordLab with a one-time authorization.</p>
+          <div class="crx-visual crx-file">
+            <svg viewBox="0 0 48 48" width="42" height="42" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4h17l9 9v23a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4zM28 4v10h10M15 21h16M15 27h12"/><path d="m31 34 4 4 8-8"/></svg>
+            <strong id="crx-profile-name">Orna-edge.mobileconfig</strong>
+            <small class="crx-macos-only">One-time authorization</small><small class="crx-windows-only">Current user only</small>
+          </div>
+          <p id="crx-download-error" class="crx-error" role="alert" hidden>Unable to download authorization. Please try again.</p>
+          <button id="crx-download-profile" class="primary crx-primary" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg><span class="crx-macos-only">Download Profile</span><span class="crx-windows-only">Download Authorization</span></button>
+          <div class="crx-secondary crx-secondary-centered"><span>Already authorized?</span> <button type="button" data-crx-go="policy">Skip this step</button></div>
+          <details class="crx-permissions crx-macos-only"><summary>What does this profile do?</summary><p>It allows installation of Orna from SwordLab in your selected browser. macOS requires your approval, and your browser may show a managed-policy notice. The profile is removable; it does not enroll your Mac in MDM or force-install Orna.</p></details>
+          <details class="crx-permissions crx-windows-only"><summary>What does authorization change?</summary><p>It adds the exact Orna extension ID and SwordLab download sources to Edge’s current-user policies. It does not force-install extensions, disable browser security, or require device enrollment. Existing conflicting policies are not overwritten. Edge may show a managed-policy notice.</p></details>
+        </div>
+        <div data-crx-step="approve" class="crx-step" hidden>
+          <h2 tabindex="-1"><span class="crx-macos-only">Install the profile</span><span class="crx-windows-only">Authorize in Windows</span></h2>
+          <div class="crx-macos-only">
+          <ol class="crx-instructions crx-profile-instructions">
+            <li><span>1</span><div><strong>Open the downloaded profile</strong><small>Orna-edge.mobileconfig</small></div></li>
+            <li><span>2</span><div><strong>Open Device Management</strong><div class="crx-settings-path">System Settings → General → <strong>Device Management</strong></div><small>On older macOS versions, search for Profiles.</small></div></li>
+            <li><span>3</span><div><strong>Install the Orna profile</strong><small>Select Orna, review the profile and click Install.</small></div></li>
+          </ol>
+          <div class="crx-approval-actions">
+            <a class="primary" href="x-apple.systempreferences:com.apple.Profiles-Settings.extension"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9 7 7m10 10 2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/><circle cx="12" cy="12" r="8"/></svg>Open System Settings</a>
+            <button class="secondary" data-crx-go="policy" type="button">Next <span aria-hidden="true">→</span></button>
+          </div>
+          </div>
+          <div class="crx-windows-only">
+            <ol class="crx-instructions">
+              <li><span>1</span><div><strong>Open Orna-authorize.cmd</strong><small>Find it in your browser’s downloads and open the file.</small></div></li>
+              <li><span>2</span><div><strong>Finish authorization</strong><small>Open the file normally, without administrator permissions. Continue only if you trust SwordLab. Return here when the command window closes.</small></div></li>
+              <li><span>3</span><div><strong>Return to this page</strong><small>After authorization completes, select Next. </small></div></li>
+            </ol>
+            <div class="crx-policy-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-4"/></svg><div><strong>One-time authorization</strong><small>Only your current user’s Orna policies are configured. Existing conflicting policies stop the setup.</small></div></div>
+          </div>
+          <div class="crx-windows-only"><button class="primary crx-primary" data-crx-go="policy" type="button">Next <span aria-hidden="true">→</span></button></div>
+          <div class="crx-secondary"><button type="button" data-crx-go="download">← Back</button></div>
+        </div>
+        <div data-crx-step="policy" class="crx-step" hidden>
+          <h2 tabindex="-1">Refresh browser authorization</h2>
+          <p>Edge must load the new authorization before installing Orna.</p>
+          <div class="crx-policy-address"><code>edge://policy</code><button id="crx-copy-policy" type="button" class="secondary">Copy address</button></div>
+          <ol class="crx-instructions">
+            <li><span>1</span><div><strong>Open the policy page</strong><small>Paste the address above into a new Edge tab.</small></div></li>
+            <li><span>2</span><div><strong>Click Reload policies</strong><small>Wait until the following policies appear with status OK.</small><div class="crx-policy-names"><code>ExtensionInstallSources</code><code>ExtensionInstallAllowlist</code></div></div></li>
+            <li><span>3</span><div><strong>Return to this page</strong><small>Confirm both policies are ready before continuing.</small></div></li>
+          </ol>
+          <button class="primary crx-primary" data-crx-go="install" type="button">Policies are ready <span aria-hidden="true">→</span></button>
+          <div class="crx-secondary"><button type="button" data-crx-go="authorization">← Back</button></div>
+        </div>
+        <div data-crx-step="install" class="crx-step" hidden>
+          <h2 tabindex="-1">Install Orna</h2>
+          <div class="crx-visual">
+            <img src="/assets/orna.png" width="46" height="46" alt="">
+            <strong>Orna for <span data-browser-name>Microsoft Edge</span></strong>
+          </div>
+          <a id="crx-install-link" class="primary crx-primary" referrerpolicy="no-referrer-when-downgrade"><span data-i18n-source="Install Orna">Install Orna</span> <span id="crx-release-version" class="crx-version"></span><span aria-hidden="true">→</span></a>
+          <div class="crx-secondary"><button type="button" data-crx-go="install-back">← Back</button></div>
+        </div>
+        <div data-crx-step="verify" class="crx-step crx-centered" hidden>
+          <div class="crx-spinner" aria-hidden="true"></div>
+          <h2 tabindex="-1">Verifying installation…</h2>
+          <p role="status">Confirm the browser’s installation prompt. Orna will be verified automatically.</p>
+          <div class="crx-visual crx-verification"><span class="crx-spinner crx-spinner-small" aria-hidden="true"></span><div><strong>Checking Orna</strong><small>Extension identity and running version</small></div></div>
+          <button class="primary crx-primary" type="button" disabled>Verifying…</button>
+          <div class="crx-secondary"><button data-crx-go="install" type="button">← Back</button></div>
+        </div>
+        <div data-crx-step="done" class="crx-step crx-centered" hidden>
+          <div class="crx-success-symbol" aria-hidden="true">✓</div>
+          <h2 id="crx-done-title" tabindex="-1">You’re all set!</h2>
+          <p id="crx-done-description">Orna is installed and ready to use.</p>
+          <span id="crx-installed-version" class="crx-verified" role="status"></span>
+          <p id="crx-installed-update-status" class="crx-note" role="status" hidden></p>
+          <button id="crx-get-started" class="primary crx-primary" type="button"><span id="crx-get-started-label">Get started</span> <span aria-hidden="true">→</span></button>
+          <p id="crx-open-error" class="crx-error crx-note" role="alert" hidden>Unable to open Orna. Open it from your browser toolbar.</p>
+          <p id="crx-done-note" class="crx-note">Pin Orna to your toolbar and start reading.</p>
+        </div>
+        <div data-crx-step="error" class="crx-step" hidden>
+          <h2 tabindex="-1">Installation not confirmed</h2>
+          <p>We couldn’t verify Orna in <span data-browser-name>Microsoft Edge</span>.</p>
+          <div class="crx-error crx-error-box crx-macos-only"><strong>Check your configuration profile</strong><p>Make sure the Orna profile is installed and reload policies in Edge. If retrying fails, restart Microsoft Edge (⌘Q, then reopen).</p></div>
+          <div class="crx-error crx-error-box crx-windows-only"><strong>Check Windows authorization</strong><p>Make sure the authorization file completed successfully and reload policies in Edge. Restart Edge only if retrying fails.</p></div>
+          <button class="primary crx-primary" data-crx-go="policy" type="button">Try again <span aria-hidden="true">→</span></button>
+          <div class="crx-secondary"><button data-crx-go="authorization" type="button">← Back</button></div>
+        </div>
+        <div data-crx-step="mismatch" class="crx-step" hidden>
+          <h2 id="crx-mismatch-title" tabindex="-1">An update is available</h2>
+          <p id="crx-mismatch-text"></p>
+          <button id="crx-open-update" class="primary crx-primary" type="button"><span id="crx-open-update-label">Open Orna to update</span> <span aria-hidden="true">→</span></button>
+          <p id="crx-update-open-error" class="crx-error crx-note" role="alert" hidden>Unable to open Orna. Open it from your browser toolbar.</p>
+          <p id="crx-update-legacy" class="crx-note" hidden>Edge updates Orna automatically. To update now, open <code>edge://extensions/</code> in the address bar, enable Developer mode, then click Update. Do not uninstall Orna. You can turn Developer mode off afterward.</p>
+        </div>
+        <div data-crx-step="unavailable" class="crx-step crx-centered" hidden>
+          <h2 tabindex="-1">Installation temporarily unavailable</h2>
+          <p>The new Orna release is not available yet. Please try again later.</p>
+          <button id="crx-reload" class="primary crx-primary" type="button">Try again <span aria-hidden="true">↻</span></button>
+        </div>
+        <div data-crx-step="unsupported" class="crx-step crx-centered" hidden>
+          <div class="crx-unsupported-symbol" aria-hidden="true"><svg viewBox="0 0 48 48"><rect x="6" y="9" width="36" height="26" rx="5"/><path d="M17 42h14m-7-7v7"/><circle cx="34" cy="29" r="9" fill="var(--surface)"/><path d="M34 25v8"/></svg></div>
+          <span id="crx-unsupported-device" class="crx-device-label" hidden></span>
+          <h2 id="crx-unsupported-title" tabindex="-1">This device isn’t supported yet</h2>
+          <p id="crx-unsupported-text">Orna is currently available on Microsoft Edge for macOS and Windows.</p>
+          <div class="crx-supported"><span><img src="/assets/browser-edge.svg" width="24" height="24" alt="">Microsoft Edge</span></div>
+          <a id="crx-get-edge" class="primary crx-primary" href="https://www.microsoft.com/edge/download" hidden>Get Microsoft Edge <span aria-hidden="true">↗</span></a>
+          <p class="crx-note">Already have Edge? Open this page on a supported desktop device.</p>
+        </div>
+        <noscript><p>Enable JavaScript to install and verify Orna.</p></noscript>
       </div>
-    </section>
-    <section class="download-instructions" aria-labelledby="installation-title">
-      <h2 id="installation-title">Installation</h2>
-      <ol class="download-steps">
-        <li><h3>Open the installer</h3><p>Open the downloaded DMG and run Orna Installer. It copies the extension into a permanent folder.</p></li>
-        <li><h3>Open your browser extensions</h3><p>In Edge, open <code>edge://extensions</code>, or in Chrome, open <code>chrome://extensions</code>. Enable Developer mode.</p></li>
-        <li><h3>Load Orna</h3><p>Select Load unpacked and choose the folder provided by Orna Installer. You can then delete the DMG.</p></li>
-      </ol>
-      <p class="download-note">Some releases are not notarized by Apple. macOS may display a security warning. Only install files you trust.</p>
-      <p class="download-note"><strong>Updating?</strong> Run the new installer and reload Orna in your browser. Do not uninstall the extension, so your existing reading records are preserved.</p>
-      <p class="download-note">Browser store links and installers for other platforms will be added when available.</p>
     </section>
   </main>
   <footer class="shell footer"><div><a class="wordmark" href="/"><img src="/assets/swordlab.svg" width="26" height="26" alt=""><span class="brand-sword">Sword</span>Lab</a><p>Software, designed with humanity.</p></div><div class="footer-links"><a href="/products/orna/">Orna</a><a href="/privacy/">Privacy</a><a href="mailto:dj@swordlab.dev">Contact</a></div><small>© 2026 SwordLab</small></footer>
-</body>
+<script src="/assets/site-i18n-page.js"></script></body>
 </html>

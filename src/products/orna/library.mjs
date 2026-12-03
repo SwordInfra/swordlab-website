@@ -1,3 +1,4 @@
+import {publicMetadata} from './pdf-metadata.mjs';
 import {modeStatement} from './settings.mjs';
 
 const MAX_ROWS=5000, BATCH_SIZE=20, MAX_PAYLOAD=8192;
@@ -9,13 +10,22 @@ const validUUID=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a
 const validCounter=value=>Number.isSafeInteger(value)&&value>=0;
 const exact=(object,keys)=>object&&typeof object==='object'&&!Array.isArray(object)&&Object.keys(object).length===keys.length&&keys.every(k=>Object.hasOwn(object,k));
 const validText=(value,max)=>typeof value==='string'&&value.length>0&&value.length<=max&&value.trim()===value&&!/[\u0000-\u001f\u007f]/.test(value);
+// A local source URL is metadata, not a network location or server file.
+function validLocalUrl(value){
+  if(value===null)return true; // legacy and genuinely unlinked records
+  if(!validText(value,4096))return false;
+  try{
+    const u=new URL(value);
+    return u.protocol==='file:'&&!u.host&&!u.username&&!u.password&&!u.search&&!u.hash&&u.href===value&&decodeURIComponent(u.pathname).toLowerCase().endsWith('.pdf')&&!/[\u0000-\u001f\u007f]/.test(decodeURIComponent(u.pathname));
+  }catch{return false;}
+}
 const categoryFields=['kind','id','name'];
 const recordFields=['kind','source','url','local_id','content_hash','title','category_id','reading_status','created_at'];
 function validPayload(p){
   if(p===null)return true;
   if(p?.kind==='category')return exact(p,categoryFields)&&validUUID(p.id)&&validText(p.name,128);
   if(!exact(p,recordFields)||p.kind!=='record'||!validText(p.title,1024)||!(p.category_id===null||validUUID(p.category_id))||!['unread','reading','finished'].includes(p.reading_status)||!validCounter(p.created_at))return false;
-  if(p.source==='local_pdf')return p.url===null&&validUUID(p.local_id)&&(p.content_hash===null||validKey(p.content_hash));
+  if(p.source==='local_pdf')return validLocalUrl(p.url)&&validUUID(p.local_id)&&(p.content_hash===null||validKey(p.content_hash));
   if(!['online_pdf','web'].includes(p.source)||p.local_id!==null||p.content_hash!==null||!validText(p.url,4096))return false;
   try{
     const u=new URL(p.url);
@@ -41,9 +51,10 @@ const error=(status,code)=>json({error:code},status);
 const disabled=()=>error(409,'sync_mode_inactive');
 const stateStatement=(db,userId)=>db.prepare('SELECT consent_version,sequence FROM orna_library_state WHERE user_id=?').bind(userId);
 const columns='record_key AS key,payload,revision,sequence,mutation_id,updated_at';
-const select=(db,userId,key)=>db.prepare('SELECT '+columns+' FROM orna_library WHERE user_id=? AND record_key=?').bind(userId,key);
+const metadataColumns=',(SELECT page_count FROM orna_pdf_metadata m WHERE m.user_id=orna_library.user_id AND m.record_key=orna_library.record_key) AS page_count,(SELECT cover_key FROM orna_pdf_metadata m WHERE m.user_id=orna_library.user_id AND m.record_key=orna_library.record_key) AS cover_key';
+const select=(db,userId,key)=>db.prepare('SELECT '+columns+metadataColumns+' FROM orna_library WHERE user_id=? AND record_key=?').bind(userId,key);
 const enabled=result=>result.results[0]?.sync_mode==='orna_cloud';
-const deserialize=row=>row?{...row,payload:row.payload===null?null:JSON.parse(row.payload)}:null;
+const deserialize=row=>{if(!row)return null;const {page_count,cover_key,...rest}=row;return {...rest,payload:row.payload===null?null:JSON.parse(row.payload),...(page_count||cover_key?{pdf_metadata:publicMetadata(row)}:{})};};
 function accessError(mode,state){
   if(!enabled(mode))return disabled();
   if(!state)return error(403,'library_consent_required');
@@ -74,13 +85,13 @@ export async function libraryRequest(db,userId,op,body,now=Date.now()){
     // during pagination moves forward and will be seen in a later page.
     const [mode,stateResult,rows]=await db.batch([
       modeStatement(db,userId),stateStatement(db,userId),
-      db.prepare('SELECT '+columns+' FROM orna_library WHERE user_id=? AND sequence>? ORDER BY sequence LIMIT ?').bind(userId,body.after,BATCH_SIZE+1)
+      db.prepare('SELECT '+columns+metadataColumns+' FROM orna_library WHERE user_id=? AND sequence>? ORDER BY sequence LIMIT ?').bind(userId,body.after,BATCH_SIZE+1)
     ]);
     const state=stateResult.results[0],failure=accessError(mode,state);
     if(failure)return failure;
     if(body.after>state.sequence)return error(400,'invalid_cursor');
     const records=rows.results.slice(0,BATCH_SIZE).map(deserialize);
-    return json({records,next_cursor:records.at(-1)?.sequence??body.after,has_more:rows.results.length>BATCH_SIZE});
+    return json({pdf_metadata_supported:true,records,next_cursor:records.at(-1)?.sequence??body.after,has_more:rows.results.length>BATCH_SIZE});
   }
 
   // A counter increment and its CAS mutation share a D1 transaction. Gaps
@@ -90,18 +101,22 @@ export async function libraryRequest(db,userId,op,body,now=Date.now()){
       WHERE user_id=? AND sequence<?
       AND EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')`)
       .bind(userId,MAX_REVISION,userId),
-    db.prepare(`INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at)
-      SELECT ?,?,?,1,sequence,?,? FROM orna_library_state
+    db.prepare(`INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at,pdf_generation)
+      SELECT ?,?,?,1,sequence,?,?,? FROM orna_library_state
       WHERE user_id=? AND sequence<?
         AND EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
         AND (EXISTS (SELECT 1 FROM orna_library WHERE user_id=? AND record_key=?)
          OR (?=0 AND ? IS NOT NULL AND (SELECT COUNT(*) FROM orna_library WHERE user_id=?)<?))
       ON CONFLICT(user_id,record_key) DO UPDATE SET
         payload=excluded.payload,revision=orna_library.revision+1,sequence=excluded.sequence,
-        mutation_id=excluded.mutation_id,updated_at=excluded.updated_at
+        mutation_id=excluded.mutation_id,updated_at=excluded.updated_at,
+        pdf_generation=CASE WHEN orna_library.payload IS NULL OR excluded.payload IS NULL
+          OR json_extract(orna_library.payload,'$.title') IS NOT json_extract(excluded.payload,'$.title')
+          OR json_extract(orna_library.payload,'$.url') IS NOT json_extract(excluded.payload,'$.url')
+          THEN excluded.pdf_generation ELSE COALESCE(NULLIF(orna_library.pdf_generation,''),orna_library.mutation_id) END
       WHERE orna_library.revision=? AND orna_library.mutation_id<>excluded.mutation_id
         AND orna_library.revision<?`)
-      .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,userId,MAX_REVISION,userId,userId,c.key,c.base_revision,serialize(c.payload),userId,MAX_ROWS,c.base_revision,MAX_REVISION),
+      .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,userId,MAX_REVISION,userId,userId,c.key,c.base_revision,serialize(c.payload),userId,MAX_ROWS,c.base_revision,MAX_REVISION),
     select(db,userId,c.key)
   ]);
   const [mode,stateResult,...results]=await db.batch([modeStatement(db,userId),stateStatement(db,userId),...statements]);

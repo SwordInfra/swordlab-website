@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
   <title>Orna Settings — SwordLab</title><link rel="icon" href="/assets/orna.png">
-  <script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css">
+  <script src="/assets/site-i18n-catalog.js"></script><script src="/assets/site-i18n.js"></script><script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css">
   <link rel="stylesheet" href="/assets/account.css"><script type="module" src="/assets/orna-settings.js"></script>
 </head>
 <body class="account-page">
@@ -39,6 +39,7 @@
             <fieldset id="pdf-storage-options" disabled aria-labelledby="pdf-storage-title">
               <label class="pdf-setting"><span class="pdf-setting-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h7l2 3h9v11H3zM12 16v-5m-3 3 3-3 3 3"/></svg></span><span class="pdf-setting-copy"><strong id="local-pdf-label">Sync local PDFs</strong><small id="local-pdf-desc">Upload local PDFs and access them from any device.</small></span><input type="checkbox" class="pdf-switch" name="sync_local_pdfs" role="switch" aria-labelledby="local-pdf-label" aria-describedby="local-pdf-desc"></label>
               <label class="pdf-setting"><span class="pdf-setting-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></span><span class="pdf-setting-copy"><strong id="online-pdf-label">Store online PDFs</strong><small id="online-pdf-desc">Keep a cloud copy, even if the original file changes or disappears.</small></span><input type="checkbox" class="pdf-switch" name="store_online_pdfs" role="switch" aria-labelledby="online-pdf-label" aria-describedby="online-pdf-desc"></label>
+              <label class="pdf-setting online-pdf-preference" id="online-pdf-preference" hidden><span class="pdf-setting-copy"><strong>Preferred PDF URL</strong><small>Choose which URL to open when a cloud copy is available.</small></span><select name="online_pdf_preference" aria-label="Preferred PDF URL"><option value="source">Original URL</option><option value="cloud">Cloud URL</option></select></label>
             </fieldset>
             <p class="settings-privacy"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg><span id="pdf-privacy">Your files are private and uploaded only with your consent.</span></p>
           </section>
@@ -46,5 +47,13 @@
       </section>
     </main>
   </div>
-</body>
+  <dialog id="sync-confirm" class="sync-confirm-dialog" aria-labelledby="sync-confirm-title" aria-describedby="sync-confirm-copy sync-confirm-warning">
+    <div class="sync-confirm-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17H5a4 4 0 0 1-1-7.87A7 7 0 0 1 17.7 7 5 5 0 0 1 19 17h-1M9 15l3-3 3 3m-3-3v9"/></svg></div>
+    <h2 id="sync-confirm-title"></h2>
+    <p id="sync-confirm-copy"></p>
+    <p id="sync-confirm-warning"></p>
+    <p id="sync-confirm-extra" hidden></p>
+    <div class="sync-confirm-actions"><button id="sync-confirm-cancel" type="button" class="secondary" autofocus>Cancel</button><button id="sync-confirm-action" type="button" class="primary"></button></div>
+  </dialog>
+<script src="/assets/site-i18n-page.js"></script></body>
 </html>

@@ -16,29 +16,46 @@ Verification, welcome and reset messages use the Cloudflare Email Service
 binding `EMAIL`, restricted to `accounts@swordlab.dev`. All account messages use the SwordLab display name and `contact@swordlab.dev` as Reply-To. The welcome email is
 best-effort after verification, and does not block account activation.
 
-Email logos use `https://assets.swordlab.dev/swordlab-email.png`, a separate
-public assets Worker with no authentication or database bindings. The private
-R2 download binding is restricted to signed Orna update feed and immutable
-installer paths.
+Email logos use `https://assets.swordlab.dev/swordlab-email.png`. The public
+assets hostname is bound to the same `swordlab-website` Worker as the website,
+but routed to an exclusive public allowlist before any account, administration
+or general static handling. The private R2 download binding is restricted to
+the CRX3 update feed, configuration profiles and immutable signed CRX packages.
 The main website may be protected by Cloudflare Access, so email clients must
-not fetch images from that origin. To publish the logo after updating the
-approved PNG, run `node scripts/build-brand-assets.mjs` and
-`npx wrangler deploy --config wrangler.brand-assets.jsonc` from reviewed main.
-Verify the logo returns HTTP 200 and `image/png` without cookies before sending
-account mail. The build copies only the logo into the public assets directory.
+not fetch images from that origin. Keep the assets hostname publicly accessible.
+Update the approved PNG at `public/assets/swordlab-email.png` through the
+normal website PR and deployment. Verify that the public logo returns HTTP
+200 and `image/png` without cookies before sending account mail.
+
+## Profile settings
+
+Verified users open `/account/?view=profile` to edit their display name (the
+Username row), upload or remove a profile photo, and change their password.
+The email is read-only. Name and photo changes save independently with no
+page-level Save changes button. Images are cropped and encoded in the browser
+as 256px JPEG thumbnails (maximum 64 KiB of encoded data), stored in the
+existing D1 user image field; original files and metadata are not uploaded.
+The API accepts only the authenticated user's name/image patch, rejects
+remote image URLs and oversized images, and validates the same-origin session.
+Password changes require the current password and revoke other sessions,
+including extension credentials tied to revoked sessions. No schema migration
+is necessary. Product settings remain in the Console.
 
 ## Browser extension authorization
 
-The Orna client (Chrome/Edge MV3) opens the hosted account page with
+The Orna client (Microsoft Edge MV3) opens the hosted account page with
 `client_id`, the exact `https://<extension-id>.chromiumapp.org/swordlab`
 redirect, random state, and an S256 PKCE challenge. The user signs in and
-explicitly approves the connection. The server checks the extension ID format, exact callback, session, verified
-email and same-origin POST, then returns a two-minute code. During development,
-there is no official extension ID allowlist. The consent page uses concise
-product-facing copy and does not claim the installation identity was verified.
-Restore official store ID checks
-under [issue #22](https://github.com/SwordInfra/swordlab-website/issues/22)
-after Chrome and Edge store approval and before wider public availability.
+explicitly approves the connection. The server checks the official production
+CRX ID (`ORNA_CRX_EXTENSION_ID`), exact callback, session, verified email and
+same-origin POST, then returns a two-minute code. Unapproved IDs are rejected at
+authorization, exchange and every session lookup (including PDF reader tickets).
+Previously issued credentials for other IDs are invalid immediately; their
+stored hashes expire normally. The allowlist is not cryptographic attestation of
+client code and does not replace PKCE or account authorization. Existing direct
+R2 signed URLs remain subject to their original short expiry. No D1 migration is
+required. Local tests may configure their own ID against isolated test bindings;
+production never allows arbitrary development IDs.
 Codes are hashed in D1 and consumed atomically, only with the matching client,
 redirect and verifier.
 
@@ -79,15 +96,16 @@ Production activation checklist:
 3. Configure independent `BETTER_AUTH_SECRET` (at least 32 characters) and
    `TURNSTILE_SECRET_KEY` with `npx wrangler secret put <name>`.
    Never log or commit their values.
-4. During development, no extension ID configuration is necessary. Restore
-   official Chrome/Edge store ID allowlisting in authorization, token exchange
-   and session validation after store approval ([issue #22](https://github.com/SwordInfra/swordlab-website/issues/22)).
+4. Verify `ORNA_CRX_EXTENSION_ID` matches the Orna production signing public
+   key and release identity. Missing or malformed configuration fails closed.
+   Before deployment, coordinate protected production acceptance to use the
+   approved ID, not the retired upgrade fixture ID.
 5. Deploy the reviewed main branch with `npm run build && npx wrangler deploy`.
    Confirm `/api/account/config` reports account and registration availability
    and `/api/auth/get-session` returns an unauthenticated session response.
 6. Register using an owner-designated mailbox and verify actual delivery,
    resend, welcome email and password recovery. Test browser-extension
-   authorization with real store IDs. Preview tests simulate email delivery
+   authorization with the official signed CRX ID. Preview tests simulate email delivery
    and Turnstile; they do not establish live delivery.
 
 For alternate deployments, `npm run configure:auth -- <database-uuid> <site-key>` generates an ignored configuration file containing
@@ -95,3 +113,23 @@ non-secret values. Keep the default production configuration authoritative.
 
 The user can still read and manage the local library with no account, while
 offline, or if account infrastructure is unavailable.
+
+## Public navigation
+
+The studio landing, Orna product and download pages share a session-aware
+header. A same-origin, uncached `GET /api/auth/get-session` checks the existing
+browser cookie. Verified sessions replace Sign in / Sign up with Console
+and the user's display name linking to their account profile. No identity
+or session credential is persisted by the navigation itself. Restoring a
+page from browser history or revisiting its tab refreshes the session.
+Anonymous or unavailable sessions retain public sign-in and sign-up links.
+
+### Orna normal-tab authorization
+
+New Orna clients add `transport=tab` to the hosted account page request.
+After the same authenticated authorization API issues the PKCE-bound code,
+the account page replaces its own URL fragment with the validated callback.
+The initiating extension tab observes the fragment and performs the existing
+code exchange. The code is not sent in a new web request. Clients without
+this transport flag retain their existing browser identity redirect. Deploy
+this website support before publishing the matching extension release.

@@ -12,8 +12,11 @@
     if (meta) meta.content = theme === 'light' ? '#f8f5fc' : '#181222';
     const next = theme === 'light' ? 'dark' : 'light';
     document.querySelectorAll('.theme-toggle').forEach(button => {
-      button.setAttribute('aria-label', 'Switch to ' + next + ' mode');
-      button.title = 'Switch to ' + next + ' mode';
+      const label=next==='light'?'Switch to light mode':'Switch to dark mode';
+      if (globalThis.SwordLabI18n) {
+        globalThis.SwordLabI18n.bindAttribute(button,'aria-label',label);
+        globalThis.SwordLabI18n.bindAttribute(button,'title',label);
+      } else { button.setAttribute('aria-label',label); button.title=label; }
     });
   }
   apply(saved() ? preference : media.matches ? 'light' : 'dark');

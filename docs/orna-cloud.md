@@ -4,10 +4,9 @@
 
 Reuse the SwordLab Worker and verified extension bearer credentials.
 Local-first, explicit opt-in through the Orna product-specific Cloud Sync setting. Only
-explicitly saved online PDFs with identical normalized URLs can be matched.
+explicitly saved online PDFs with identical normalized URLs can be matched. With catalog consent and Sync local PDFs enabled, the client also matches local PDF progress through the stable account-scoped local UUID.
 Do not upload URLs (including file paths), titles, covers, content, categories,
-browser history, credentials or reading duration. Local PDFs and webpages are
-not supported in v1. The server stores the last page, not the furthest page.
+browser history, credentials or reading duration. Webpages have no PDF progress. The server stores the last page, not the furthest page.
 An account-scoped SHA-256 key is a pseudonym, not encryption or anonymity:
 the service could guess known URLs. Do not describe this as end-to-end encrypted.
 
@@ -33,9 +32,8 @@ and account lifecycle coordination.
 Composite primary key (user_id, record_key), WITHOUT ROWID. One current row
 per PDF per user, no append-only history. Maximum 5,000 records per user;
 max 20 distinct records per request. No cross-user lookups. Account deletion
-removes rows; local record removal/disable does not erase cloud copies.
-A user-facing cloud purge/retention mechanism is a follow-up before broad
-production rollout.
+removes rows; local record removal does not erase cloud copies. Confirmed Cloud Sync disable purges the account’s cloud data.
+PDF byte storage is not implemented yet. Its eventual rollout must extend the confirmed disable purge to private object storage.
 
 ## Wire protocol
 
@@ -73,10 +71,35 @@ SwordLab sign-in lands at `/console/` (product catalog). Select Orna to enter
 `/account/?view=profile`. The product console is intentionally extensible. A verified web session
 can read/update `GET/POST /api/products/orna/settings` (POST requires same
 Origin). POST accepts a supported `sync_mode` plus both boolean fields
-`sync_local_pdfs` and `store_online_pdfs`. Legacy mode-only requests preserve
-existing PDF preferences. An extension bearer token can only read
-`GET /api/orna/v1/settings`. Both return authenticated user ID, sync mode,
+`sync_local_pdfs` and `store_online_pdfs`. Legacy mode-only enable requests preserve
+existing PDF preferences. Disabling requires `confirm_disable: true` and the
+last observed `expected_updated_at`. A stale or unconfirmed disable returns 409;
+mode change and account-scoped D1 purge are atomic. The current web UI also
+includes the last observed version on other writes to reject stale tabs. An authenticated extension bearer token can read and update
+`GET/POST /api/orna/v1/settings`. Both return authenticated user ID, sync mode,
 PDF storage preferences, update time and provider availability. Responses are not cached.
+
+For extension writes, first read the settings and submit the complete desired
+settings with the observed `expected_updated_at` (null for an absent row).
+For example, to enable online PDF storage:
+
+```json
+{
+  "sync_mode": "orna_cloud",
+  "sync_local_pdfs": false,
+  "store_online_pdfs": true,
+  "online_pdf_preference": "cloud",
+  "expected_updated_at": 123456
+}
+```
+
+The bearer token determines the owner; supplying a user ID or unknown fields
+is rejected. Invalid settings return 400, unauthenticated requests 401, and
+a stale version 409. Read again after a conflict before retrying. A destructive
+disable still requires `confirm_disable: true` and the observed version;
+the same D1 purge and R2 cleanup rules apply. Test clients should preserve
+unrelated settings and never disable sync merely to configure PDF storage.
+
 
 Migration `0004_orna_settings.sql` adds one Orna settings row per user with user_id (PK/FK,
 cascade delete), sync_mode (CHECK constraint), and updated_at (Unix ms).
@@ -89,7 +112,7 @@ Mode check and progress operations share the same D1 transaction. The plugin
 reads the mode each cycle; unavailable/unknown settings never fall back to
 the native provider. Mode changes reset the local revision baseline; changing
 accounts on an associated installation requires explicit device attachment.
-Disabling preserves existing progress. Apply migration 0004 before Worker
+Confirmed disabling deletes cloud progress and library data, not local data. Apply migration 0004 before Worker
 deployment, then release the updated extension. Existing Orna users must select
 Orna Cloud in the management page to resume synchronization.
 
@@ -103,7 +126,7 @@ The Cloud Sync sidebar page contains separate Sync mode and PDF storage cards.
 Migration `0006_orna_pdf_storage.sql` adds two independent boolean preferences
 (default false for existing and new accounts). Off disables the controls but
 preserves their values; clients must require an active provider before acting
-on either preference. Switching off never implies deletion. Apply migration
+on either preference. Turning either PDF switch off is not a deletion request. Apply migration
 0006 to AUTH_DB before deploying this Worker.
 
 These fields express consent only. The extension and authenticated private

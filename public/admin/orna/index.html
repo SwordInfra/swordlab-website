@@ -31,11 +31,11 @@
             <form id="admin-search"><label for="search-query" class="visually-hidden">Search name or email</label><input id="search-query" type="search" placeholder="Search name or email" maxlength="254"><button type="submit">Search</button></form>
           </div>
           <div class="admin-table-wrap" tabindex="0" role="region" aria-label="Users table">
-            <table><thead><tr><th scope="col">User</th><th scope="col">Email status</th><th scope="col">Registered</th><th scope="col">Sync mode</th><th scope="col">Cloud records</th><th scope="col">Last cloud update</th></tr></thead><tbody id="admin-rows"></tbody></table>
+            <table><thead><tr><th scope="col">User</th><th scope="col">Email status</th><th scope="col">Registered</th><th scope="col">Sync mode</th><th scope="col">Cloud records</th><th scope="col">Cloud storage</th><th scope="col">Last cloud update</th></tr></thead><tbody id="admin-rows"></tbody></table>
           </div>
           <div class="admin-pagination"><span id="admin-page-label"></span><button id="admin-prev" type="button">Previous</button><button id="admin-next" type="button">Next</button></div>
         </div>
-        <p class="admin-muted admin-note">All registered accounts are shown. Cloud records count only server-stored progress entries, not local library items or third-party records.</p>
+        <p class="admin-muted admin-note">All registered accounts are shown. Cloud records count saved webpages and PDFs in Orna Cloud, excluding deleted records and categories. Cloud storage measures committed PDF files. PDF progress entries are counted separately in user details.</p>
       </section>
       <section id="admin-detail" hidden aria-labelledby="detail-title">
         <button class="admin-back" id="admin-back" type="button">← All users</button>
@@ -43,7 +43,7 @@
           <p class="admin-kicker">ACCOUNT DETAILS</p><h2 id="detail-title"></h2><p id="detail-email" class="admin-muted"></p>
           <dl id="detail-account" class="admin-detail-grid"></dl>
           <h3 class="admin-cloud-heading"><img src="/assets/orna-cloud.svg" width="20" height="20" alt="">Orna Cloud</h3><dl id="detail-cloud" class="admin-detail-grid"></dl>
-          <p class="admin-muted admin-note">Reading content, local library records, and credentials are not available here.</p>
+          <p class="admin-muted admin-note">Only aggregate cloud counts and PDF and thumbnail storage usage are shown. Reading content, unsynced local records, and credentials are not available here.</p>
         </div>
       </section>
     </main>

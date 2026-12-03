@@ -15,11 +15,11 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},compatibilityDate:'2026-10-26'}));
   try {
     const db=await mf.getD1Database('AUTH_DB');
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
-      for(const stmt of sql.split(';').map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
+      for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
-    const env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()};
+    const env={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:'a'.repeat(32),BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()};
     const now=Date.now(), expires=new Date(now+3600000).toISOString();
     for(const user of ['a','b']){
       await db.prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();
@@ -30,7 +30,7 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
     const read=async(op,body,user='a')=>{const r=await req(op,body,user);assert.equal(r.status,200,await r.clone().text());return r.json();};
     assert.equal((await req('list',{after:0},null)).status,401);
     assert.equal((await req('list',{after:0})).status,409);
-    await db.prepare("INSERT INTO orna_settings VALUES ('a','orna_cloud',?),('b','orna_cloud',?)").bind(now,now).run();
+    await db.prepare("INSERT INTO orna_settings(user_id,sync_mode,updated_at) VALUES ('a','orna_cloud',?),('b','orna_cloud',?)").bind(now,now).run();
     assert.equal((await req('list',{after:0})).status,403);
     assert.equal((await req('push',{changes:[mutation(record())]})).status,403);
     assert.equal((await req('consent',{version:2})).status,400);
@@ -38,7 +38,7 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
     assert.deepEqual(await read('consent',{version:1}),{version:1});
     await read('consent',{version:1},'b');
     const cat=category(), pdf={...record(),category_id:cat.id}, web=record('https://example.test/article#part','web');
-    const local={...record(null,'local_pdf'),local_id:crypto.randomUUID(),content_hash:Buffer.alloc(32,5).toString('base64url')};
+    const local={...record('file:///Users/example/%E4%B8%AD%E6%96%87%20book.pdf','local_pdf'),local_id:crypto.randomUUID(),content_hash:Buffer.alloc(32,5).toString('base64url')};
     const change=mutation(pdf);
     assert.deepEqual((await read('list',{after:0})).records,[]);
     const first=(await read('push',{changes:[change]})).results[0];
@@ -82,7 +82,10 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
       {...change,payload:{...pdf,title:'x'.repeat(1025)}},
       {...change,payload:{...pdf,progress:{page:1}}},
       {...change,payload:{...pdf,url:'https://user:password@example.test/a.pdf'}},
-      {...mutation(local),payload:{...local,url:'file:///private/book.pdf'}},
+      {...mutation(local),payload:{...local,url:'https://example.test/private.pdf'}},
+      {...mutation(local),payload:{...local,url:'file://remote-host/private.pdf'}},
+      {...mutation(local),payload:{...local,url:'file:///private/book.pdf#page=2'}},
+      {...mutation(local),payload:{...local,url:'file:///private/not-pdf.txt'}},
       {...change,payload:{...pdf,reading_status:'invalid'}}
     ])assert.equal((await req('push',{changes:[bad]})).status,400);
     assert.equal((await req('push',{changes:[change,change]})).status,400);

@@ -2,10 +2,8 @@
 
 The catalog is separate from the existing [PDF progress protocol](orna-cloud.md).
 It stores explicitly saved online PDFs, ordinary webpages, local PDF record
-descriptors and user categories. It does not store PDF bytes, local absolute
-paths, cover images, browser history, credentials or native database contents.
-The current scope excludes reading-duration/open-count statistics and local PDF
-progress; local file association and progress are Phase 4 work.
+descriptors (including their source file URLs) and user categories. The catalog itself does not store PDF bytes, browser history, credentials or native database contents.
+Reading-duration/open-count statistics remain local. Local PDF bytes and page progress can be synchronized through the separate Sync local PDFs preference and the existing storage/progress APIs.
 
 ## Privacy and deployment
 
@@ -19,7 +17,7 @@ Existing Orna Cloud users previously opted into progress-only synchronization.
 Before the first full library sync, Phase 3 must show the expanded data scope
 and obtain confirmation once per account; then call the consent API. This is
 not a separate sync mode. New devices of that account need only sign in. Off
-blocks all operations and retains existing data. Account deletion cascades.
+blocks all operations. Confirmed disabling deletes the account’s catalog and consent state; enabling again requires a fresh sync and consent. Account deletion cascades.
 The existing progress protocol is unchanged and remains available independently.
 
 Apply additive migration `migrations/auth/0005_orna_library.sql` to AUTH_DB
@@ -48,8 +46,7 @@ The sequence index makes a first-device restore and incremental pulls the same
 operation. A record or category may be updated during pagination; its latest
 row moves forward in the stream and is returned by a later page. Clients must
 upsert by key and advance the cursor only after committing the page locally.
-There is no append-only history. Tombstones are retained (including after
-disable) to prevent stale devices from silently resurrecting deleted items.
+There is no append-only history. Tombstones are retained during active sync to prevent stale devices from silently resurrecting deleted items.
 Limit: 5,000 total rows per account including tombstones, 20 changes/records per
 request, 8,192 UTF-8 bytes per payload, 192 KiB maximum push body. A new row at
 quota is rejected, but existing rows can still be modified/deleted. Quota
@@ -108,8 +105,8 @@ Record example:
 All fields are required. Source is online_pdf, web or local_pdf. For online
 PDFs and webpages, use canonical HTTP(S) URL (no credentials, no PDF fragment,
 max 4,096 characters), local_id/content_hash null. A web URL may include a
-fragment. For local_pdf, url must be null, local_id is a stable UUID v4,
-content_hash is a SHA-256 base64url value or null. Never upload the local path.
+fragment. For local_pdf, url is a canonical absolute file:// PDF source URL (or null for legacy/unlinked records), local_id is a stable UUID v4,
+content_hash is a SHA-256 base64url value or null. The source path is private account-scoped catalog metadata; the server never opens it.
 The client retains a device-local file mapping and must relink unavailable
 files; this API does not promise that a local file is available on another
 device. Title is 1–1,024 trimmed characters, category_id is category UUID or
@@ -138,3 +135,7 @@ recorded deletes with a known revision may create a tombstone. Phase 3 must
 restore the remote catalog before uploading existing local records and retain
 unsent edits on failure. Existing hash-only progress rows cannot reconstruct
 URLs; re-enrolling/importing the original record restores its matching progress.
+
+### PDF metadata and cover synchronization
+
+Migration 0011 adds account-scoped PDF metadata (page_count and private R2 JPEG reference). Metadata updates advance the library sequence without changing the record CAS revision. Library list advertises pdf_metadata_supported and includes a pdf_metadata sidecar for known PDFs; existing payload shape is unchanged. Authenticated POST /api/orna/v1/pdf-metadata/:key fills missing page_count and/or a base64 JPEG (maximum 128 KiB). GET /api/orna/v1/pdf-metadata/:key/cover returns the private thumbnail. Both require enabled Cloud Sync, catalog consent, and a live PDF record, independently of full PDF upload preferences. Deletion or disabling sync removes the pointer and queues the immutable object for garbage collection. Account storage usage includes committed JPEG bytes.
