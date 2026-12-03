@@ -1,6 +1,7 @@
 import brandAssets,{fixturePage} from './brand-assets.mjs';
 import {crxInstallRelease} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
+import {privatePreviewRequest,previewBase} from './products/orna/private-preview.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
@@ -8,7 +9,7 @@ import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.
 import { libraryRequest } from './products/orna/library.mjs';
 import {commercializationEnabled,isCommercialRoute,getEntitlements} from './products/orna/billing.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
-import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension } from './shared/auth/extension.mjs';
+import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice } from './shared/auth/extension.mjs';
 import {profilePatch,passwordPatch,PROFILE_BODY_LIMIT} from './shared/auth/profile.mjs';
 const authPaths = new Set(['sign-up/email','sign-in/email','sign-out','get-session','verify-email','send-verification-email','request-password-reset','reset-password','update-user','change-password']);
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
@@ -82,6 +83,16 @@ async function handle(request,env,ctx) {
     if(!env.AUTH_DB||!config)return error(503,'admin_unavailable');
     if(!await accessAllowed(request,config))return error(403,'access_required');
     if(path==='/admin/api'||path.startsWith('/admin/api/'))return adminRequest(request,env.AUTH_DB);
+    if(path===previewBase.slice(0,-1)||path.startsWith(previewBase)){
+      // Only the verified Access administrator can reach the preview. A
+      // separate verified SwordLab session is required for personal usage.
+      let userId=null;
+      if(path===previewBase+'subscription/'&&['GET','HEAD'].includes(request.method)&&env.BETTER_AUTH_SECRET?.length>=32){
+        const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
+        if(session?.user.emailVerified)userId=session.user.id;
+      }
+      return privatePreviewRequest(request,env,userId);
+    }
     if(!['GET','HEAD'].includes(request.method))return error(405,'method_not_allowed');
     if(path==='/admin'||path==='/admin/')return new Response(null,{status:302,headers:{Location:'/admin/orna/','Cache-Control':'no-store'}});
     const response=await env.ASSETS.fetch(request);
@@ -152,6 +163,11 @@ async function handle(request,env,ctx) {
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
     const token=await exchangeCode(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID);return token?json(token):error(400,'invalid_grant');
   }
+  if(['upgrade','refresh'].some(op=>path==='/api/orna/v1/account/'+op)&&request.method==='POST'){
+    let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
+    const token=path.endsWith('/upgrade')?await upgradeDevice(env.AUTH_DB,bearer(request),input,env.ORNA_CRX_EXTENSION_ID):await refreshDevice(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID);
+    return token?json(token):error(400,'invalid_grant');
+  }
   if(path==='/api/orna/v1/account/me'&&request.method==='GET'){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);return user?json({user}):error(401,'sign_in_required');
   }
@@ -214,7 +230,8 @@ async function handle(request,env,ctx) {
     try{return await progressRequest(env.AUTH_DB,user.id,op,input);}catch{return error(503,'progress_unavailable');}
   }
   if(path==='/api/orna/v1/account/logout'&&request.method==='POST'){
-    await revokeExtension(env.AUTH_DB,bearer(request));return json({ok:true});
+    let input;try{input=await readBody(request);}catch{if(!bearer(request))return error(400,'invalid_request');}
+    await revokeExtension(env.AUTH_DB,bearer(request),input,env.ORNA_CRX_EXTENSION_ID);return json({ok:true});
   }
   return error(404,'not_found');
 }

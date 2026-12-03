@@ -1,6 +1,6 @@
 import {SignJWT,jwtVerify} from 'jose';
 import {AwsClient} from 'aws4fetch';
-import {digest,extensionPrincipalByHash} from '../../shared/auth/extension.mjs';
+import {extensionSessionScope,extensionPrincipalByScope} from '../../shared/auth/extension.mjs';
 
 const LIMIT=32*1024*1024; // legacy clients only
 const PART_SIZE=8*1024*1024, MAX_BYTES=1024**3, MAX_PARTS=MAX_BYTES/PART_SIZE;
@@ -108,7 +108,8 @@ async function uploadSession(env,raw,user,key,token){
   if(typeof raw!=='string'||raw.length>8192||!token)return null;
   try{
     const {payload:p}=await jwtVerify(raw,uploadSecret(env.BETTER_AUTH_SECRET),{algorithms:['HS256'],issuer:'swordlab-orna-upload',audience:'orna-r2-upload'});
-    if(p.sub!==user||p.key!==key||p.auth!==await digest(token)||typeof p.object!=='string'||typeof p.uploadId!=='string')return null;
+    const scope=await extensionSessionScope(env.AUTH_DB,token,env.ORNA_CRX_EXTENSION_ID);
+    if(!scope||p.sub!==user||p.key!==key||p.auth!==scope||typeof p.object!=='string'||typeof p.uploadId!=='string')return null;
     return p;
   }catch{return null;}
 }
@@ -117,6 +118,7 @@ async function directUpload(env,request,user,key,token,op){
   if(request.method!=='POST'||!token)return error(405,'method_not_allowed');
   const input=await uploadInput(request);if(!input||typeof input!=='object'||Array.isArray(input))return error(400,'invalid_request');
   if(op==='upload-start'){
+    const scope=await extensionSessionScope(db,token,env.ORNA_CRX_EXTENSION_ID);if(!scope)return error(401,'sign_in_required');
     if(!signingReady(env))return error(503,'direct_upload_unconfigured');
     const row=await reconcile(db,bucket,user,key);if(row.failure)return row.failure;
     if(row.object_key&&await bucket.head(row.object_key))return json({status:'stored'});
@@ -124,7 +126,7 @@ async function directUpload(env,request,user,key,token,op){
     await db.prepare('INSERT INTO orna_pdf_objects(object_key,user_id,record_key,created_at) VALUES (?,?,?,?)').bind(object,user,key,Date.now()).run();
     try{
       const upload=await bucket.createMultipartUpload(object,{httpMetadata:{contentType:'application/pdf',cacheControl:'private, no-store'}});
-      const session=await new SignJWT({key,object,uploadId:upload.uploadId,auth:await digest(token),generation:row.pdf_generation,settings:row.settings_version,previous:row.object_key??null})
+      const session=await new SignJWT({key,object,uploadId:upload.uploadId,auth:scope,generation:row.pdf_generation,settings:row.settings_version,previous:row.object_key??null})
         .setProtectedHeader({alg:'HS256'}).setIssuer('swordlab-orna-upload').setAudience('orna-r2-upload').setSubject(user).setIssuedAt().setExpirationTime('45m').sign(uploadSecret(env.BETTER_AUTH_SECRET));
       return json({session,partSize:PART_SIZE,maxBytes:MAX_BYTES});
     }catch(e){await removeObject(db,bucket,object).catch(()=>{});throw e;}
@@ -215,7 +217,7 @@ async function ticketUser(env,request,key){
   try{
     const {payload}=await jwtVerify(ticket,ticketKey(env.BETTER_AUTH_SECRET),{algorithms:['HS256'],issuer:'swordlab-orna-pdf',audience:'orna-pdf-reader'});
     if(payload.key!==key||typeof payload.session!=='string')return null;
-    const user=await extensionPrincipalByHash(env.AUTH_DB,payload.session,env.ORNA_CRX_EXTENSION_ID);
+    const user=await extensionPrincipalByScope(env.AUTH_DB,payload.session,env.ORNA_CRX_EXTENSION_ID);
     return user?.id===payload.sub?user:null;
   }catch{return null;}
 }
@@ -271,7 +273,8 @@ export async function pdfRequest(env,request,key,op,user,token){
     const row=await access(db,user.id,key);
     if(row.failure)return row.failure;
     if(!row.object_key||!await bucket.head(row.object_key))return error(404,'pdf_missing');
-    const ticket=await new SignJWT({key,session:await digest(token)}).setProtectedHeader({alg:'HS256'})
+    const scope=await extensionSessionScope(db,token,env.ORNA_CRX_EXTENSION_ID);if(!scope)return error(401,'sign_in_required');
+    const ticket=await new SignJWT({key,session:scope}).setProtectedHeader({alg:'HS256'})
       .setIssuer('swordlab-orna-pdf').setAudience('orna-pdf-reader').setSubject(user.id).setIssuedAt().setExpirationTime('2h').sign(ticketKey(env.BETTER_AUTH_SECRET));
     const url=new URL('/api/orna/v1/pdf/'+key+'/content',request.url);url.searchParams.set('ticket',ticket);
     return json({url:url.href});

@@ -51,7 +51,7 @@ defined in phase 4. A device is a registered browser-profile installation;
 phase 5 implements counting. This catalog expresses proposed entitlements, but
 does not impose new quotas in this phase.
 
-## D1 migration 0012
+## D1 migration 0013
 
 Two Orna-owned tables reference the authenticated SwordLab user with cascading
 account deletion. The migration is additive and creates no rows:

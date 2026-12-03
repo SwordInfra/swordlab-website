@@ -25,9 +25,9 @@ test('authenticated billing API isolates accounts, validates migration and prese
     const db=await mf.getD1Database('AUTH_DB');
     const migrate=async file=>{
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
-      for (const stmt of sql.split(';').map(s=>s.trim()).filter(Boolean)) await db.prepare(stmt).run();
+      for (const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean)) await db.prepare(stmt).run();
     };
-    for (const file of ['0001_auth.sql','0002_extension.sql','0004_orna_settings.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql']) await migrate(file);
+    for (const file of ['0001_auth.sql','0002_extension.sql','0004_orna_settings.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0012_orna_device_sessions.sql']) await migrate(file);
     const now=Date.now(), expires=new Date(now+3600000).toISOString(), env={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:'a'.repeat(32),BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()};
     for (const user of ['a','b']) {
       await db.prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();
@@ -39,7 +39,7 @@ test('authenticated billing API isolates accounts, validates migration and prese
     const legacy=await (await fetch('/api/orna/v1/settings')).json();
     assert.equal(legacy.sync_local_pdfs,true);
     assert.equal((await fetch(plugin)).status,404); // even before migration
-    await migrate('0012_orna_billing.sql');
+    await migrate('0013_orna_billing.sql');
     assert.deepEqual(await (await fetch('/api/orna/v1/settings')).json(),legacy);
     assert.equal((await fetch(plugin)).status,404);
     await db.prepare("INSERT INTO orna_subscriptions (user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES ('a','plus','active',?,?,0,?)").bind(now-1000,now+3600000,now).run();
@@ -63,6 +63,18 @@ test('authenticated billing API isolates accounts, validates migration and prese
     assert.equal(b.effective_plan,'pro');
     assert.equal(b.source,'trial');
     assert.equal(b.subscription,null);
+    // Persistent device credentials introduced by #105 must resolve the
+    // same billing account, independently of the legacy web session.
+    const deviceToken='d'.repeat(43);
+    await db.prepare('INSERT INTO orna_device_session(id,user_id,client_id,refresh_hash,access_hash,access_expires_at,created_at) VALUES (?,?,?,?,?,?,?)')
+      .bind('device-a','a',env.ORNA_CRX_EXTENSION_ID,await digest('r'.repeat(43)),await digest(deviceToken),now+3600000,now).run();
+    const deviceFetch=()=>worker.fetch(request(plugin,deviceToken),env,{});
+    const deviceResponse=await deviceFetch();
+    assert.equal(deviceResponse.status,200);
+    assert.equal((await deviceResponse.json()).effective_plan,'plus');
+    await db.prepare('DELETE FROM orna_device_session WHERE id=?').bind('device-a').run();
+    assert.equal((await deviceFetch()).status,401);
+
     await db.prepare("DELETE FROM user WHERE id='b'").run();
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM orna_trials WHERE user_id='b'").first()).n,0);
     await db.prepare("DELETE FROM user WHERE id='a'").run();
