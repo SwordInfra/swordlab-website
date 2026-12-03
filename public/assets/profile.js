@@ -1,11 +1,12 @@
+import {setCopy} from './site-copy.mjs';
 // Profile success feedback is transient; authentication and error messages persist.
 export function createAccountMessage(el,isProfile,{schedule=setTimeout,cancel=clearTimeout}={}){
   let timer=null;
   return function message(text,tone='error'){
     if(timer!==null){cancel(timer);timer=null;}
-    el.textContent=text;el.hidden=!text;el.dataset.tone=text?tone:'info';
+    setCopy(el,text);el.hidden=!text;el.dataset.tone=text?tone:'info';
     if(text&&tone==='success'&&isProfile()){
-      timer=schedule(()=>{timer=null;el.textContent='';el.hidden=true;el.dataset.tone='info';},3000);
+      timer=schedule(()=>{timer=null;setCopy(el,'');el.hidden=true;el.dataset.tone='info';},3000);
     }
   };
 }

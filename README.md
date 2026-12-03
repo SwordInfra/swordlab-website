@@ -15,6 +15,10 @@ The SwordLab studio mark is a purple folded S with a luminous sword-like core, a
 
 The shared website violet palette lives in `public/assets/site.css`: the wordmark uses a theme-aware gradient, while interface accents, controls and decorative lighting use solid shades derived from the same palette. Both themes retain accessible text contrast. Product artwork and third-party marks keep their own colors.
 
+## Website languages
+
+The public site supports English, Simplified Chinese, Traditional Chinese and Japanese. The navigation language picker defaults to the browser preferences, falls back to English, and stores manual choices in browser local storage. Switching does not reload the page or reset forms or installation state. English source strings and translations are maintained in `public/assets/site-i18n-catalog.js`; use explicit copy bindings for dynamic application messages. The existing bilingual privacy policy and documentation screenshots remain unchanged.
+
 ## Products
 
 | Product | Client | Product page | Backend |
