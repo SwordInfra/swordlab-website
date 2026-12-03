@@ -17,7 +17,7 @@ The shared website violet palette lives in `public/assets/site.css`: the wordmar
 
 ## Website languages
 
-The public site supports English, Simplified Chinese, Traditional Chinese and Japanese. The navigation language picker defaults to the browser preferences, falls back to English, and stores manual choices in browser local storage. Switching does not reload the page or reset forms or installation state. English source strings and translations are maintained in `public/assets/site-i18n-catalog.js`; use explicit copy bindings for dynamic application messages. The existing bilingual privacy policy and documentation screenshots remain unchanged.
+The public site supports English, Simplified Chinese, Traditional Chinese and Japanese. The navigation language picker defaults to the browser preferences, falls back to English, and stores manual choices in browser local storage. Switching does not reload the page or reset forms or installation state. English source strings and translations are maintained in `public/assets/site-i18n-catalog.js`; use explicit copy bindings for dynamic application messages. The privacy policy uses English as its authoritative source and displays a complete translation in the selected locale. Documentation screenshots remain unchanged.
 
 ## Products
 
@@ -33,7 +33,7 @@ One Cloudflare Workers deployment serves static assets and, as product services 
 
 See [platform architecture](docs/architecture.md) for the intended module boundaries, routes and deployment model.
 
-The current implementation contains the public website, product navigation, Orna landing page and its bilingual privacy policy. Shared account authentication is implemented with Better Auth and a dedicated D1 schema. Production account bindings are declared in Wrangler; independent Worker secrets must be configured before account services are available. Orna Cloud record and progress sync and optional online PDF storage are available. See [shared account setup](docs/account.md).
+The current implementation contains the public website, product navigation, Orna landing page and its localized privacy policy. Shared account authentication is implemented with Better Auth and a dedicated D1 schema. Production account bindings are declared in Wrangler; independent Worker secrets must be configured before account services are available. Orna Cloud record and progress sync and optional online PDF storage are available. See [shared account setup](docs/account.md).
 
 The Evernote mark used to illustrate the planned integration is the unmodified icon from the [official Evernote website](https://evernote.com/images/evernote-logo-icon.svg).
 

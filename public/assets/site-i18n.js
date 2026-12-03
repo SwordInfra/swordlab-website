@@ -87,7 +87,7 @@
       const leading=raw.match(/^\s*/)[0],trailing=raw.match(/\s*$/)[0];
       // Capture each node in its own closure (the walker variable changes).
       const target=node;
-      const update=()=>{if(target.isConnected){const compact=locale.startsWith('zh-')&&target.parentElement?.closest('[data-i18n-compact]');target.nodeValue=compact?t(source):leading+t(source)+trailing;}};
+      const update=()=>{if(target.isConnected){const compact=(locale.startsWith('zh-')||locale==='ja')&&target.parentElement?.closest('[data-i18n-compact]');target.nodeValue=compact?t(source):leading+t(source)+trailing;}};
       staticBindings.push(update);update();
     }
     for (const el of doc.querySelectorAll('[data-i18n-source]')) {
