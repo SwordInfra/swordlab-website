@@ -15,7 +15,7 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},compatibilityDate:'2026-10-26'}));
   try {
     const db=await mf.getD1Database('AUTH_DB');
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0018_orna_library_field_times.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -39,11 +39,14 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
     await read('consent',{version:1},'b');
     const cat=category(), pdf={...record(),category_id:cat.id}, web=record('https://example.test/article#part','web');
     const local={...record('file:///Users/example/%E4%B8%AD%E6%96%87%20book.pdf','local_pdf'),local_id:crypto.randomUUID(),content_hash:Buffer.alloc(32,5).toString('base64url')};
-    const change=mutation(pdf);
+    const change={...mutation(pdf),field_times:{title:100,category_id:101,reading_status:102}};
     assert.deepEqual((await read('list',{after:0})).records,[]);
     const first=(await read('push',{changes:[change]})).results[0];
     assert.equal(first.status,'applied');assert.equal(first.record.revision,1);
     assert.deepEqual(first.record.payload,pdf);
+    assert.deepEqual(first.record.field_times,change.field_times);
+    assert.deepEqual((await read('list',{after:0})).records[0].field_times,change.field_times);
+    assert.equal((await read('push',{changes:[{...change,field_times:{title:999}}]})).results[0].status,'conflict');
     assert.deepEqual((await read('push',{changes:[change]})).results[0],first);
     const stored=await db.prepare("SELECT payload FROM orna_library WHERE user_id='a'").first();
     assert.deepEqual(JSON.parse(stored.payload),pdf);
@@ -52,15 +55,20 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
     assert.deepEqual((await read('list',{after:0},'b')).records,[]);
     assert.equal((await req('push',{changes:[change]},'b')).status,400);
     assert.equal((await read('push',{changes:[mutation(pdf,'b')]},'b')).results[0].status,'applied');
-    const newItems=await read('push',{changes:[mutation(cat),mutation(web),mutation(local)]});
+    const newItems=await read('push',{changes:[{...mutation(cat),field_times:{name:150}},mutation(web),mutation(local)]});
     assert.ok(newItems.results.every(r=>r.status==='applied'));
+    assert.deepEqual(newItems.results[0].record.field_times,{name:150});
+    assert.equal(newItems.results[1].record.field_times,null);
     assert.deepEqual((await read('list',{after:0})).records.map(r=>r.payload),[pdf,cat,web,local]);
     const renamed={...pdf,title:'Renamed',reading_status:'finished',category_id:null};
-    const updated=(await read('push',{changes:[mutation(renamed,'a',1)]})).results[0];
+    const update={...mutation(renamed,'a',1),field_times:{title:200,category_id:201,reading_status:202}};
+    const updated=(await read('push',{changes:[update]})).results[0];
+    assert.deepEqual(updated.record.field_times,update.field_times);
+    assert.deepEqual((await read('push',{changes:[{...update,field_times:{reading_status:202,title:200,category_id:201}}]})).results[0],updated);
     assert.equal(updated.record.revision,2);assert.deepEqual(updated.record.payload,renamed);
     const deletion={key:change.key,payload:null,base_revision:2,mutation_id:crypto.randomUUID()};
     const deleted=(await read('push',{changes:[deletion]})).results[0];
-    assert.equal(deleted.status,'applied');assert.equal(deleted.record.payload,null);assert.equal(deleted.record.revision,3);
+    assert.equal(deleted.status,'applied');assert.equal(deleted.record.payload,null);assert.equal(deleted.record.revision,3);assert.equal(deleted.record.field_times,null);
     assert.equal((await read('push',{changes:[change]})).results[0].status,'conflict');
     assert.deepEqual((await read('list',{after:updated.record.sequence})).records,[deleted.record]);
     assert.equal((await read('push',{changes:[{...mutation(record('https://example.test/missing.pdf')),base_revision:3}]})).results[0].status,'conflict');
@@ -77,6 +85,10 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
     assert.deepEqual(writes.map(w=>w.results[0].status).sort(),['applied','conflict']);
     assert.ok(writes.every(w=>w.results[0].record.revision===2));
     for(const bad of [
+      {...change,field_times:{title:-1}}, {...change,field_times:{title:0}},
+      {...change,field_times:{title:1.5}}, {...change,field_times:{name:12}},
+      {...change,field_times:{title:'12'}}, {...change,field_times:[]},
+      {...deletion,field_times:{title:12}}, {...mutation(cat),field_times:{title:12}},
       {...change,payload:'not an object'}, {...change,user_id:'b'},
       {...change,key:'x'.repeat(43)}, {...change,payload:{...pdf,url:'file:///private/book.pdf'}},
       {...change,payload:{...pdf,title:'x'.repeat(1025)}},

@@ -40,7 +40,7 @@ shipping it; the website policy already describes the expanded consent.
   account sequence. A missing row means full-library consent has not been given.
 - `orna_library`: user ID + record key (primary key), JSON payload (NULL means
   deleted), record revision, account sequence (unique per user), mutation UUID
-  and server update time. Record and category rows share one change stream.
+  and server update time. Migration 0018 adds nullable JSON `field_times` for independent UTC operation timestamps. Record and category rows share one change stream.
 
 The sequence index makes a first-device restore and incremental pulls the same
 operation. A record or category may be updated during pagination; its latest
@@ -63,16 +63,24 @@ All operations are POST JSON under `/api/orna/v1/library/`, authenticated with
 | list | `{"after":0}` | `{"records":[row,...],"next_cursor":number,"has_more":boolean}` |
 | push | `{"changes":[change,...]}` | `{"results":[{"key":key,"status":status,"record":row or null},...]}` |
 
-`row` contains exactly key, payload, revision, sequence, mutation_id, updated_at
-(server Unix milliseconds). List starts at cursor 0 for an empty device; use
+`row` includes key, payload, revision, sequence, mutation_id, updated_at
+(server Unix milliseconds), nullable field_times and optional PDF metadata. List starts at cursor 0 for an empty device; use
 next_cursor for subsequent pages, continue while has_more, and persist the
 cursor for future incremental sync. Do not advance the pull cursor based on a
 push response (it could skip unseen changes from another device).
 
-`change` contains exactly key, payload, base_revision, mutation_id (UUID v4).
+`change` contains key, payload, base_revision, mutation_id (UUID v4),
+and optional field_times. For a record the allowed timestamp keys are title,
+category_id and reading_status; for a category only name. Each timestamp is a
+positive safe-integer Unix UTC millisecond value. Missing values are unknown;
+never substitute server receipt time. The map is persisted with the CAS row
+and returned on pulls. Legacy writes without the map retain the old CAS policy
+and clear unknown timestamps. Tombstones have no field_times. Clients merge
+individual fields before rebasing on a confirmed revision. No clock calibration
+or additional generation mechanism is used.
 base_revision 0 creates a new row; nonzero compares the existing revision in
 SQL. A successful mutation increments revision and receives a new sequence.
-The same mutation ID + revision + canonical payload retry returns applied
+The same mutation ID + revision + canonical payload and field_times retry returns applied
 without modifying the row. A stale or competing mutation returns conflict and
 the current row; an unknown key on update/delete returns conflict + null.
 An explicit re-add can use the observed tombstone revision with a new mutation.
