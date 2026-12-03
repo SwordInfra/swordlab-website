@@ -571,3 +571,5 @@ html:lang(ja) .benefit-copy h3 { white-space: normal; text-wrap: balance; overfl
 .preview-record-actions > span:last-child { border:0; padding:0; line-height:1; }
 .preview-pagination { display:flex; justify-content:space-between; border-top:1px solid var(--line); padding-top:6px; color:var(--muted); font-size:8px; }
 @container (max-width:350px) { .preview-sidebar > div { font-size:8px; padding-inline:3px; } .preview-library .tabs { gap:6px; font-size:8px; } .preview-library .library-body { padding-inline:7px; } .preview-library .record { gap:5px; } .preview-library .cover { width:29px; height:42px; } .preview-record-actions { font-size:7px; } .preview-record-actions > span { padding-inline:2px; } }
+
+.crx-refresh-download { display:flex; justify-content:center; width:100%; min-height:42px; margin:12px 0; text-align:center; }
