@@ -38,8 +38,8 @@ existing D1 user image field; original files and metadata are not uploaded.
 The API accepts only the authenticated user's name/image patch, rejects
 remote image URLs and oversized images, and validates the same-origin session.
 Password changes require the current password and revoke other sessions,
-including extension credentials tied to revoked sessions. No schema migration
-is necessary. Product settings remain in the Console.
+including persistent Orna device sessions. Password resets also revoke device
+sessions. Product settings remain in the Console.
 
 ## Browser extension authorization
 
@@ -62,11 +62,50 @@ redirect and verifier.
 `POST /api/orna/v1/account/token` returns an opaque, scoped token
 after successful exchange. `GET /api/orna/v1/account/me` returns identity
 only; `POST /api/orna/v1/account/logout` revokes the extension token.
-The token is hashed at rest on the server, expires at most seven days after
-exchange (and no later than the backing web session), and is invalidated by
-web-session deletion, including password reset. No refresh token is issued;
-the user can sign in again. The browser extension stores the credential
-separately from reading records and never includes it in backup files.
+Legacy clients omit `session_version`: their token expires within seven days
+or at web-session expiry, whichever comes first. They remain supported during
+rollout. A new client sends `session_version: 2` with the existing PKCE exchange
+and receives `access_token`, `refresh_token`, `token_type`, `expires_at` (epoch
+milliseconds), `device_id` and `user` (id/name/email). The access credential
+expires in one hour; the independent device session has no routine idle or
+absolute expiry. Website sign-out/expiry does not sign out Orna. Password
+changes/resets, email verification removal, account deletion and explicit
+device revocation invalidate the device.
+
+- `POST /api/orna/v1/account/upgrade`: authenticate with the still-valid
+  legacy bearer. JSON: `client_id`, `next_access_token`, `next_refresh_token`.
+  Consumes the legacy grant and returns persistent credentials. An already
+  expired legacy grant requires interactive authorization once.
+- `POST /api/orna/v1/account/refresh`: JSON: `client_id`, current
+  `refresh_token`, `next_access_token`, `next_refresh_token`. All token strings
+  are independently generated 32-byte cryptographic random values encoded as
+  unpadded base64url. Persist the complete proposal before making either request.
+  A successful rotation replaces the refresh hash atomically; retrying exactly
+  the same proposal (including after a lost response or restart) returns the
+  same credential pair and original expiry. A different replay fails. If an
+  exact retry returns an already expired access credential, persist the result
+  and rotate again. Use single-flight renewal; do not infer account switches
+  from token changes. A previous access token remains valid only until its
+  original expiry or the following rotation, whichever is sooner.
+- `POST /api/orna/v1/account/logout`: accepts the access bearer or JSON
+  `client_id` and current `refresh_token`. A refresh in flight at sign-out
+  requires revocation of both possible current refresh tokens (including the
+  persisted proposal); no credential may restore the local session afterward.
+  `invalid_grant` from upgrade/refresh indicates the proposal was rejected;
+  network, 429 and 5xx failures are retryable and must retain local identity.
+
+D1 stores only token hashes. Device session IDs and signed PDF reader/upload
+tickets remain stable across ordinary rotations; tokens and proposals must
+never be logged, exported, or made accessible to content scripts. Access to
+existing cloud APIs still requires a valid access credential and all normal
+account, mode, consent and entitlement checks. Trial/subscription expiration
+is independent of authentication.
+
+Apply migration `0012_orna_device_sessions` before deploying this Worker.
+Deploy the compatible backend before releasing the v2 extension. Test against
+an isolated database first; never trust an expired legacy grant to upgrade.
+Existing legacy clients can continue until their original expiry; no mass
+migration creates indefinite sessions without possession of a live grant.
 
 ## Production activation
 

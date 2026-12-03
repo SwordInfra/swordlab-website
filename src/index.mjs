@@ -7,7 +7,7 @@ import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna
 import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
-import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension } from './shared/auth/extension.mjs';
+import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice } from './shared/auth/extension.mjs';
 import {profilePatch,passwordPatch,PROFILE_BODY_LIMIT} from './shared/auth/profile.mjs';
 const authPaths = new Set(['sign-up/email','sign-in/email','sign-out','get-session','verify-email','send-verification-email','request-password-reset','reset-password','update-user','change-password']);
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
@@ -149,6 +149,11 @@ async function handle(request,env,ctx) {
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
     const token=await exchangeCode(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID);return token?json(token):error(400,'invalid_grant');
   }
+  if(['upgrade','refresh'].some(op=>path==='/api/orna/v1/account/'+op)&&request.method==='POST'){
+    let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
+    const token=path.endsWith('/upgrade')?await upgradeDevice(env.AUTH_DB,bearer(request),input,env.ORNA_CRX_EXTENSION_ID):await refreshDevice(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID);
+    return token?json(token):error(400,'invalid_grant');
+  }
   if(path==='/api/orna/v1/account/me'&&request.method==='GET'){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);return user?json({user}):error(401,'sign_in_required');
   }
@@ -201,7 +206,8 @@ async function handle(request,env,ctx) {
     try{return await progressRequest(env.AUTH_DB,user.id,op,input);}catch{return error(503,'progress_unavailable');}
   }
   if(path==='/api/orna/v1/account/logout'&&request.method==='POST'){
-    await revokeExtension(env.AUTH_DB,bearer(request));return json({ok:true});
+    let input;try{input=await readBody(request);}catch{if(!bearer(request))return error(400,'invalid_request');}
+    await revokeExtension(env.AUTH_DB,bearer(request),input,env.ORNA_CRX_EXTENSION_ID);return json({ok:true});
   }
   return error(404,'not_found');
 }
