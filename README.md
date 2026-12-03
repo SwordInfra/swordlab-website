@@ -87,10 +87,12 @@ does not request elevation or install a companion app, and offers a removal
 file. A webpage cannot execute local commands or modify the registry itself.
 Windows may show download or execution warnings; do not bypass device policy.
 Other platforms show an unsupported state, without installation instructions.
-On Windows the authorization file runs `gpupdate /target:user /force /wait:30`,
-allows time for browser policy propagation, and checks the exact current-user
-values before reporting completion. The native Windows Edge acceptance in Orna
-#174 confirmed live refresh and first installation without a restart.
+On Windows the authorization file opens a temporary Edge policy window using
+Windows UI Automation, invokes Edge’s own Reload Policies control, verifies
+the expected policy values, and closes only its own unmodified window. It then
+rechecks the exact current-user registry values. No browser restart, debugging
+interface, companion app, or extra download is required. Group Policy refresh
+alone proved unreliable in real Edge CI, despite the earlier Orna #174 result.
 Windows users go directly to Install after authorization or skipping existing
 authorization. Manual `edge://policy` refresh remains available after failure.
 On macOS, authorization still requires manual policy refresh and confirmation.

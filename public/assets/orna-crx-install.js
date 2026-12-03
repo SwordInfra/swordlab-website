@@ -59,10 +59,79 @@ export function windowsAuthorizationCommands({id,account}){
   "$created=@()",
   "try{foreach($name in $pending){$path=$base+'\\'+$name;$existing=$cu.OpenSubKey($path);if($existing){$existing.Close();throw 'Policy changed during authorization.'};$key=$cu.CreateSubKey($path);$created+=$name;try{if($key.ValueCount -ne 0 -or $key.SubKeyCount -ne 0){throw 'Policy changed during authorization.'};for($i=0;$i -lt $policy[$name].Count;$i++){$key.SetValue([string]($i+1),$policy[$name][$i],[Microsoft.Win32.RegistryValueKind]::String)}}finally{$key.Close()}}}catch{foreach($name in $created){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){$safe=$key.SubKeyCount -eq 0;foreach($n in $key.GetValueNames()){$i=0;if(-not [int]::TryParse($n,[ref]$i) -or $i -lt 1 -or $i -gt $policy[$name].Count -or $key.GetValue($n) -cne $policy[$name][$i-1]){$safe=$false}};$key.Close();if($safe){$cu.DeleteSubKey($path,$false)}}};throw}",
  ];
+ // Run the browser's actual Reload Policies action. Windows group policy
+ // refresh alone is not reliable in a live Edge instance. Use only the
+ // current desktop session and a uniquely identified temporary Edge window.
+ // No elevation, browser restart, external executable, or debug interface.
+ const refresh=[
+  "Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes",
+  "Add-Type -TypeDefinition ('using System; using System.Runtime.InteropServices; public static class OrnaWindow { [DllImport('+[char]34+'user32.dll'+[char]34+')] public static extern IntPtr GetForegroundWindow(); }')",
+  "$root=[System.Windows.Automation.AutomationElement]::RootElement",
+  "$children=[System.Windows.Automation.TreeScope]::Children",
+  "$desc=[System.Windows.Automation.TreeScope]::Descendants",
+  "$idProperty=[System.Windows.Automation.AutomationElement]::AutomationIdProperty",
+  "$nameProperty=[System.Windows.Automation.AutomationElement]::NameProperty",
+  "$processProperty=[System.Windows.Automation.AutomationElement]::ProcessIdProperty",
+  "$invoke=[System.Windows.Automation.InvokePattern]::Pattern",
+  "$value=[System.Windows.Automation.ValuePattern]::Pattern",
+  "$windowPattern=[System.Windows.Automation.WindowPattern]::Pattern",
+  "function EdgeWindows($browserPid){$condition=[System.Windows.Automation.PropertyCondition]::new($processProperty,[int]$browserPid);@($root.FindAll($children,$condition) | Where-Object {$_.Current.NativeWindowHandle -gt 0 -and $_.Current.ClassName -eq 'Chrome_WidgetWin_1'})}",
+  "function ForegroundHandle(){[OrnaWindow]::GetForegroundWindow().ToInt64()}",
+  "function RequireForeground($handle){if((ForegroundHandle) -ne $handle){throw 'Edge lost focus. Reload policies manually.'}}",
+  "function ElementById($window,$elementId){$condition=[System.Windows.Automation.PropertyCondition]::new($idProperty,$elementId);$items=@($window.FindAll($desc,$condition));if($items.Count -eq 1){return $items[0]};return $null}",
+  "function ElementByName($window,$name){$condition=[System.Windows.Automation.PropertyCondition]::new($nameProperty,$name);return $window.FindFirst($desc,$condition)}",
+  "function IsPolicyAddress($address){try{return $address.GetCurrentPattern($value).Current.Value -match '^edge://policy/?$'}catch{return $false}}",
+  "$session=(Get-Process -Id $PID).SessionId",
+  "$paths=@([Environment]::GetFolderPath('ProgramFilesX86'),[Environment]::GetFolderPath('ProgramFiles'),[Environment]::GetFolderPath('LocalApplicationData')) | Where-Object {$_} | ForEach-Object {Join-Path $_ 'Microsoft\\Edge\\Application\\msedge.exe'}",
+  "$browsers=@(Get-Process -Name msedge -ErrorAction SilentlyContinue | Where-Object {$_.SessionId -eq $session -and $_.MainWindowHandle -ne 0 -and $_.Path -in $paths})",
+  "if($browsers.Count -eq 0){Write-Host 'No open Edge window; policies will be read on browser startup.';return}",
+  "if($browsers.Count -ne 1){throw 'Multiple Edge instances. Reload policies manually.'}",
+  "$browserPid=$browsers[0].Id",
+  "$before=@(EdgeWindows $browserPid | ForEach-Object {$_.Current.NativeWindowHandle})",
+  "if($before.Count -eq 0){throw 'Cannot identify Edge windows. Reload policies manually.'}",
+  "$shell=New-Object -ComObject WScript.Shell",
+  "if(-not $shell.AppActivate([int]$browserPid)){throw 'Unable to activate Edge. Reload policies manually.'}",
+  "Start-Sleep -Milliseconds 300",
+  "if($before -notcontains (ForegroundHandle)){throw 'Edge is not foreground. Reload policies manually.'}",
+  "$shell.SendKeys('^n')",
+  "$deadline=[DateTime]::UtcNow.AddSeconds(12)",
+  "$temporary=$null",
+  "do{$new=@(EdgeWindows $browserPid | Where-Object {$before -notcontains $_.Current.NativeWindowHandle});if($new.Count -gt 1){throw 'Ambiguous temporary Edge window.'};if($new.Count -eq 1){$temporary=$new[0];break};Start-Sleep -Milliseconds 250}while([DateTime]::UtcNow -lt $deadline)",
+  "if(-not $temporary){throw 'Unable to open temporary Edge policy window.'}",
+  "$handle=$temporary.Current.NativeWindowHandle",
+  "Write-Host 'Temporary Edge policy window opened.'",
+  "RequireForeground $handle",
+  "$shell.SendKeys('^l')",
+  "Start-Sleep -Milliseconds 200",
+  "RequireForeground $handle",
+  "$address=[System.Windows.Automation.AutomationElement]::FocusedElement",
+  "if($address.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit -or $address.Current.ProcessId -ne $browserPid){throw 'Unable to identify the Edge address bar.'}",
+  "$address.GetCurrentPattern($value).SetValue('edge://policy/')",
+  "$address.SetFocus()",
+  "RequireForeground $handle",
+  "$focused=[System.Windows.Automation.AutomationElement]::FocusedElement",
+  "if($focused.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit -or $focused.Current.ProcessId -ne $browserPid -or -not (IsPolicyAddress $focused)){throw 'Edge policy URL was not entered in the address bar.'}",
+  "$shell.SendKeys('{ENTER}')",
+  "$deadline=[DateTime]::UtcNow.AddSeconds(15)",
+  "$button=$null",
+  "do{RequireForeground $handle;$button=ElementById $temporary 'reload-policies';$export=ElementById $temporary 'export-policies';if($button -and $export -and (IsPolicyAddress $address) -and $button.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $button.Current.IsEnabled){break};$button=$null;Start-Sleep -Milliseconds 300}while([DateTime]::UtcNow -lt $deadline)",
+  "if(-not $button){throw 'Cannot locate the Edge Reload Policies control.'}",
+  "Write-Host 'Edge policy page verified.'",
+  "$button.GetCurrentPattern($invoke).Invoke()",
+  "Write-Host 'Edge Reload Policies invoked.'",
+  "$deadline=[DateTime]::UtcNow.AddSeconds(15)",
+  "$ready=$false",
+  "do{RequireForeground $handle;if(-not (IsPolicyAddress $address)){throw 'Edge policy page changed.'};$ready=$true;foreach($name in @('ExtensionInstallSources','ExtensionInstallAllowlist')){$expected=ConvertTo-Json -InputObject @($policy[$name]) -Compress;if(-not (ElementByName $temporary $name) -or -not (ElementByName $temporary $expected)){$ready=$false;break}};if($ready){break};Start-Sleep -Milliseconds 300}while([DateTime]::UtcNow -lt $deadline)",
+  "if(-not $ready){$names=@($temporary.FindAll($desc,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name} | Where-Object {$_ -match 'ExtensionInstall|swordlab|cloudflarestorage|No policies'});Write-Host ('Policy controls: '+($names -join ' | '));throw 'Edge has not reported the expected authorization values. Check edge://policy.'}",
+  "Write-Host 'Edge authorization values confirmed.'",
+  // Only the new window we created can be closed. If the user added other
+  // tabs or navigated elsewhere, leave the window alone.
+  "$tabCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::TabItem)",
+  "$tabs=@($temporary.FindAll($desc,$tabCondition))",
+  "if($tabs.Count -eq 1 -and (IsPolicyAddress $address) -and (ForegroundHandle) -eq $handle){$temporary.GetCurrentPattern($windowPattern).Close()}",
+ ];
  const verify=[
-  // The registry writer has exited and gpupdate has finished in its own
-  // process, matching the native acceptance. Allow policy propagation.
-  "Start-Sleep -Seconds 15",
+  // Confirm registry values still match after the browser's native refresh.
   "foreach($name in @('ExtensionInstallSources','ExtensionInstallAllowlist')){$key=$cu.OpenSubKey($base+'\\'+$name);try{if(-not (Exact $key $policy[$name])){throw 'Authorization changed during policy refresh. Ask your administrator.'}}finally{if($key){$key.Close()}}}",
   "Write-Host 'Orna authorization complete.'",
  ];
@@ -72,7 +141,7 @@ export function windowsAuthorizationCommands({id,account}){
   "Write-Host 'Orna authorization removed.'",
  ];
  const command=parts=>'& { '+[...common,...parts].join('; ')+' }';
- return {apply:command(apply),verify:command(verify),remove:command(remove)};
+ return {apply:command(apply),refresh:command(refresh),verify:command(verify),remove:command(remove)};
 }
 export function windowsAuthorizationFile(metadata,action){
  if(action!=='apply'&&action!=='remove')throw Error('Invalid authorization action');
@@ -85,7 +154,7 @@ export function windowsAuthorizationFile(metadata,action){
  const lines=['@echo off','title Orna authorization - SwordLab','echo SwordLab - Orna','echo.',ps(commands[action]),...failed];
  if(action==='apply')lines.push(
   'echo Refreshing browser authorization...',
-  '"%SystemRoot%\\System32\\gpupdate.exe" /target:user /force /wait:30 <nul',
+  ps(commands.refresh),
   'if errorlevel 1 (','  echo Policy refresh failed. Open edge://policy in Edge and click Reload policies before installing Orna.','  pause','  exit /b 1',')',
   ps(commands.verify),...failed
  );

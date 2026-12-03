@@ -62,7 +62,7 @@ test('Windows attachment routes serve only generated authorization files',async(
   const body=await res.text();assert.ok(body.includes(windowsAuthorizationCommands({id,account})[action]));
   assert.match(body,/powershell\.exe"? -NoLogo -NoProfile -NonInteractive -Command/);
   assert.doesNotMatch(body,/ExecutionPolicy Bypass|EncodedCommand|Invoke-WebRequest|https?:\/\/[^\s]+\.exe/);
-  assert.ok(body.length<8191,'CMD command length limit');
+  assert.ok(body.split('\r\n').every(line=>line.length<8191),'CMD per-line command length limit');
   assert.equal((await crxInstallRelease(new Request(base+route,{method:'POST'}),env)).status,405);
  }
  assert.equal((await crxInstallRelease(new Request(base+'unrecognized.cmd'),env)).status,404);
@@ -85,21 +85,27 @@ test('Windows authorization download rejects HTTP errors, HTML, wrong filename a
 });
 
 
-test('Windows authorization refreshes after the registry writer has exited, then verifies in a fresh process',()=>{
- const {apply,remove,verify}=windowsAuthorizationCommands({id,account});
+test('Windows authorization invokes Edge policy UI in a temporary window after registry write and verifies the exact values',()=>{
+ const {apply,remove,verify,refresh}=windowsAuthorizationCommands({id,account});
  const body=windowsAuthorizationFile({id,account},'apply');
  const lines=body.split('\r\n');
  const writeIndex=lines.findIndex(line=>line.includes(apply));
- const refreshIndex=lines.findIndex(line=>line.includes('gpupdate.exe'));
+ const refreshIndex=lines.findIndex(line=>line.includes(refresh));
  const verifyIndex=lines.findIndex(line=>line.includes(verify));
  assert.ok(writeIndex>=0&&refreshIndex>writeIndex&&verifyIndex>refreshIndex);
- assert.match(lines[refreshIndex],/gpupdate\.exe" \/target:user \/force \/wait:30 <nul$/);
- assert.match(lines[refreshIndex+1],/^if errorlevel 1/);
- assert.match(verify,/Start-Sleep -Seconds 15/);
+ assert.match(refresh,/UIAutomationClient,UIAutomationTypes/);
+ assert.match(refresh,/reload-policies/);
+ assert.match(refresh,/export-policies/);
+ assert.match(refresh,/GetForegroundWindow/);
+ assert.match(refresh,/edge:\/\/policy/);
+ assert.match(refresh,/InvokePattern/);
+ assert.match(refresh,/WindowPattern/);
+ assert.match(refresh,/Edge Reload Policies invoked/);
+ assert.match(refresh,/ConvertTo-Json.*-Compress/);
  assert.match(verify,/Exact.*policy.*Orna authorization complete/);
- assert.doesNotMatch(apply,/gpupdate|Orna authorization complete/);
- assert.doesNotMatch(body,/--refresh-platform-policy|Start-Process|\/logoff|\/boot|Stop-Process|Restart-Computer|--remote-debugging/);
- assert.doesNotMatch(windowsAuthorizationFile({id,account},'remove'),/gpupdate/);
+ assert.doesNotMatch(apply,/Orna authorization complete/);
+ assert.doesNotMatch(body,/gpupdate|--refresh-platform-policy|\/logoff|\/boot|Stop-Process|Restart-Computer|--remote-debugging|Start-Process/);
+ assert.doesNotMatch(windowsAuthorizationFile({id,account},'remove'),/UIAutomation|reload-policies/);
 });
 test('native refresh acceptance uses a normally launched desktop Edge and preserves process identity',()=>{
  const harness=readFileSync(new URL('../scripts/windows-authorization-test.mjs',import.meta.url),'utf8');

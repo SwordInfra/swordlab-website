@@ -170,37 +170,30 @@ async function waitPolicy(page){
  throw Error('Live Edge policy refresh not confirmed at authorization completion: '+JSON.stringify(rows));
 }
 async function diagnose(page){
- // This is failure-only evidence, never a recovery that passes the test.
- const started=Date.now();
+ // Never turn a failed production-script execution into a successful check.
  try{
+  await snapshot(page,'original-after-failure');
+  let index=0;
+  for(const p of context.pages())if(p!==page&&p.url().startsWith('edge://policy')){
+   await snapshot(p,'temporary-policy-after-failure-'+(++index));
+  }
   const fresh=await context.newPage();
   try{
    await fresh.goto('edge://policy/');
    await fresh.getByRole('button',{name:/reload policies/i}).waitFor({timeout:10000});
    console.log('Fresh policy view (no manual refresh):',JSON.stringify(await snapshot(fresh,'fresh-policy-view')));
   }finally{await fresh.close();}
-  const direct=spawnSync('gpupdate.exe',['/target:user','/force','/wait:30'],{encoding:'utf8',timeout:45000,stdio:['ignore','pipe','pipe']});
-  console.log('Independent gpupdate control:',direct.status,direct.stdout,direct.stderr);
-  await writeFile(join(evidence,'gpupdate-control.json'),JSON.stringify({status:direct.status,stdout:direct.stdout,stderr:direct.stderr},null,2));
-  const until=Date.now()+60000;
-  let rows;
-  do{
-   rows=await effectiveRows(page);
-   if(ready(rows))break;
-   await sleep(1000);
-  }while(Date.now()<until);
-  console.log('Independent refresh control, elapsed ms:',Date.now()-started,JSON.stringify(rows));
-  await snapshot(page,'independent-refresh-control');
- }catch(error){console.log('Diagnostic control failed:',error.message);}
+ }catch(error){console.log('Diagnostic snapshot failed:',error.message);}
 }
 async function download(route,name){
  const r=await crxInstallRelease(new Request('https://swordlab.dev/api/products/orna/install/crx/windows/'+route),env);
  assert.equal(r.status,200);
  await writeFile(join(dir,name),await r.text());
 }
-function run(name,expected){
- const r=spawnSync('cmd.exe',['/d','/c',name],{cwd:dir,encoding:'utf8',input:'\r\n',timeout:75000});
+async function run(name,expected){
+ const r=spawnSync('cmd.exe',['/d','/c',name],{cwd:dir,encoding:'utf8',input:'\r\n',timeout:90000});
  console.log(r.stdout,r.stderr);
+ await writeFile(join(evidence,name+'-'+expected+'.txt'),String(r.stdout??'')+'\n'+String(r.stderr??''));
  assert.equal(r.status,expected,r.error?.message);
  return r.stdout;
 }
@@ -216,20 +209,29 @@ try{
  assert.ok(!matchesPolicy(before,'ExtensionInstallAllowlist',[id]),'authorization must start absent');
  console.log('Before authorization',JSON.stringify(before));
  const originalPid=browserProcessId();
+ // The script must navigate to the policy UI itself. A regular installation
+ // tab is active; the original policy tab remains only a read-only observer.
+ const install=await context.newPage();
+ await install.route('https://swordlab.dev/products/orna/download/',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><title>Install Orna</title><h1>Install Orna</h1>'}));
+ await install.goto('https://swordlab.dev/products/orna/download/');
+ await install.bringToFront();
  const beforePages=context.pages().length;
  const started=Date.now();
- const output=run('authorize.cmd',0);
+ let output;
+ try{output=await run('authorize.cmd',0);}catch(error){await diagnose(policy);throw error;}
  console.log('Authorization script elapsed ms',Date.now()-started);
  await writeFile(join(evidence,'authorization-output.txt'),output);
  assert.match(output,/Refreshing browser authorization/);
+ assert.match(output,/Edge Reload Policies invoked/);
+ assert.match(output,/Edge authorization values confirmed/);
  assert.match(output,/Orna authorization complete/);
  const s=reg('query',sources),a=reg('query',allow);
  assert.equal(s.status,0);assert.equal(a.status,0);
  for(const source of ['https://swordlab.dev/products/orna/download/*','https://assets.swordlab.dev/orna/crx/releases/*','https://'+account+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/releases/*'])assert.ok(s.stdout.includes(source));
  assert.ok(a.stdout.includes(id));
  await writeFile(join(evidence,'registry.json'),JSON.stringify({sources:s.stdout,allowlist:a.stdout},null,2));
- // Do not click Reload policies, reopen the page, or restart Edge: verify
- // that the downloaded command itself notified the already-running browser.
+ // Only the actual downloaded command may invoke Edge's UI action. The
+ // test observer never clicks Reload policies or restarts the browser.
  let effective;
  try{effective=await waitPolicy(policy);}catch(error){await diagnose(policy);throw error;}
  await snapshot(policy,'effective-policy');
@@ -238,17 +240,17 @@ try{
  assert.equal(context.pages().length,beforePages,'refresh must not open additional browser tabs');
  console.log('Live Edge policy refresh confirmed without restart:',JSON.stringify(effective));
  await stopEdge();
- run('authorize.cmd',0); // Idempotent.
+ await run('authorize.cmd',0); // Idempotent.
  assert.equal(reg('query',sources).stdout,s.stdout);
  assert.equal(reg('query',allow).stdout,a.stdout);
- assert.match(run('remove.cmd',0),/Orna authorization removed/);
+ assert.match(await run('remove.cmd',0),/Orna authorization removed/);
  assert.ok(missing(sources)&&missing(allow));
  // A foreign value must stop the entire operation before any writes.
  assert.equal(reg('add',allow,'/v','1','/t','REG_SZ','/d','foreign-policy','/f').status,0);
- run('authorize.cmd',1);
+ await run('authorize.cmd',1);
  assert.ok(missing(sources));
  assert.match(reg('query',allow).stdout,/foreign-policy/);
- run('remove.cmd',1);
+ await run('remove.cmd',1);
  assert.match(reg('query',allow).stdout,/foreign-policy/);
  assert.equal(reg('delete',allow,'/f').status,0);
  console.log('Actual generated authorization files passed Windows execution, repeat, conflict protection, and removal.');
