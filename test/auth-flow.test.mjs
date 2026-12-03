@@ -25,7 +25,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     return oldFetch(input,init);
   };
   try{
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0015_orna_paddle_sandbox.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -337,6 +337,16 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
         assert.match(valid.headers.get('cache-control'),/no-store/);
         assert.match(valid.headers.get('x-robots-tag'),/noindex/);
       }
+      const sandbox=preview+'paddle/';
+      assert.equal((await request(sandbox,undefined,{cookie})).status,403);
+      assert.equal((await request(sandbox,undefined,access)).status,200);
+      assert.equal((await request(sandbox+'status',undefined,access)).status,401);
+      const sandboxStatus=await request(sandbox+'status',undefined,{...access,cookie});
+      assert.equal(sandboxStatus.status,200);
+      assert.equal((await sandboxStatus.json()).ready,false);
+      assert.equal((await request(sandbox+'checkout',{plan:'plus'},{...access,cookie,origin:'https://evil.test'})).status,403);
+      assert.equal((await request(sandbox+'checkout',{plan:'plus'},{...access,cookie})).status,503);
+      assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_paddle_sandbox_checkout').first()).n,0);
       const anonymousAccount=await (await request(preview+'subscription/',undefined,access)).text();
       assert.match(anonymousAccount,/Sign in to your SwordLab account/);
       const ownUsage=await (await request(preview+'subscription/?user_id='+otherUser,undefined,{...access,cookie})).text();
