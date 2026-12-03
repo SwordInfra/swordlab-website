@@ -98,3 +98,33 @@ test('catalog diagnostics distinguish denied, missing and transient provider res
   const invalid=await checkSandboxCatalog(envConfig,async()=>Response.json({data:null}));
   assert.equal(invalid.plus.error,'sandbox_provider_response');
 });
+
+test('catalog uses real Workers fetch with deployment compatibility date and refuses redirects without forwarding credentials',async()=>{
+  const config=JSON.parse(await readFile(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
+  const calls=[];
+  let redirectPlus=false;
+  const fixture=(plan,amount)=>({id:'pri_'+plan,status:'active',unit_price:{amount,currency_code:'USD'},billing_cycle:{interval:'month',frequency:1},trial_period:null});
+  const mf=new Miniflare(convertV4MiniflareOptions({
+    compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,
+    bindings:envConfig,
+    modules:[
+      {type:'ESModule',path:'paddle-runtime-test.mjs',contents:'import {checkSandboxCatalog} from "./src/products/orna/paddle-sandbox.mjs"; export default {async fetch(request,env){return Response.json(await checkSandboxCatalog(env));}}'},
+      {type:'ESModule',path:'src/products/orna/paddle-sandbox.mjs',contents:await readFile(new URL('../src/products/orna/paddle-sandbox.mjs',import.meta.url),'utf8')},
+      {type:'ESModule',path:'src/products/orna/billing.mjs',contents:await readFile(new URL('../src/products/orna/billing.mjs',import.meta.url),'utf8')}
+    ],
+    outboundService:async request=>{
+      const url=new URL(request.url);calls.push(url.origin+url.pathname);
+      assert.equal(url.origin,'https://sandbox-api.paddle.com');
+      assert.equal(request.headers.get('Authorization'),'Bearer '+envConfig.PADDLE_SANDBOX_API_KEY);
+      if(url.pathname==='/prices/pri_plus'&&redirectPlus)return new Response(null,{status:302,headers:{Location:'https://redirect.invalid/steal'}});
+      return Response.json({data:url.pathname==='/prices/pri_plus'?fixture('plus','500'):fixture('pro','1000')});
+    }
+  }));
+  try{
+    assert.deepEqual(await (await mf.dispatchFetch('https://test.invalid/')).json(),{plus:{ok:true},pro:{ok:true}});
+    assert.deepEqual(calls.sort(),['https://sandbox-api.paddle.com/prices/pri_plus','https://sandbox-api.paddle.com/prices/pri_pro']);
+    calls.length=0;redirectPlus=true;
+    assert.deepEqual(await (await mf.dispatchFetch('https://test.invalid/')).json(),{plus:{ok:false,error:'sandbox_provider_unexpected_redirect'},pro:{ok:true}});
+    assert.deepEqual(calls.sort(),['https://sandbox-api.paddle.com/prices/pri_plus','https://sandbox-api.paddle.com/prices/pri_pro']);
+  }finally{await mf.dispose();}
+});
