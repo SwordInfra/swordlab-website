@@ -91,9 +91,9 @@ export async function testSiteLocales(browser,url) {
     assert.equal(await page.locator('[data-crx-step=policy] [data-crx-go=install]').count(),1);
     assert.ok(await page.locator('[data-crx-step=policy] .crx-macos-only').first().isVisible());
     assert.ok(await page.locator('[data-crx-step=policy] .crx-windows-only').first().isHidden());
-    assert.equal(await page.locator('#crx-policy-continue-label').textContent(),'已重启，继续安装');
-    assert.equal((await page.locator('#crx-restart-browser').textContent()).trim(),'重启浏览器');
-    for(const [lang,expected] of [['zh-TW','已重新啟動，繼續安裝'],['ja','再起動済み、インストールを続行'],['en','Restarted, continue installation']]){
+    assert.equal(await page.locator('#crx-policy-continue-label').textContent(),'重启后继续');
+    assert.equal((await page.locator('[data-crx-step=policy] p.crx-macos-only').textContent()).trim(),'请按 Command + Q（⌘Q）完全退出 Microsoft Edge，然后重新打开浏览器，使授权生效。');
+    for(const [lang,expected] of [['zh-TW','重新啟動後繼續'],['ja','再起動後に続行'],['en','Continue after restart']]){
       await picker.selectOption(lang);
       assert.equal(await page.locator('#crx-policy-continue-label').textContent(),expected);
     }
@@ -101,7 +101,7 @@ export async function testSiteLocales(browser,url) {
     await page.evaluate(()=>sessionStorage.removeItem('orna-crx-install-v1'));
     await page.goto(url+'/products/orna/download/');
     await page.locator('[data-crx-step=policy]').waitFor();
-    assert.equal(await page.locator('#crx-policy-continue-label').textContent(),'已重启，继续安装');
+    assert.equal(await page.locator('#crx-policy-continue-label').textContent(),'重启后继续');
     await page.locator('[data-crx-step=policy] [data-crx-go=install]').click();
     await page.locator('[data-crx-step=install]').waitFor();
     assert.equal(await version.textContent(),'v0.0.64');
