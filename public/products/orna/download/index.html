@@ -105,14 +105,8 @@
         </div>
         <div data-crx-step="policy" class="crx-step" hidden>
           <h2 tabindex="-1"><span class="crx-macos-only">Restart browser</span><span class="crx-windows-only">Refresh browser authorization</span></h2>
-          <p class="crx-macos-only">Restart Microsoft Edge to apply the authorization.</p>
+          <p class="crx-macos-only">Press Command + Q (⌘Q) to quit Microsoft Edge completely, then reopen the browser to apply the authorization.</p>
           <p class="crx-windows-only">Edge must load the new authorization before installing Orna.</p>
-          <div class="crx-macos-only">
-            <a id="crx-restart-browser" class="primary crx-primary" href="microsoft-edge:edge://restart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.5 7a8 8 0 0 1 13-2L20 7M4 17l1.5 2a8 8 0 0 0 13-2"/></svg>Restart browser</a>
-            <div id="crx-restart-fallback" class="crx-restart-fallback" role="status" hidden>
-              <p>If Edge did not restart, press Command + Q (⌘Q) to quit completely, then reopen Edge.</p>
-            </div>
-          </div>
           <div class="crx-windows-only">
           <div class="crx-policy-address"><code>edge://policy</code><button id="crx-copy-policy" type="button" class="secondary">Copy address</button></div>
           <ol class="crx-instructions">

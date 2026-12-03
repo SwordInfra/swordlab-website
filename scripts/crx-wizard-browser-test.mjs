@@ -39,34 +39,28 @@ export async function testCrxWizard(browser,url){
    assert.equal(await page.locator('#crx-install-link').getAttribute('href'),null);
    assert.equal(await step('policy').locator('[data-crx-go=install]').count(),1);
    if(isWindows){
-    assert.ok(await page.locator('#crx-restart-browser').isHidden());
+    assert.ok(await step('policy').locator('p.crx-macos-only').isHidden());
     assert.ok(await step('policy').getByText('edge://policy',{exact:true}).isVisible());
     assert.ok(await step('policy').getByText('ExtensionInstallSources',{exact:true}).isVisible());
     assert.ok(await step('policy').getByText('ExtensionInstallAllowlist',{exact:true}).isVisible());
    }else{
     assert.ok(await step('policy').getByRole('heading',{name:'Restart browser'}).isVisible());
-    const restart=step('policy').getByRole('link',{name:'Restart browser',exact:true});
-    assert.ok(await restart.isVisible());
-    assert.ok(await page.locator('#crx-restart-fallback').isHidden());
-    assert.equal(await restart.getAttribute('href'),'microsoft-edge:edge://restart');
-    // Linux Chromium cannot execute the macOS Edge handler. Check the real
-    // link and click path without launching an external program in CI.
-    await restart.evaluate(el=>el.addEventListener('click',event=>event.preventDefault(),{once:true}));
-    await restart.click();
-    assert.ok(await step('policy').isVisible());
-    assert.equal(await page.locator('#crx-install-link').getAttribute('href'),null);
-    await page.locator('#crx-restart-fallback').waitFor({state:'visible',timeout:10000});
-    assert.match(await page.locator('#crx-restart-fallback').textContent(),/Command \+ Q/);
+    assert.ok(await step('policy').getByText('Press Command + Q (⌘Q) to quit Microsoft Edge completely, then reopen the browser to apply the authorization.',{exact:true}).isVisible());
+    assert.equal(await step('policy').locator('a[href^="microsoft-edge:"]').count(),0);
+    assert.equal(await step('policy').locator('button:visible').count(),2);
+    const primary=step('policy').getByRole('button',{name:'Continue after restart'});
+    assert.ok(await primary.isVisible());
+    assert.equal(await primary.evaluate(el=>getComputedStyle(el).backgroundColor),await step('download').locator('#crx-download-profile').evaluate(el=>getComputedStyle(el).backgroundColor));
     assert.ok(await step('policy').getByText('edge://policy',{exact:true}).isHidden());
     assert.equal(await step('policy').getByRole('link',{name:'Download refresh command'}).count(),0);
     // Simulate loss of tab-session storage on complete browser exit.
     await page.evaluate(()=>sessionStorage.removeItem('orna-crx-install-v1'));
     await page.goto(url+'/products/orna/download/');
     await step('policy').waitFor();
-    assert.ok(await page.locator('#crx-restart-fallback').isHidden());
+    assert.ok(await step('policy').locator('p.crx-macos-only').isVisible());
     assert.equal(await page.locator('#crx-install-link').getAttribute('href'),null);
    }
-   await step('policy').getByRole('button',{name:isWindows?'Policies are ready':'Restarted, continue installation'}).click();
+   await step('policy').getByRole('button',{name:isWindows?'Policies are ready':'Continue after restart'}).click();
    await step('install').waitFor();
   };
 
