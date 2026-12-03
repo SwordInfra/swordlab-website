@@ -55,3 +55,15 @@ test('changing language updates existing bound state without replacing user cont
   i.setPreference('zh-TW');assert.equal(status.textContent,'正在儲存…');assert.equal(rich.children[1],user);assert.equal(user.textContent,'user@example.com');
   i.setPreference('en');assert.equal(status.textContent,'Saving…');
 });
+
+test('Chinese brand phrases are continuous, natural, and use Chinese punctuation',async()=>{
+  const context={};runInNewContext(await read('site-i18n-catalog.js'),context);
+  const c=context.SwordLabTranslations;
+  for(const lang of ['zh-CN','zh-TW']){
+    assert.equal(c[lang]['Every page.']+c[lang]['Remembered.'],lang==='zh-CN'?'每一页，皆有迹可循':'每一頁，皆有跡可循');
+    assert.equal(c[lang]['.'],'。');
+    for(const key of ['Your browser.','Your reading.','All devices.'])assert.match(c[lang][key],/，$/);
+    for(const value of Object.values(c[lang]))assert.doesNotMatch(value,/\uFFFD|。 +[\u3400-\u9fff]/);
+  }
+  for(const catalog of Object.values(c))assert.ok(!Object.hasOwn(catalog,'Store links will be added when available.'));
+});

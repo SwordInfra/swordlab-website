@@ -2,6 +2,7 @@ import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import {testSiteLocales} from './i18n-browser-test.mjs';
 import {testCrxWizard} from './crx-wizard-browser-test.mjs';
 import { accountEmail, brandLogoURL } from '../src/shared/auth/email.mjs';
 const port = 18462;
@@ -616,6 +617,7 @@ try {
     await page.close();
     console.log('Browser passed:',width);
   }
+  await testSiteLocales(browser,url);
   await testCrxWizard(browser,url);
 } finally {
   if(browser) await browser.close();
