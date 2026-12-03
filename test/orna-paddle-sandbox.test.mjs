@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
-import {createSandboxCheckout,processSandboxWebhook,verifyPaddleSignature,sandboxStatus,sandboxPageRequest,checkSandboxCatalog} from '../src/products/orna/paddle-sandbox.mjs';
+import {createSandboxCheckout,processSandboxWebhook,verifyPaddleSignature,sandboxStatus,sandboxPageRequest,checkSandboxCatalog,recoverSandboxCheckout} from '../src/products/orna/paddle-sandbox.mjs';
 import worker from '../src/index.mjs';
 
 const secret='sandbox-webhook-test-secret';
@@ -39,13 +39,54 @@ test('sandbox checkout and verified reconciliation never write production entitl
       let data;
       if(u.pathname==='/prices/pri_plus')data={id:'pri_plus',status:'active',unit_price:{amount:'500',currency_code:'USD'},billing_cycle:{interval:'month',frequency:1},trial_period:null};
       else if(u.pathname==='/transactions'&&options.method==='POST'){
-        createCount++;const body=JSON.parse(options.body);assert.deepEqual(body.items,[{price_id:'pri_plus',quantity:1}]);assert.equal(body.collection_mode,'automatic');assert.equal(body.customer_id,undefined);assert.equal(body.custom_data.user_id,undefined);
+        createCount++;const body=JSON.parse(options.body);assert.deepEqual(body.items,[{price_id:'pri_plus',quantity:1}]);assert.equal(body.collection_mode,'automatic');assert.equal(body.customer_id,undefined);assert.equal(body.custom_data.user_id,undefined);assert.equal(body.checkout,undefined);
         attempt=body.custom_data.orna_sandbox_attempt;data={id:'txn_test'};
       }else if(u.pathname==='/transactions/txn_test')data=txn();
       else if(u.pathname==='/subscriptions/sub_test')data=sub();
       else assert.fail('unexpected request '+u.pathname);
       return Response.json({data});
     };
+    // Explicit provider rejection releases its reservation; ambiguous network
+    // failure retains it until the operator checks the provider transaction list.
+    const priceFixture=async(url,options)=>{
+      if(new URL(url).pathname.startsWith('/prices/'))return fake(url,options);
+      return Response.json({error:{code:'transaction_checkout_url_domain_is_not_approved',detail:'private provider payload'}},{status:400});
+    };
+    await assert.rejects(createSandboxCheckout(env,'b','plus',priceFixture),/sandbox_checkout_domain_not_approved/);
+    assert.equal((await sandboxStatus(env,'b')).checkout,null);
+    const timeout=async(url,options)=>{
+      if(new URL(url).pathname.startsWith('/prices/'))return fake(url,options);
+      throw new DOMException('timeout','TimeoutError');
+    };
+    await assert.rejects(createSandboxCheckout(env,'b','plus',timeout),/sandbox_provider_timeout/);
+    assert.equal((await sandboxStatus(env,'b')).checkout.status,'creating');
+    await assert.rejects(recoverSandboxCheckout(env,'b',async()=>assert.fail('too early')),/sandbox_recovery_too_early/);
+    await db.prepare('UPDATE orna_paddle_sandbox_checkout SET created_at=? WHERE user_id=?').bind(Date.now()-180000,'b').run();
+    const list=async(url,options)=>{
+      assert.equal(options.method,'GET');assert.equal(new URL(url).pathname,'/transactions');
+      assert.ok(new URL(url).searchParams.has('created_at[GTE]'));
+      return Response.json({data:[],meta:{pagination:{has_more:false}}});
+    };
+    await assert.rejects(recoverSandboxCheckout(env,'b',async()=>Response.json({data:[],meta:{}})),/sandbox_recovery_unresolved/);
+    const recoverURL='https://swordlab.dev/admin/orna/preview/paddle/recover';
+    const sameOrigin='https://swordlab.dev';
+    assert.equal((await sandboxPageRequest(new Request(recoverURL,{method:'POST',headers:{origin:sameOrigin}}),env,null,list)).status,401);
+    assert.equal((await sandboxPageRequest(new Request(recoverURL,{method:'POST',headers:{origin:'https://evil.test'}}),env,'b',list)).status,403);
+    assert.equal((await sandboxPageRequest(new Request(recoverURL),env,'b',list)).status,405);
+    await assert.rejects(recoverSandboxCheckout(env,'b',async()=>Response.json({data:[{id:'txn_page'}],meta:{pagination:{has_more:true}}})),/sandbox_recovery_unresolved/);
+
+    assert.equal((await sandboxStatus(env,'b')).checkout.status,'creating');
+    assert.deepEqual(await recoverSandboxCheckout(env,'b',list),{result:'cleared'});
+    assert.equal((await sandboxStatus(env,'b')).checkout,null);
+    await assert.rejects(createSandboxCheckout(env,'b','plus',timeout),/sandbox_provider_timeout/);
+    await db.prepare('UPDATE orna_paddle_sandbox_checkout SET created_at=? WHERE user_id=?').bind(Date.now()-180000,'b').run();
+    const reserved=await db.prepare('SELECT attempt_id FROM orna_paddle_sandbox_checkout WHERE user_id=?').bind('b').first();
+    const match={id:'txn_recovered',status:'draft',collection_mode:'automatic',currency_code:'USD',custom_data:{orna_sandbox_attempt:reserved.attempt_id},items:[{price:{id:'pri_plus'},quantity:1}],subscription_id:null};
+    await assert.rejects(recoverSandboxCheckout(env,'b',async()=>Response.json({data:[{...match,status:'completed'}],meta:{pagination:{has_more:false}}})),/sandbox_recovery_unresolved/);
+    await assert.rejects(recoverSandboxCheckout(env,'b',async()=>Response.json({data:[match,{...match,id:'txn_duplicate'}],meta:{pagination:{has_more:false}}})),/sandbox_recovery_unresolved/);
+    assert.deepEqual(await recoverSandboxCheckout(env,'b',async()=>Response.json({data:[match],meta:{pagination:{has_more:false}}})),{result:'recovered'});
+    assert.equal((await sandboxStatus(env,'b')).checkout.transaction_id,'txn_recovered');
+    await db.prepare('DELETE FROM orna_paddle_sandbox_checkout WHERE user_id=?').bind('b').run();
     assert.equal((await sandboxStatus(env,'a')).ready,true);
     assert.equal((await sandboxStatus({...env,PADDLE_SANDBOX_WEBHOOK_SECRET:undefined},'a')).ready,false);
     await assert.rejects(createSandboxCheckout({...env,PADDLE_SANDBOX_API_KEY:'pdl_live_apikey_no'},'a','plus',fake),/configuration/);
