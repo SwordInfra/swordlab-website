@@ -96,6 +96,10 @@ test('Windows authorization invokes Edge policy UI in a temporary window after r
  assert.match(refresh,/UIAutomationClient,UIAutomationTypes/);
  assert.match(refresh,/reload-policies/);
  assert.match(refresh,/export-policies/);
+ assert.match(refresh,/ControlTree/);
+ assert.match(refresh,/Reload Policies.*Reload policies|Reload Policies/);
+ assert.match(refresh,/Policy UIA controls/);
+ assert.match(refresh,/PolicyAddress/);
  assert.match(refresh,/GetForegroundWindow/);
  assert.match(refresh,/edge:\/\/policy/);
  assert.match(refresh,/InvokePattern/);
