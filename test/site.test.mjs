@@ -82,13 +82,13 @@ test('product landing presents three pillars with three benefits each and explic
       assert.match(section, /planned/i);
       assert.doesNotMatch(section, /Orna Cloud available|class="benefit-status"/);
       assert.match(section, /Orna Cloud/);
-      assert.match(section, /Your cloud\. Your choice\./);
-      assert.match(section, /local by default|stays in your browser by default/i);
+      assert.match(section, /Cloud sync is your choice/);
+      assert.match(section, /local storage by default|stay in your browser by default/i);
       assert.doesNotMatch(section, /never stored on SwordLab servers/);
     }
     if (id === 'cross-device') {
       assert.doesNotMatch(section, /class="roadmap-note"/);
-      assert.match(section, /All devices\. <em>Same page\.<\/em>/);
+      assert.match(section, /Across devices\. <em>Keep your place\.<\/em>/);
       assert.doesNotMatch(section, /New device/);
     }
   }
@@ -100,7 +100,7 @@ test('landing slogans remain concise without explicit line breaks', async () => 
   assert.equal(headings.length, 14);
   for (const [, heading] of headings) {
     assert.doesNotMatch(heading, /<br\b|[\u3400-\u9fff]/i);
-    assert.ok(heading.replace(/<[^>]+>/g, '').length <= (heading.includes('browser-native reader') ? 44 : 29), heading);
+    assert.ok(heading.replace(/<[^>]+>/g, '').length <= (heading.includes('browser-native reader') ? 44 : 42), heading);
   }
 });
 

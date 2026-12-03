@@ -50,16 +50,17 @@ export async function testSiteLocales(browser,url) {
         if(lang==='ja'){
           await page.evaluate(()=>document.fonts.ready);
           assert.equal(await page.locator('#brand-story-title').textContent(),'一ページずつ、記憶に刻む');
-          assert.equal(await page.locator('#cross-device-title').textContent(),'デバイスを越えて、同じページから');
+          assert.equal(await page.locator('#cross-device-title').textContent(),'デバイスを越えて、読書の続きから。');
           assert.match(await page.locator('.brand-story-copy p').first().textContent(),/『第二次マグ・トゥレドの戦い』。$/);
           assert.match(await page.locator('footer').textContent(),/人に寄り添う、温もりのあるソフトウェア/);
-          const badHeadings=await page.locator('main h1,main h2,main h3').evaluateAll(nodes=>nodes.filter(n=>{
-            const range=document.createRange();range.selectNodeContents(n);
-            const text=range.getBoundingClientRect(),bounds=n.getBoundingClientRect();
-            return text.left<bounds.left-1||text.right>bounds.right+1;
-          }).map(n=>n.textContent));
-          assert.deepEqual(badHeadings,[],'Japanese headings overflow at '+width);
         }
+        await page.evaluate(()=>document.fonts.ready);
+        const badHeadings=await page.locator('main h1,main h2,main h3').evaluateAll(nodes=>nodes.filter(n=>{
+          const range=document.createRange();range.selectNodeContents(n);
+          const text=range.getBoundingClientRect(),bounds=n.getBoundingClientRect();
+          return text.left<bounds.left-1||text.right>bounds.right+1;
+        }).map(n=>n.textContent));
+        assert.deepEqual(badHeadings,[],'Headings overflow at '+width+' / '+lang);
         const clipped=await page.locator('.preview-library').evaluate(el=>{
           const bounds=el.getBoundingClientRect();
           return [...el.querySelectorAll('.preview-header-actions,.preview-sidebar,.tabs,.preview-filters,.record,.preview-record-actions,.preview-pagination')].some(node=>{
