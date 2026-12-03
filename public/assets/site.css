@@ -107,7 +107,7 @@ svg, img { display: block; max-width: 100%; }
 .menu-toggle { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: inherit; padding: 10px 0; font-weight: inherit; }
 .menu-toggle svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform .16s; }
 .menu-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
-.dropdown { position: absolute; z-index: 5; top: calc(100% + 8px); right: -12px; width: 290px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); box-shadow: 0 18px 50px var(--shadow); }
+.dropdown { position: absolute; z-index: 5; top: calc(100% + 8px); left: 0; width: 290px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); box-shadow: 0 18px 50px var(--shadow); }
 .menu-caption { display: block; font: 600 10px/1.5 var(--mono); letter-spacing: 1.3px; color: var(--muted); padding: 3px 8px 10px; }
 .product-link { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-radius: 8px; color: var(--ink); }
 .product-link:hover, .product-link:focus-visible { background: var(--accent-soft); }
@@ -224,7 +224,7 @@ html[data-theme="light"] .theme-toggle .moon { display: block; }
   .nav nav { gap: 16px; }
   .wordmark { font-size: 29px; }
   .product-menu { position: static; }
-  .dropdown { right: 0; top: calc(100% - 3px); width: min(290px, 100%); }
+  .dropdown { left: auto; right: 0; top: calc(100% - 3px); width: min(290px, 100%); }
   .hero { padding: 48px 0 40px; }
   .hero-layout { grid-template-columns: minmax(0, 1fr); gap: 40px; }
   .lede { font-size: 16px; }
