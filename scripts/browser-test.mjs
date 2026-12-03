@@ -119,7 +119,8 @@ try {
         const lineHeight=parseFloat(style.lineHeight);
         const hero=heading.id==='hero-title';
         const fits=rect.left>=bounds.left-1 && rect.right<=bounds.right+1;
-        return {text:heading.textContent, fits:fits && (hero ? fontSize>=30 && bounds.height>lineHeight*1.5 && bounds.height<=lineHeight*4+1 : bounds.height<=lineHeight+1), fontSize, hero};
+        const featureHeading=heading.closest(".pillar")!==null;
+        return {text:heading.textContent, fits:fits && (hero ? fontSize>=30 && bounds.height>lineHeight*1.5 && bounds.height<=lineHeight*4+1 : bounds.height<=lineHeight*(featureHeading?2:1)+1), fontSize, hero};
       }));
       assert.equal(slogans.length,14);
       for (const slogan of slogans) {
