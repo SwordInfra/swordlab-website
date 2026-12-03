@@ -84,7 +84,9 @@ test('every canonical privacy paragraph has complete translations',async()=>{
   for(const locale of ['zh-CN','zh-TW','ja']){
     const catalog=context.SwordLabTranslations[locale];
     for(const key of keys)assert.ok(catalog[key]&&catalog[key]!==key,locale+': '+key);
-    assert.ok(catalog['The English version is authoritative.']);
+    assert.ok(catalog['Translations of this Privacy Policy are provided for reference only. In the event of any inconsistency or ambiguity between a translation and the English original, the English original shall prevail.']);
+    assert.ok(catalog['View the English original']);
+    assert.ok(!Object.hasOwn(catalog,'The English version is authoritative.'));
     assert.ok(catalog['For account deletion or privacy questions, contact SwordLab:']);
   }
 });

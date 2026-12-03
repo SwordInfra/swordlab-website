@@ -24,7 +24,7 @@ test('home and permanent product route share the current landing design', async 
   assert.doesNotMatch(product, /WebLibrary|WebReader/);
 });
 test('internal links resolve and anchors exist', async () => {
-  for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','privacy/index.html']) {
+  for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','privacy/index.html','privacy/en/index.html']) {
     const html = await read(page);
     for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
       if (link === '/api/products/orna/install/crx/windows/remove.cmd') continue; // Worker attachment route, covered by API tests.
@@ -44,7 +44,8 @@ test('published privacy content uses English as its canonical source and preserv
   assert.equal([...policy.matchAll(/<h1(?:\s|>)/g)].length,1);
   assert.match(policy, /mailto:dj@swordlab.dev/);
   assert.match(policy, /An optional SwordLab account/);
-  assert.match(policy, /English version is authoritative/);
+  assert.match(policy, /English original shall prevail/);
+  assert.match(policy, /href="\/privacy\/en\/">View the English original<\/a>/);
   assert.match(policy, /optional resized profile photo/);
   assert.match(policy, /Local PDF source paths and total page counts are private catalog metadata/);
   assert.match(policy, /PDF thumbnails and archived PDFs in Orna Cloud/);
@@ -52,7 +53,7 @@ test('published privacy content uses English as its canonical source and preserv
 });
 
 test('both landing and policy pages load the shared theme initializer', async () => {
-  for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','privacy/index.html']) {
+  for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','privacy/index.html','privacy/en/index.html']) {
     const html=await read(page);
     assert.match(html, /<script src="\/assets\/theme.js"><\/script>/);
     assert.match(html, /class="theme-toggle"/);
@@ -331,4 +332,14 @@ test('product navigation retains the Install label when generated from the landi
   for(const [name,source] of [['product page',product],['build script',generator]]) {
     assert.match(source,/class="nav-download"[^>]*>[\s\S]*?<\/svg>Install<\/a>/,name);
   }
+});
+
+test('the stable English privacy URL has the exact canonical policy and no automatic localization',async()=>{
+  const localized=await read('privacy/index.html'), english=await read('privacy/en/index.html');
+  const policy=html=>html.match(/<section id="privacy-policy">([\s\S]*?)<\/section>/)[1];
+  assert.equal(policy(english),policy(localized));
+  assert.match(english,/<html lang="en">/);
+  assert.doesNotMatch(english,/site-i18n(?:-catalog|-page)?\.js/);
+  assert.match(english,/This is the authoritative English version of the Privacy Policy\./);
+  assert.match(english,/href="\/privacy\/">View in your preferred language<\/a>/);
 });

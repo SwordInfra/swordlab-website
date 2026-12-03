@@ -105,16 +105,35 @@ export async function testSiteLocales(browser,url) {
     assert.equal(await label.textContent(),'简体中文');
     assert.equal(await page.locator('#crx-install-link [data-i18n-source]').textContent(),'安装 Orna');
     await page.goto(url+'/privacy/');
-    for(const [lang,heading,notice] of [['zh-CN','隐私政策','以英文版本为准。'],['zh-TW','隱私政策','以英文版本為準。'],['ja','プライバシーポリシー','本ポリシーは英語版を正式なものとします。'],['en','Privacy Policy','The English version is authoritative.']]){
+    for(const [lang,heading,notice,link] of [
+      ['zh-CN','隐私政策','本隐私政策的译文仅供参考。如译文与英文原文存在任何不一致或歧义，应以英文原文为准。','查看英文原文'],
+      ['zh-TW','隱私政策','本隱私政策的譯文僅供參考。如譯文與英文原文存在任何不一致或歧義，應以英文原文為準。','查看英文原文'],
+      ['ja','プライバシーポリシー','本プライバシーポリシーの翻訳は、参考情報として提供するものです。翻訳文と英語の原文との間に相違または解釈上の疑義が生じた場合は、英語の原文が優先されます。','英語の原文を読む'],
+      ['en','Privacy Policy','Translations of this Privacy Policy are provided for reference only. In the event of any inconsistency or ambiguity between a translation and the English original, the English original shall prevail.','View the English original']
+    ]){
       await picker.selectOption(lang);
       assert.equal(await page.locator('main h1').count(),1);
       assert.equal(await page.locator('main h1').textContent(),heading);
-      assert.ok(await page.getByText(notice,{exact:true}).isVisible());
+      assert.ok((await page.locator('.privacy-language-notice').textContent()).startsWith(notice));
       assert.equal(await page.locator('#privacy-policy h2').count(),4);
       assert.equal(await page.locator('#privacy-policy p').count(),8);
       assert.equal(await page.locator('#privacy-policy a').getAttribute('href'),'mailto:dj@swordlab.dev');
       if(lang!=='en')assert.doesNotMatch(await page.locator('#privacy-policy').textContent(),/Orna does not upload progress by default/);
       else assert.match(await page.locator('#privacy-policy').textContent(),/Orna does not upload progress by default/);
+      const original=page.getByRole('link',{name:link,exact:true});
+      assert.equal(await original.getAttribute('href'),'/privacy/en/');
+      await original.click();
+      await page.waitForURL('**/privacy/en/');
+      assert.equal(await page.locator('html').getAttribute('lang'),'en');
+      assert.equal(await page.locator('main h1').textContent(),'Privacy Policy');
+      assert.match(await page.locator('#privacy-policy').textContent(),/Orna does not upload progress by default/);
+      assert.equal(await page.evaluate(()=>localStorage.getItem('swordlab-language')),lang);
+      await page.reload();
+      assert.equal(await page.locator('html').getAttribute('lang'),'en');
+      await page.getByRole('link',{name:'View in your preferred language',exact:true}).click();
+      await page.waitForURL('**/privacy/');
+      assert.equal(await page.locator('main h1').textContent(),heading);
+      assert.equal(await picker.inputValue(),lang);
     }
     await picker.selectOption('zh-TW');
     await page.reload();
