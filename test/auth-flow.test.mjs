@@ -25,7 +25,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     return oldFetch(input,init);
   };
   try{
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0015_orna_paddle_sandbox.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0015_orna_paddle_sandbox.sql','0017_orna_progress_operation_time.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -214,7 +214,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const isolated='purge-isolation-user';
     await db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,?,?,?)').bind(isolated,'Isolation','isolation@example.test',1,1,1).run();
     for(const id of [purgeUser,isolated]){
-      await db.prepare('INSERT INTO orna_progress VALUES (?,?,?,?,?,?,?)').bind(id,'b'.repeat(43),7,1,crypto.randomUUID(),crypto.randomUUID(),123456).run();
+      await db.prepare('INSERT INTO orna_progress(user_id,record_key,page,revision,device_id,mutation_id,updated_at) VALUES (?,?,?,?,?,?,?)').bind(id,'b'.repeat(43),7,1,crypto.randomUUID(),crypto.randomUUID(),123456).run();
       await db.prepare('INSERT INTO orna_library_state(user_id,consent_version,consented_at,sequence) VALUES (?,1,1,1)').bind(id).run();
       await db.prepare('INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at) VALUES (?,?,?,?,?,?,?)').bind(id,'b'.repeat(43),'{}',1,1,crypto.randomUUID(),123456).run();
     }
@@ -275,7 +275,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await request('/admin/orna/',undefined,access)).headers.get('cache-control'),'no-store');
     const otherUser='other-test-user';
     await db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,?,?,?)').bind(otherUser,'Other <script>','other@example.test',0,Date.now(),Date.now()).run();
-    await db.prepare('INSERT INTO orna_progress VALUES (?,?,?,?,?,?,?)').bind(adminId,'a'.repeat(43),5,1,crypto.randomUUID(),crypto.randomUUID(),123456).run();
+    await db.prepare('INSERT INTO orna_progress(user_id,record_key,page,revision,device_id,mutation_id,updated_at) VALUES (?,?,?,?,?,?,?)').bind(adminId,'a'.repeat(43),5,1,crypto.randomUUID(),crypto.randomUUID(),123456).run();
     await db.prepare('INSERT INTO orna_settings(user_id,sync_mode,updated_at) VALUES (?,?,?)').bind(otherUser,'orna_cloud',12345).run();
     // Six saved records (four webpages, one online PDF, one local PDF),
     // independent of progress rows. A category and a tombstone are not records.
@@ -294,7 +294,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     await db.prepare('UPDATE orna_pdf_objects SET committed=1,size_bytes=? WHERE object_key=?').bind(1572864,'private-object').run();
     await db.prepare('INSERT INTO orna_pdf_objects(object_key,user_id,record_key,created_at,committed) VALUES (?,?,?,?,0)').bind('pending-object',adminId,String(4).padStart(43,'0'),123).run();
     // A progress-only account must not inflate the reading library count.
-    await db.prepare('INSERT INTO orna_progress VALUES (?,?,?,?,?,?,?)').bind(otherUser,'b'.repeat(43),3,1,crypto.randomUUID(),crypto.randomUUID(),300000).run();
+    await db.prepare('INSERT INTO orna_progress(user_id,record_key,page,revision,device_id,mutation_id,updated_at) VALUES (?,?,?,?,?,?,?)').bind(otherUser,'b'.repeat(43),3,1,crypto.randomUUID(),crypto.randomUUID(),300000).run();
     const listResponse=await request(adminPath,undefined,access);
     assert.equal(listResponse.status,200);
     assert.equal(listResponse.headers.get('cache-control'),'no-store');
