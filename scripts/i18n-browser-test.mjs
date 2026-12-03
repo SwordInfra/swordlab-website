@@ -92,6 +92,7 @@ export async function testSiteLocales(browser,url) {
     assert.ok(await page.locator('[data-crx-step=policy] .crx-macos-only').first().isVisible());
     assert.ok(await page.locator('[data-crx-step=policy] .crx-windows-only').first().isHidden());
     assert.equal(await page.locator('#crx-policy-continue-label').textContent(),'重启后继续');
+    assert.equal((await page.locator('#crx-restart-browser').textContent()).trim(),'重启浏览器');
     for(const [lang,expected] of [['zh-TW','重新啟動後繼續'],['ja','再起動後に続行'],['en','Continue after restart']]){
       await picker.selectOption(lang);
       assert.equal(await page.locator('#crx-policy-continue-label').textContent(),expected);

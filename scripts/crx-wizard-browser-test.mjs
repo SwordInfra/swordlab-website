@@ -39,11 +39,22 @@ export async function testCrxWizard(browser,url){
    assert.equal(await page.locator('#crx-install-link').getAttribute('href'),null);
    assert.equal(await step('policy').locator('[data-crx-go=install]').count(),1);
    if(isWindows){
+    assert.ok(await page.locator('#crx-restart-browser').isHidden());
     assert.ok(await step('policy').getByText('edge://policy',{exact:true}).isVisible());
     assert.ok(await step('policy').getByText('ExtensionInstallSources',{exact:true}).isVisible());
     assert.ok(await step('policy').getByText('ExtensionInstallAllowlist',{exact:true}).isVisible());
    }else{
     assert.ok(await step('policy').getByRole('heading',{name:'Restart Microsoft Edge'}).isVisible());
+    const restart=step('policy').getByRole('link',{name:'Restart browser',exact:true});
+    assert.ok(await restart.isVisible());
+    assert.equal(await restart.getAttribute('href'),'microsoft-edge:edge://restart');
+    // Linux Chromium cannot execute the macOS Edge handler. Check the real
+    // link and click path without launching an external program in CI.
+    await restart.evaluate(el=>el.addEventListener('click',event=>event.preventDefault(),{once:true}));
+    await restart.click();
+    assert.ok(await step('policy').isVisible());
+    assert.equal(await page.locator('#crx-install-link').getAttribute('href'),null);
+    await step('policy').getByText('Browser did not restart?',{exact:true}).click();
     assert.ok(await step('policy').getByText('Press Command + Q (⌘Q) to quit Edge completely, not just close the window.',{exact:true}).isVisible());
     assert.ok(await step('policy').getByText('edge://policy',{exact:true}).isHidden());
     assert.equal(await step('policy').getByRole('link',{name:'Download refresh command'}).count(),0);

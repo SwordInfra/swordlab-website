@@ -36,7 +36,7 @@ async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete,pla
   localStorage:{getItem:k=>localStorage.get(k)??null,setItem:(k,v)=>localStorage.set(k,v),removeItem:k=>localStorage.delete(k)},
   fetch:async url=>url.endsWith('/windows/authorize.cmd')?new Response(windowsAuthorizationFile(metadata,'apply'),{headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename="Orna-authorize.cmd"'}}):url.endsWith('/profile/edge')?{ok:true,json:async()=>({url:profile})}:fetchRelease?fetchRelease():{ok:true,json:async()=>metadata}};
  const pending=initCrxInstall(doc,win);
- const view={storage,state:()=>root.dataset.state,restartLabel:()=>ids.get('crx-policy-continue-label').textContent,download:()=>ids.get('crx-download-profile').click(),
+ const view={storage,state:()=>root.dataset.state,restartLabel:()=>ids.get('crx-policy-continue-label').textContent,restart:()=>ids.get('crx-restart-browser').click(),download:()=>ids.get('crx-download-profile').click(),
   install:()=>ids.get('crx-install-link').click(),
   link:()=>ids.get('crx-install-link'),
   getStarted:()=>ids.get('crx-get-started').click(),openError:()=>ids.get('crx-open-error').hidden,
@@ -340,4 +340,18 @@ test('policy page has a single installation action and no downloadable refresh c
  assert.equal([...policy.matchAll(/data-crx-go="install"/g)].length,1);
  assert.match(policy,/Command|⌘Q/);
  assert.doesNotMatch(policy,/orna-refresh-policy|Download refresh command|Automatic refresh/i);
+});
+
+test('restart request is explicit, preserves checkpoint, and never confirms installation',async()=>{
+ const durable=new Map();
+ const w=await wizard(new Map(),undefined,{localStorage:durable});
+ await w.download();w.go('Next');
+ const before=JSON.parse([...durable.values()][0]);
+ await w.restart();
+ assert.equal(w.state(),'policy');
+ assert.equal(w.link().href,undefined);
+ const after=JSON.parse([...durable.values()][0]);
+ assert.equal(after.policyConfirmed,false);
+ assert.equal(after.authorizationFrom,before.authorizationFrom);
+ assert.match(html,/<a id="crx-restart-browser"[^>]*href="microsoft-edge:edge:\/\/restart"/);
 });

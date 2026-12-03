@@ -320,6 +320,12 @@ export async function initCrxInstall(doc=document,win=window){
   }finally{profileBusy=false;button.disabled=false;}
  }
  by('crx-download-profile').addEventListener('click',downloadProfile);
+ // Request the native handler only on a direct user click. Edge may reject
+ // this URI; neither the request nor returning focus proves a restart.
+ by('crx-restart-browser').addEventListener('click',event=>{
+  if(!isMac||state!=='policy'||!release){event.preventDefault();return;}
+  persist();
+ });
  by('crx-copy-policy').addEventListener('click',async()=>{
   try{
    await win.navigator.clipboard.writeText('edge://policy');

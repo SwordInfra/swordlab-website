@@ -571,3 +571,7 @@ html:lang(ja) .benefit-copy h3 { white-space: normal; text-wrap: balance; overfl
 .preview-record-actions > span:last-child { border:0; padding:0; line-height:1; }
 .preview-pagination { display:flex; justify-content:space-between; border-top:1px solid var(--line); padding-top:6px; color:var(--muted); font-size:8px; }
 @container (max-width:350px) { .preview-sidebar > div { font-size:8px; padding-inline:3px; } .preview-library .tabs { gap:6px; font-size:8px; } .preview-library .library-body { padding-inline:7px; } .preview-library .record { gap:5px; } .preview-library .cover { width:29px; height:42px; } .preview-record-actions { font-size:7px; } .preview-record-actions > span { padding-inline:2px; } }
+.crx-wizard[data-platform="macos"] [data-crx-step="policy"] [data-crx-go="install"] { background:var(--surface); color:var(--accent); border-color:var(--line-strong); box-shadow:none; margin-top:12px; }
+.crx-wizard[data-platform="macos"] [data-crx-step="policy"] [data-crx-go="install"]:hover { border-color:var(--accent); }
+.crx-restart-fallback { margin-top:16px; }
+.crx-restart-fallback .crx-instructions { margin:10px 0; }

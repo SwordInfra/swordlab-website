@@ -1,6 +1,10 @@
 // English source strings with localized application copy. Product names and system identifiers remain unchanged.
 globalThis.SwordLabTranslations = {
   "zh-CN": {
+    "Restart browser": "重启浏览器",
+    "Browser did not restart?": "浏览器未重启？",
+    "Return to this page after restarting Edge.": "重启 Edge 后返回此页面。",
+    ". On macOS, choose Restart browser. If Edge does not restart, quit it completely with Command + Q (⌘Q) and reopen it. Return to the Install page and select": "。在 macOS 上，选择重启浏览器。如果 Edge 未重启，按 Command + Q (⌘Q) 完全退出 Edge 并重新打开。返回安装页面并选择",
     "Restart Microsoft Edge": "重启 Microsoft Edge",
     "Quit Microsoft Edge": "退出 Microsoft Edge",
     "Press Command + Q (⌘Q) to quit Edge completely, not just close the window.": "按 Command + Q (⌘Q) 完全退出 Edge，而不是仅关闭窗口。",
@@ -579,6 +583,10 @@ globalThis.SwordLabTranslations = {
     "dj@swordlab.dev": "dj@swordlab.dev"
   },
   "zh-TW": {
+    "Restart browser": "重新啟動瀏覽器",
+    "Browser did not restart?": "瀏覽器未重新啟動？",
+    "Return to this page after restarting Edge.": "重新啟動 Edge 後返回此頁面。",
+    ". On macOS, choose Restart browser. If Edge does not restart, quit it completely with Command + Q (⌘Q) and reopen it. Return to the Install page and select": "。在 macOS 上，選擇重新啟動瀏覽器。如果 Edge 未重新啟動，按 Command + Q (⌘Q) 完全結束 Edge 並重新開啟。返回安裝頁面並選擇",
     "Restart Microsoft Edge": "重新啟動 Microsoft Edge",
     "Quit Microsoft Edge": "結束 Microsoft Edge",
     "Press Command + Q (⌘Q) to quit Edge completely, not just close the window.": "按 Command + Q (⌘Q) 完全結束 Edge，而不是僅關閉視窗。",
@@ -1157,6 +1165,10 @@ globalThis.SwordLabTranslations = {
     "dj@swordlab.dev": "dj@swordlab.dev"
   },
   "ja": {
+    "Restart browser": "ブラウザーを再起動",
+    "Browser did not restart?": "ブラウザーが再起動しない場合",
+    "Return to this page after restarting Edge.": "Edge の再起動後、このページに戻ります。",
+    ". On macOS, choose Restart browser. If Edge does not restart, quit it completely with Command + Q (⌘Q) and reopen it. Return to the Install page and select": "。macOS ではブラウザーを再起動します。Edge が再起動しない場合は Command + Q (⌘Q) で完全に終了し、開き直します。インストールページに戻って",
     "Restart Microsoft Edge": "Microsoft Edge を再起動",
     "Quit Microsoft Edge": "Microsoft Edge を終了",
     "Press Command + Q (⌘Q) to quit Edge completely, not just close the window.": "Command + Q (⌘Q) を押し、ウィンドウを閉じるだけでなく Edge を完全に終了します。",
