@@ -47,6 +47,18 @@ export async function testSiteLocales(browser,url) {
       await page.setViewportSize({width,height:900});
       for(const lang of ['en','zh-CN','zh-TW','ja']){
         await picker.selectOption(lang);
+        if(lang==='ja'){
+          assert.equal(await page.locator('#brand-story-title').textContent(),'一ページずつ、記憶に刻む');
+          assert.equal(await page.locator('#cross-device-title').textContent(),'デバイスを越えて、同じページから');
+          assert.match(await page.locator('.brand-story-copy p').first().textContent(),/『第二次マグ・トゥレドの戦い』。$/);
+          assert.match(await page.locator('footer').textContent(),/人に寄り添う、温もりのあるソフトウェア/);
+          const badHeadings=await page.locator('main h1,main h2,main h3').evaluateAll(nodes=>nodes.filter(n=>{
+            const range=document.createRange();range.selectNodeContents(n);
+            const text=range.getBoundingClientRect(),bounds=n.getBoundingClientRect();
+            return text.left<bounds.left-1||text.right>bounds.right+1;
+          }).map(n=>n.textContent));
+          assert.deepEqual(badHeadings,[],'Japanese headings overflow at '+width);
+        }
         const clipped=await page.locator('.preview-library').evaluate(el=>{
           const bounds=el.getBoundingClientRect();
           return [...el.querySelectorAll('.preview-header-actions,.preview-sidebar,.tabs,.preview-filters,.record,.preview-record-actions,.preview-pagination')].some(node=>{
@@ -92,7 +104,7 @@ export async function testSiteLocales(browser,url) {
     assert.equal(await label.textContent(),'简体中文');
     assert.equal(await page.locator('#crx-install-link [data-i18n-source]').textContent(),'安装 Orna');
     await page.goto(url+'/privacy/');
-    for(const [lang,heading,notice] of [['zh-CN','隐私政策','以英文版本为准。'],['zh-TW','隱私政策','以英文版本為準。'],['ja','プライバシーポリシー','英語版を正式なものとします。'],['en','Privacy Policy','The English version is authoritative.']]){
+    for(const [lang,heading,notice] of [['zh-CN','隐私政策','以英文版本为准。'],['zh-TW','隱私政策','以英文版本為準。'],['ja','プライバシーポリシー','本ポリシーは英語版を正式なものとします。'],['en','Privacy Policy','The English version is authoritative.']]){
       await picker.selectOption(lang);
       assert.equal(await page.locator('main h1').count(),1);
       assert.equal(await page.locator('main h1').textContent(),heading);

@@ -96,3 +96,13 @@ test('Chinese studio slogan matches the approved brand copy',async()=>{
   assert.equal(c['zh-TW']['Software, designed with humanity.'],'以人為本，設計有溫度的軟體');
   assert.equal(c['zh-CN']['SwordLab - Software, designed with humanity'],'SwordLab — 以人为本，设计有温度的软件');
 });
+
+test('Japanese brand copy reads naturally and preserves the book title as the link',async()=>{
+  const context={};runInNewContext(await read('site-i18n-catalog.js'),context);
+  const ja=context.SwordLabTranslations.ja;
+  assert.equal(ja['Software, designed with humanity.'],'人に寄り添う、温もりのあるソフトウェア');
+  assert.equal(ja['Every page.']+ja['Remembered.'],'一ページずつ、記憶に刻む');
+  assert.equal(ja['The Second Battle of Mag Tuired'],'『第二次マグ・トゥレドの戦い』');
+  assert.equal(ja['All devices.']+ja['Same page.'],'デバイスを越えて、同じページから');
+  assert.equal(ja['Orna.'],'Orna');
+});
