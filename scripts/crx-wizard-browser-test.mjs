@@ -34,13 +34,27 @@ export async function testCrxWizard(browser,url){
    window.setOrnaReply=(overrides={})=>window.ornaReply={ready:true,id,channel:'crx',browser:kind,version,...overrides};
   },{kind,id,version,platform});
   const step=name=>page.locator('[data-crx-step="'+name+'"]');
-  const confirmPolicy=async()=>{
+  const confirmPolicy=async({manual=isWindows}={})=>{
    await step('policy').waitFor();
    assert.equal(await page.locator('#crx-install-link').getAttribute('href'),null);
-   assert.ok(await step('policy').getByText('edge://policy',{exact:true}).isVisible());
-   assert.ok(await step('policy').getByText('ExtensionInstallSources',{exact:true}).isVisible());
-   assert.ok(await step('policy').getByText('ExtensionInstallAllowlist',{exact:true}).isVisible());
-   await step('policy').getByRole('button',{name:'Policies are ready'}).click();
+   assert.equal(await step('policy').locator('[data-crx-go=install]').count(),1);
+   assert.equal(await page.locator('#crx-native-refresh').isVisible(),!manual);
+   assert.equal(await page.locator('#crx-manual-refresh').isVisible(),manual);
+   if(manual){
+    assert.ok(await step('policy').getByText('edge://policy',{exact:true}).isVisible());
+    assert.ok(await step('policy').getByText('ExtensionInstallSources',{exact:true}).isVisible());
+    assert.ok(await step('policy').getByText('ExtensionInstallAllowlist',{exact:true}).isVisible());
+   }else{
+    const downloaded=page.waitForEvent('download');
+    await step('policy').getByRole('link',{name:'Download refresh command'}).click();
+    const file=await downloaded;
+    assert.equal(file.suggestedFilename(),'Orna-refresh-policy.zip');
+    assert.equal(await file.failure(),null);
+    assert.deepEqual(await readFile(await file.path()),await readFile(new URL('../public/assets/orna-refresh-policy.zip',import.meta.url)));
+    assert.equal(await page.locator('#crx-install-link').getAttribute('href'),null);
+    assert.ok(await step('policy').getByRole('button',{name:'Use manual refresh instead'}).isVisible());
+   }
+   await step('policy').getByRole('button',{name:manual?'Policies are ready':'Continue after refresh'}).click();
    await step('install').waitFor();
   };
 
@@ -131,11 +145,11 @@ export async function testCrxWizard(browser,url){
   assert.equal(await step('error').getByRole('button').count(),2);
   await step('error').getByRole('button',{name:'Try again'}).click();
   await screenshot('policy','retry-policy');
-  await confirmPolicy();
+  await confirmPolicy({manual:true});
   // A manual retry must preserve its own Back route, including on Windows.
   await page.reload();await step('install').waitFor();
   await step('install').getByRole('button',{name:'Back'}).click();
-  await confirmPolicy();
+  await confirmPolicy({manual:true});
   await step('install').waitFor();
   const second=page.waitForEvent('download');await page.locator('#crx-install-link').click();await second;
   await page.evaluate(()=>window.setOrnaReply());
