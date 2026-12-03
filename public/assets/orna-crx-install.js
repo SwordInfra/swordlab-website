@@ -162,9 +162,14 @@ export async function initCrxInstall(doc=document,win=window){
   if(alreadyInstalled)by('crx-progress').hidden=true;
  }
  function mismatch(result){
-  by('crx-mismatch-title').textContent=result.status==='newer'?'A newer version is installed':'An update is available';
-  by('crx-mismatch-text').textContent='Installed: '+result.version+' · Available: '+release.version+'. '+(result.status==='newer'?'Keep your installed version. Check again when the release listing refreshes.':'Your browser manages Orna updates. Check again after updating or restarting the browser.');
+  const outdated=result.status==='outdated';
+  by('crx-mismatch-title').textContent=outdated?'An update is available':'A newer version is installed';
+  by('crx-mismatch-text').textContent='Installed: '+result.version+' · Available: '+release.version+'. '+(outdated?'Open Orna and go to Settings → Software Update.':'Keep your installed version.');
+  by('crx-open-update-label').textContent=outdated?'Open Orna to update':'Open Orna';
+  by('crx-update-legacy').hidden=!outdated;
+  by('crx-update-open-error').hidden=true;
   show('mismatch');
+  by('crx-progress').hidden=true;
  }
  async function verify(){
   show('verify');
@@ -217,15 +222,18 @@ export async function initCrxInstall(doc=document,win=window){
   if(win.location.search||win.location.hash)win.history.replaceState(null,'',win.location.pathname);
   void verify();
  });
- by('crx-get-started').addEventListener('click',async()=>{
-  const button=by('crx-get-started'),error=by('crx-open-error');
-  if(state!=='done'||!release||button.disabled)return;
-  button.disabled=true;error.hidden=true;
-  if(win.location.search||win.location.hash)win.history.replaceState(null,'',win.location.pathname);
-  try{error.hidden=await openCrxLibrary(win.chrome,browser,release);}
-  finally{button.disabled=false;}
- });
- by('crx-check-update').addEventListener('click',()=>win.location.reload());
+ function bindOpen(buttonId,errorId,expectedState){
+  by(buttonId).addEventListener('click',async()=>{
+   const button=by(buttonId),error=by(errorId);
+   if(state!==expectedState||!release||button.disabled)return;
+   button.disabled=true;error.hidden=true;
+   if(win.location.search||win.location.hash)win.history.replaceState(null,'',win.location.pathname);
+   try{error.hidden=await openCrxLibrary(win.chrome,browser,release);}
+   finally{button.disabled=false;}
+  });
+ }
+ bindOpen('crx-get-started','crx-open-error','done');
+ bindOpen('crx-open-update','crx-update-open-error','mismatch');
  by('crx-reload').addEventListener('click',()=>win.location.reload());
  if(!browser||win.navigator.brave){
   by('crx-unsupported-title').textContent=platform?'Open this page in Microsoft Edge':'This device isn’t supported yet';
