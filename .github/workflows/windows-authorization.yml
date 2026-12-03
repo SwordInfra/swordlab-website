@@ -36,7 +36,12 @@ jobs:
         if: always()
         with:
           name: windows-authorization-evidence
-          path: artifacts/windows-authorization/
+          path: |
+            artifacts/windows-authorization/*.json
+            artifacts/windows-authorization/*.txt
+            artifacts/windows-authorization/*.html
+            artifacts/windows-authorization/*.png
+          include-hidden-files: false
           if-no-files-found: warn
           retention-days: 7
 
@@ -55,6 +60,9 @@ jobs:
         if: always()
         with:
           name: windows-default-profile-evidence
-          path: artifacts/windows-default-profile/
+          path: |
+            artifacts/windows-default-profile/*.json
+            artifacts/windows-default-profile/*.txt
+          include-hidden-files: false
           if-no-files-found: warn
           retention-days: 7
