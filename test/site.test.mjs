@@ -203,9 +203,9 @@ test('installation failure has one retry action and a consistent Back button', a
   assert.match(error,/<div class="crx-secondary"><button data-crx-go="authorization" type="button">← Back<\/button><\/div>/);
   assert.equal([...error.matchAll(/<button\b/g)].length,2);
   assert.doesNotMatch(error,/Check authorization|Check again|crx-retry/);
-  assert.match(error,/Make sure the Orna profile is installed and reload policies in Edge\./);
+  assert.match(error,/Make sure the Orna profile is installed, then quit and reopen Edge\./);
   assert.match(error,/Make sure the authorization file completed successfully and reload policies in Edge\./);
-  assert.doesNotMatch(error,/restart|relaunch|⌘Q/i);
+  assert.doesNotMatch(error,/orna-refresh-policy|Download refresh command/i);
   assert.doesNotMatch(await read('assets/orna-crx-install.js'),/crx-retry/);
 });
 
@@ -228,7 +228,9 @@ test('profile approval offers a direct System Settings link and a manual fallbac
   const doc=await read('products/orna/documentation/index.html');
   assert.match(doc,/System Settings → General → Device Management/);
   const installDoc=doc.slice(doc.indexOf('id="installation"'),doc.indexOf('<h3>Update Orna</h3>'));
-  assert.doesNotMatch(installDoc,/restart|relaunch|⌘Q/i);
+  assert.match(installDoc,/Command \+ Q \(⌘Q\)/);
+  assert.match(installDoc,/Continue after restart/);
+  assert.doesNotMatch(installDoc,/orna-refresh-policy|Download refresh command/i);
 });
 
 test('download navigation is product-scoped and the new installation page has browser guidance', async () => {
