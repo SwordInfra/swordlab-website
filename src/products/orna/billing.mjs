@@ -1,5 +1,5 @@
-// Orna plan catalog and read-only entitlement contract. No provider, checkout,
-// trial activation or enforcement on existing cloud routes in phase 1.
+// Orna plan catalog, entitlement contract and trial lifecycle. No payment
+// provider, checkout or quota enforcement on existing cloud routes yet.
 const DAY_MS=86400000;
 export const TRIAL_DURATION_MS=7*DAY_MS;
 const plan=(id,price,records,bytes,devices,local)=>Object.freeze({
@@ -71,4 +71,42 @@ export async function getEntitlements(db,userId){
     db.prepare('SELECT started_at,ends_at FROM orna_trials WHERE user_id=?').bind(userId)
   ]);
   return resolveEntitlements(subscriptions.results[0]??null,trials.results[0]??null);
+}
+
+// Eligibility policy: verified existing and newly registered accounts may
+// claim once, provided they have never had a subscription snapshot. A paid,
+// pending or canceled subscription does not create a second trial opportunity.
+// The activation transaction has no provider calls or payment side effects.
+function trialQueries(db,userId){
+  return [
+    db.prepare('SELECT emailVerified FROM user WHERE id=?').bind(userId),
+    db.prepare('SELECT plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at FROM orna_subscriptions WHERE user_id=?').bind(userId),
+    db.prepare('SELECT started_at,ends_at FROM orna_trials WHERE user_id=?').bind(userId)
+  ];
+}
+function trialStatus(results,now){
+  const [account,subscription,trial]=results.map(r=>r.results[0]??null);
+  const view=resolveEntitlements(subscription,trial,now);
+  const reason=account?.emailVerified!==1?'account_ineligible':trial?'trial_used':subscription?'subscription_exists':null;
+  return {...view,eligible:reason===null,reason};
+}
+export async function getTrialStatus(db,userId,now=Date.now()){
+  return trialStatus(await db.batch(trialQueries(db,userId)),now);
+}
+export async function activateTrial(db,userId,now){
+  const startedAt=now===undefined?Date.now():now;
+  if(!isTime(startedAt)||!isTime(startedAt+TRIAL_DURATION_MS))throw Error('invalid_server_time');
+  // Check eligibility and insert in a single statement; the PK and conflict
+  // handling serialize concurrent activations, including cross-device retries.
+  // D1 batches are transactional: return the committed snapshot from this batch.
+  const [, ...results]=await db.batch([
+    db.prepare(`INSERT INTO orna_trials(user_id,started_at,ends_at)
+      SELECT id,?,? FROM user WHERE id=? AND emailVerified=1
+      AND NOT EXISTS (SELECT 1 FROM orna_subscriptions WHERE user_id=user.id)
+      ON CONFLICT(user_id) DO NOTHING`).bind(startedAt,startedAt+TRIAL_DURATION_MS,userId),
+    ...trialQueries(db,userId)
+  ]);
+  // Resolve at response time in production, including concurrent retries.
+  // The optional explicit clock is used only by deterministic service tests.
+  return trialStatus(results,now===undefined?Date.now():now);
 }
