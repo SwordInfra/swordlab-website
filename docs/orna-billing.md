@@ -63,7 +63,7 @@ account deletion. The migration is additive and creates no rows:
   identity and reconciliation history are future additive migrations.
 - orna_trials: one trial per user, started_at and ends_at in UTC epoch
   milliseconds; duration exactly 604800000 ms. A row records that an account
-  has consumed its trial. Activation is a later authenticated idempotent
+  has consumed its trial. Activation is an authenticated idempotent
   operation; reading entitlements never creates rows.
 
 Both snapshots are read together in a D1 batch. A valid active paid period
@@ -89,8 +89,43 @@ capabilities), trial (status, started_at, ends_at), and subscription
 no-store. 404 when disabled, 401 unauthenticated, 405 wrong method, 403 wrong
 origin, 503 entitlements_unavailable when the database/state cannot be read.
 
-No mutation API, public plan page, trial eligibility decision, provider, or
-entitlement enforcement in phase 1.
+## Explicit Pro trial (phase 2)
+
+- GET /api/products/orna/billing/v1/trial (verified web session)
+- POST /api/products/orna/billing/v1/trial (same session and same-origin check)
+- GET /api/orna/v1/billing/trial (existing extension bearer token)
+- POST /api/orna/v1/billing/trial (same bearer token)
+
+All four endpoints are unavailable (404) while the commercialization gate
+is off. Status reads, login, registration and installation never start a trial.
+Activation requires an explicit JSON body `{"confirm":true}`; account ID and
+timestamps are never supplied by the client. GET returns the same entitlement
+snapshot plus `eligible` and `reason` (null, trial_used, subscription_exists).
+A verified account with no trial and no subscription snapshot is eligible;
+existing and newly registered accounts follow the same rule. This is the
+proposed launch policy, subject to owner approval before the gate is enabled.
+Any subscription snapshot, including canceled/pending, blocks first-time
+activation (409); payment integration must preserve subscription history for
+eligibility. The account must still be verified when activation executes.
+
+The server clock starts a seven-day interval (604800000 ms). The D1 transaction
+conditionally inserts one row with the account primary key, then reads its
+entitlements. Concurrent requests or retries return the original interval,
+including after expiry, and cannot extend it. Active paid subscriptions take
+precedence. Expiry is evaluated at read time: absent active paid entitlement,
+the account resolves Free at the exact end timestamp. No payment method,
+checkout, automatic billing, cloud deletion or quota enforcement occurs here.
+The retention and existing-account transition policy belongs to phase 6.
+No new migration beyond 0013 is required.
+
+HTTP errors: 400 invalid consent/body, 401 unauthenticated, 403 invalid
+origin/ineligible account, 405 unsupported method, 409 existing subscription,
+503 unavailable. All responses are no-store.
+
+Production stays disabled until final launch acceptance; these API contracts
+can be exercised with an isolated test D1 and enabled local configuration.
+Do not activate a production trial merely to review the private UI. See #106
+for the final route and consumer inventory.
 
 ## Deployment / rollback
 

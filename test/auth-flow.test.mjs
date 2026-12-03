@@ -82,7 +82,24 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal(billing.status,200,await billing.clone().text());
     assert.equal((await billing.json()).effective_plan,'free');
     assert.equal((await request(billingPath)).status,401);
+    const trialPath='/api/products/orna/billing/v1/trial';
+    assert.equal((await request(trialPath)).status,401);
+    const trialBefore=await request(trialPath,undefined,{cookie});
+    assert.equal(trialBefore.status,200);
+    assert.equal((await trialBefore.json()).eligible,true);
+    assert.equal((await request(trialPath,{confirm:true},{cookie,origin:'https://evil.test'})).status,403);
+    assert.equal((await request(trialPath,{confirm:true,user_id:'other'},{cookie})).status,400);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_trials').first()).n,0);
+    const activated=await request(trialPath,{confirm:true},{cookie});
+    assert.equal(activated.status,200,await activated.clone().text());
+    const trialResult=await activated.json();
+    assert.equal(trialResult.effective_plan,'pro');
+    const trialRetry=await request(trialPath,{confirm:true},{cookie});
+    assert.equal(trialRetry.status,200);
+    assert.equal((await trialRetry.json()).trial.started_at,trialResult.trial.started_at);
+    assert.equal((await (await request(billingPath,undefined,{cookie})).json()).effective_plan,'pro');
     env.ORNA_COMMERCIALIZATION_ENABLED='false';
+    assert.equal((await request(trialPath,{confirm:true},{cookie})).status,404);
     assert.equal((await request(billingPath,undefined,{cookie})).status,404);
 
     assert.equal((await session.json()).user.email,credentials.email);

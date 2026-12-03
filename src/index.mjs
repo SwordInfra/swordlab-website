@@ -7,7 +7,7 @@ import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
 import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
-import {commercializationEnabled,isCommercialRoute,getEntitlements} from './products/orna/billing.mjs';
+import {commercializationEnabled,isCommercialRoute,getEntitlements,getTrialStatus,activateTrial} from './products/orna/billing.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice } from './shared/auth/extension.mjs';
 import {profilePatch,passwordPatch,PROFILE_BODY_LIMIT} from './shared/auth/profile.mjs';
@@ -196,6 +196,25 @@ async function handle(request,env,ctx) {
       (await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
     if(!user||(path.startsWith('/api/products/')&&!user.emailVerified))return error(401,'sign_in_required');
     try{return json(await getEntitlements(env.AUTH_DB,user.id));}catch{return error(503,'entitlements_unavailable');}
+  }
+  // Trial reads never activate an account. Mutations require explicit consent
+  // and the same production gate as entitlement reads.
+  if(path==='/api/products/orna/billing/v1/trial'||path==='/api/orna/v1/billing/trial'){
+    if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
+    const web=path.startsWith('/api/products/');
+    if(web&&request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+    const user=web?(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user:
+      await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
+    if(!user||(web&&!user.emailVerified))return error(401,'sign_in_required');
+    if(request.method==='POST'){
+      let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
+      if(input.confirm!==true||Object.keys(input).length!==1)return error(400,'invalid_request');
+    }
+    try{
+      const result=await (request.method==='POST'?activateTrial:getTrialStatus)(env.AUTH_DB,user.id);
+      if(result.reason==='account_ineligible')return error(403,'trial_ineligible');
+      return json(result,request.method==='POST'&&result.reason==='subscription_exists'?409:200);
+    }catch{return error(503,'trial_unavailable');}
   }
   if(path==='/api/products/orna/settings'){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
