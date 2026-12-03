@@ -80,6 +80,9 @@ export async function readWindowsAuthorization(response,metadata,action){
  if(body!==windowsAuthorizationFile(metadata,action))throw Error('Unexpected authorization file');
  return body;
 }
+// The external open message shipped in 0.0.59, Software Update in 0.0.60.
+const canOpen=v=>validVersion(v)&&cmp(v,'0.0.59')>=0;
+const canUpdate=v=>validVersion(v)&&cmp(v,'0.0.60')>=0;
 const cmp=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]-y[i];}return 0;};
 export function probeInstalledCrx(api,browser,id,{timeout=2500}={}){
  return new Promise(resolve=>{
@@ -151,7 +154,7 @@ export async function initCrxInstall(doc=document,win=window){
  const isWindows=platform==='windows';
 
  root.dataset.platform=platform||'unsupported';
- let release=null,state='loading',generation=0,profileBusy=false,authorizationFrom='download';
+ let release=null,installedVersion=null,state='loading',generation=0,profileBusy=false,authorizationFrom='download';
  by('crx-browser-name').textContent=browserName;
  by('crx-platform').textContent=os+(os==='macOS'?' · Apple silicon & Intel':'');
  by('crx-detected').hidden=!browser;
@@ -180,21 +183,26 @@ export async function initCrxInstall(doc=document,win=window){
   if(focus)root.querySelector('[data-crx-step="'+state+'"] h2')?.focus({preventScroll:true});
  }
  function verified(result,{alreadyInstalled=false}={}){
+  installedVersion=result.version;
   by('crx-installed-version').textContent='Version '+result.version+' · Verified';
   by('crx-done-title').textContent=alreadyInstalled?'Orna is installed':'You’re all set!';
   by('crx-get-started-label').textContent=alreadyInstalled?'Open Orna':'Get started';
   by('crx-done-description').hidden=alreadyInstalled;
-  by('crx-done-note').hidden=alreadyInstalled;
+  by('crx-get-started').hidden=!canOpen(result.version);
+  by('crx-done-note').hidden=alreadyInstalled&&canOpen(result.version);
+  by('crx-done-note').textContent=canOpen(result.version)?'Pin Orna to your toolbar and start reading.':'Open Orna from your browser toolbar.';
   by('crx-installed-update-status').hidden=true;
   show('done');
   if(alreadyInstalled)by('crx-progress').hidden=true;
  }
  function mismatch(result){
-  const outdated=result.status==='outdated';
+  installedVersion=result.version;
+  const outdated=result.status==='outdated',legacy=outdated&&!canUpdate(result.version);
   by('crx-mismatch-title').textContent=outdated?'An update is available':'A newer version is installed';
-  by('crx-mismatch-text').textContent='Installed: '+result.version+' · Available: '+release.version+'. '+(outdated?'Open Orna and go to Settings → Software Update.':'Keep your installed version.');
+  by('crx-mismatch-text').textContent='Installed: '+result.version+' · Available: '+release.version+'. '+(legacy?'Edge manages updates for this version.':outdated?'Open Orna and go to Settings → Software Update.':canOpen(result.version)?'Keep your installed version.':'Keep your installed version and open Orna from the browser toolbar.');
   by('crx-open-update-label').textContent=outdated?'Open Orna to update':'Open Orna';
-  by('crx-update-legacy').hidden=!outdated;
+  by('crx-open-update').hidden=legacy||!canOpen(result.version);
+  by('crx-update-legacy').hidden=!legacy;
   by('crx-update-open-error').hidden=true;
   show('mismatch');
   by('crx-progress').hidden=true;
@@ -253,13 +261,14 @@ export async function initCrxInstall(doc=document,win=window){
  function bindOpen(buttonId,errorId,expectedState){
   by(buttonId).addEventListener('click',async()=>{
    const button=by(buttonId),error=by(errorId);
-   if(state!==expectedState||button.disabled)return;
+   if(state!==expectedState||button.disabled||button.hidden||!canOpen(installedVersion))return;
    button.disabled=true;error.hidden=true;
    if(win.location.search||win.location.hash)win.history.replaceState(null,'',win.location.pathname);
    try{error.hidden=await openCrxLibrary(win.chrome,browser,ORNA_CRX_ID);}
    finally{button.disabled=false;}
   });
  }
+ bindOpen('crx-check-open','crx-check-open-error','loading');
  bindOpen('crx-get-started','crx-open-error','done');
  bindOpen('crx-open-update','crx-update-open-error','mismatch');
  by('crx-reload').addEventListener('click',()=>win.location.reload());
@@ -280,13 +289,24 @@ export async function initCrxInstall(doc=document,win=window){
   const installed=await probeInstalledCrx(win.chrome,browser,ORNA_CRX_ID);
   if(installed.status==='installed'){
    const completingInstall=saved?.state==='verify'&&saved.browser===browser&&saved.platform===platform&&saved.id===ORNA_CRX_ID&&saved.version===installed.version;
-   verified(installed,{alreadyInstalled:!completingInstall});
-   const note=by('crx-installed-update-status');note.textContent='Checking for updates…';note.hidden=false;
+   installedVersion=installed.version;
+   // The pending state is not an installation success. Keep the existing
+   // loading card until the release decision is final, with an optional
+   // non-blocking open action for versions that implement it.
+   by('crx-loading-title').textContent='Checking for updates…';
+   by('crx-loading-text').textContent='Installed: '+installed.version;
+   by('crx-check-open').hidden=!canOpen(installed.version);
    release=await latest;
-   if(!release){note.textContent='Unable to check for updates. You can still open Orna.';return;}
-   note.hidden=true;
-   const result=compareInstalled(installed,release);
-   if(result.status==='outdated'||result.status==='newer')mismatch(result);
+   if(release){
+    const result=compareInstalled(installed,release);
+    if(result.status==='outdated'||result.status==='newer'){mismatch(result);return;}
+   }
+   verified(installed,{alreadyInstalled:!completingInstall});
+   if(!release){
+    const note=by('crx-installed-update-status');
+    note.textContent='Unable to check for updates. You can still open Orna.';
+    note.hidden=false;
+   }
    return;
   }
   release=await latest;

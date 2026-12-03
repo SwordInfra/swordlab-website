@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {initCrxInstall,fetchCrxRelease,ORNA_CRX_ID} from '../public/assets/orna-crx-install.js';
 
 const html=readFileSync(new URL('../public/products/orna/download/index.html',import.meta.url),'utf8');
-const release={id:'hmbfclcffagnfncehlkdmfmiocdnkkge',version:'0.0.57',url:'https://assets.swordlab.dev/orna/crx/releases/'+'b'.repeat(64)+'/Orna-0.0.57.crx'};
+const release={id:'hmbfclcffagnfncehlkdmfmiocdnkkge',version:'0.0.61',url:'https://assets.swordlab.dev/orna/crx/releases/'+'b'.repeat(64)+'/Orna-0.0.61.crx'};
 const profile='https://'+'c'.repeat(32)+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/profiles/Orna-edge.mobileconfig?X-Amz-Signature='+'d'.repeat(64)+'&X-Amz-Expires=600';
 const storageKey='orna-crx-install-v1';
 function element(dataset={}){
@@ -21,7 +21,7 @@ async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete}={}
   for(const b of section.matchAll(/<button\b[^>]*data-crx-go="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g))
    controls.push({step:m[1],label:b[2],el:element({crxGo:b[1]})});
  }
- const root=element();
+ const root=element({state:'loading'});
  root.querySelectorAll=selector=>({
   '[data-crx-step]':steps,
   '[data-crx-go]':controls.map(c=>c.el),
@@ -36,6 +36,7 @@ async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete}={}
  const view={storage,state:()=>root.dataset.state,download:()=>ids.get('crx-download-profile').click(),
   install:()=>ids.get('crx-install-link').click(),
   getStarted:()=>ids.get('crx-get-started').click(),openError:()=>ids.get('crx-open-error').hidden,
+  checkOpen:()=>ids.get('crx-check-open').click(),checkTitle:()=>ids.get('crx-loading-title').textContent,checkOpenHidden:()=>ids.get('crx-check-open').hidden,updateHidden:()=>ids.get('crx-open-update').hidden,doneHidden:()=>ids.get('crx-get-started').hidden,
   openUpdate:()=>ids.get('crx-open-update').click(),updateError:()=>ids.get('crx-update-open-error').hidden,updateTitle:()=>ids.get('crx-mismatch-title').textContent,updateText:()=>ids.get('crx-mismatch-text').textContent,updateAction:()=>ids.get('crx-open-update-label').textContent,legacyNote:()=>ids.get('crx-update-legacy').hidden,
   title:()=>ids.get('crx-done-title').textContent,action:()=>ids.get('crx-get-started-label').textContent,progressHidden:()=>ids.get('crx-progress').hidden,installedVersion:()=>ids.get('crx-installed-version').textContent,
   updateStatus:()=>ids.get('crx-installed-update-status')?.textContent,
@@ -150,16 +151,16 @@ test('outdated installation directs users to Orna Software Update and opens the 
  let openReply={opened:true};
  const runtime={sendMessage(id,message,reply){
   calls.push({id,type:message.type});
-  reply(message.type==='orna-crx-install-status'?{ready:true,version:'0.0.56',browser:'edge',id:release.id,channel:'crx'}:openReply);
+  reply(message.type==='orna-crx-install-status'?{ready:true,version:'0.0.60',browser:'edge',id:release.id,channel:'crx'}:openReply);
  }};
  const w=await wizard(new Map(),runtime);
  assert.equal(w.state(),'mismatch');
  assert.equal(w.updateTitle(),'An update is available');
- assert.match(w.updateText(),/Installed: 0.0.56 · Available: 0.0.57/);
+ assert.match(w.updateText(),/Installed: 0.0.60 · Available: 0.0.61/);
  assert.match(w.updateText(),/Settings → Software Update/);
  assert.equal(w.updateAction(),'Open Orna to update');
  assert.equal(w.progressHidden(),true);
- assert.equal(w.legacyNote(),false);
+ assert.equal(w.legacyNote(),true);
  await w.openUpdate();
  assert.deepEqual(calls.at(-1),{id:release.id,type:'orna-crx-open-library'});
  assert.equal(w.updateError(),true);
@@ -173,7 +174,7 @@ test('newer installation opens Orna without prompting a downgrade or update',asy
  const calls=[];
  const runtime={sendMessage(id,message,reply){
   calls.push(message.type);
-  reply(message.type==='orna-crx-install-status'?{ready:true,version:'0.0.58',browser:'edge',id:release.id,channel:'crx'}:{opened:true});
+  reply(message.type==='orna-crx-install-status'?{ready:true,version:'0.0.62',browser:'edge',id:release.id,channel:'crx'}:{opened:true});
  }};
  const w=await wizard(new Map(),runtime);
  assert.equal(w.state(),'mismatch');
@@ -193,7 +194,7 @@ test('installed Orna is usable immediately even while the release API is pending
  const runtime={sendMessage(id,msg,reply){calls.push(msg.type);reply(msg.type==='orna-crx-open-library'?{opened:true}:{ready:true,id:release.id,version:release.version,browser:'edge',channel:'crx'});}};
  const w=await wizard(new Map(),runtime,{fetchRelease:()=>response,beforeComplete:async view=>{
   await new Promise(r=>setImmediate(r));
-  try{assert.equal(view.state(),'done');assert.equal(view.title(),'Orna is installed');await view.getStarted();assert.equal(calls.at(-1),'orna-crx-open-library');}
+  try{assert.equal(view.state(),'loading');assert.equal(view.checkTitle(),'Checking for updates…');assert.equal(view.checkOpenHidden(),false);await view.checkOpen();assert.equal(calls.at(-1),'orna-crx-open-library');}
   finally{complete({ok:true,json:async()=>release});}
  }});
  assert.equal(w.state(),'done');
@@ -214,4 +215,27 @@ test('release check has a hard deadline including a stalled body and pins the pr
  assert.equal(release.id,ORNA_CRX_ID);
  const config=readFileSync(new URL('../wrangler.jsonc',import.meta.url),'utf8');
  assert.equal(config.match(/"ORNA_CRX_EXTENSION_ID":\s*"([a-p]{32})"/)?.[1],ORNA_CRX_ID);
+});
+
+
+test('0.0.58 never sends unsupported open message; 0.0.59 has no Software Update either',async()=>{
+ for(const version of ['0.0.58','0.0.59']){
+  const calls=[];
+  const runtime={sendMessage(id,msg,reply){calls.push(msg.type);reply({ready:true,id:release.id,version,browser:'edge',channel:'crx'});}};
+  const w=await wizard(new Map(),runtime);
+  assert.equal(w.state(),'mismatch');assert.equal(w.updateHidden(),true);
+  assert.equal(w.legacyNote(),false);assert.doesNotMatch(w.updateText(),/Software Update/);
+  await w.openUpdate();assert.deepEqual(calls,['orna-crx-install-status']);
+ }
+});
+test('delayed newer release goes directly from checking to mismatch without success flash',async()=>{
+ let complete;
+ const response=new Promise(r=>complete=r);
+ const runtime={sendMessage(id,msg,reply){reply({ready:true,id:release.id,version:'0.0.58',browser:'edge',channel:'crx'});}};
+ const w=await wizard(new Map(),runtime,{fetchRelease:()=>response,beforeComplete:async view=>{
+  await new Promise(r=>setImmediate(r));
+  try{assert.equal(view.state(),'loading');assert.equal(view.checkTitle(),'Checking for updates…');assert.equal(view.checkOpenHidden(),true);}
+  finally{complete({ok:true,json:async()=>release});}
+ }});
+ assert.equal(w.state(),'mismatch');assert.equal(w.updateHidden(),true);
 });

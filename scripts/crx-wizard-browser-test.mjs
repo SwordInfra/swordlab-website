@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {windowsAuthorizationFile,ORNA_CRX_ID} from '../public/assets/orna-crx-install.js';
 
-const id=ORNA_CRX_ID,version='0.0.57',hash='b'.repeat(64);
+const id=ORNA_CRX_ID,version='0.0.61',hash='b'.repeat(64);
 const release={id,version,url:'https://assets.swordlab.dev/orna/crx/releases/'+hash+'/Orna-'+version+'.crx'};
 const endpoint='**/api/products/orna/install/crx';
 const ua='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
@@ -24,7 +24,7 @@ export async function testCrxWizard(browser,url){
    packageCalls++;
    assert.equal(new URL(r.request().headers().referer).pathname,'/products/orna/download/');
    assert.equal(new URL(r.request().headers().referer).search,'');
-   return r.fulfill({status:200,headers:{'content-type':'application/x-chrome-extension','content-disposition':'attachment; filename=Orna-0.0.57.crx'},body:'test CRX'});
+   return r.fulfill({status:200,headers:{'content-type':'application/x-chrome-extension','content-disposition':'attachment; filename=Orna-0.0.61.crx'},body:'test CRX'});
   });
   await page.addInitScript(({kind,id,version,platform})=>{
    Object.defineProperty(navigator,'userAgentData',{value:{platform:platform==='windows'?'Windows':'macOS',mobile:false}});
@@ -138,9 +138,16 @@ export async function testCrxWizard(browser,url){
   assert.ok(await page.locator('#crx-done-description').isHidden());
   assert.ok(await page.locator('#crx-done-note').isHidden());
   await screenshot('done','already-installed');
-  await page.evaluate(()=>{window.setOrnaReply({version:'0.0.56'});sessionStorage.setItem('crx-test-reply',JSON.stringify(window.ornaReply));});
+  await page.evaluate(()=>{window.setOrnaReply({version:'0.0.60'});sessionStorage.setItem('crx-test-reply',JSON.stringify(window.ornaReply));});
   await page.reload();await step('mismatch').waitFor();
-  assert.match(await page.locator('#crx-mismatch-text').innerText(),/0\.0\.56/);
+  assert.match(await page.locator('#crx-mismatch-text').innerText(),/0\.0\.60/);
+  // An old installed version cannot receive the open-library message.
+  await page.evaluate(()=>{window.setOrnaReply({version:'0.0.58'});sessionStorage.setItem('crx-test-reply',JSON.stringify(window.ornaReply));});
+  await page.reload();await step('mismatch').waitFor();
+  assert.ok(await page.locator('#crx-open-update').isHidden());
+  assert.match(await page.locator('#crx-update-legacy').innerText(),/edge:\/\/extensions/);
+  assert.ok(await page.evaluate(()=>window.ornaCalls.every(c=>c.msg.type==='orna-crx-install-status')));
+  await page.evaluate(()=>{window.setOrnaReply({version:'0.0.60'});sessionStorage.setItem('crx-test-reply',JSON.stringify(window.ornaReply));});
   available=false;await page.reload();await step('done').waitFor();
   await page.getByText('Unable to check for updates.',{exact:false}).waitFor();
   await page.locator('#crx-get-started').click();
