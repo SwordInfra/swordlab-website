@@ -203,8 +203,9 @@ test('installation failure has one retry action and a consistent Back button', a
   assert.match(error,/<div class="crx-secondary"><button data-crx-go="authorization" type="button">← Back<\/button><\/div>/);
   assert.equal([...error.matchAll(/<button\b/g)].length,2);
   assert.doesNotMatch(error,/Check authorization|Check again|crx-retry/);
-  assert.match(error,/If retrying fails, restart Microsoft Edge/);
-  assert.match(error,/⌘Q/);
+  assert.match(error,/Make sure the Orna profile is installed and reload policies in Edge\./);
+  assert.match(error,/Make sure the authorization file completed successfully and reload policies in Edge\./);
+  assert.doesNotMatch(error,/restart|relaunch|⌘Q/i);
   assert.doesNotMatch(await read('assets/orna-crx-install.js'),/crx-retry/);
 });
 
@@ -226,6 +227,8 @@ test('profile approval offers a direct System Settings link and a manual fallbac
   assert.match(approval,/older macOS versions, search for Profiles/);
   const doc=await read('products/orna/documentation/index.html');
   assert.match(doc,/System Settings → General → Device Management/);
+  const installDoc=doc.slice(doc.indexOf('id="installation"'),doc.indexOf('<h3>Update Orna</h3>'));
+  assert.doesNotMatch(installDoc,/restart|relaunch|⌘Q/i);
 });
 
 test('download navigation is product-scoped and the new installation page has browser guidance', async () => {
