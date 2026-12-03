@@ -1,6 +1,7 @@
 import brandAssets,{fixturePage} from './brand-assets.mjs';
 import {crxInstallRelease} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
+import {privatePreviewRequest,previewBase} from './products/orna/private-preview.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
@@ -79,6 +80,16 @@ async function handle(request,env,ctx) {
     if(!env.AUTH_DB||!config)return error(503,'admin_unavailable');
     if(!await accessAllowed(request,config))return error(403,'access_required');
     if(path==='/admin/api'||path.startsWith('/admin/api/'))return adminRequest(request,env.AUTH_DB);
+    if(path===previewBase.slice(0,-1)||path.startsWith(previewBase)){
+      // Only the verified Access administrator can reach the preview. A
+      // separate verified SwordLab session is required for personal usage.
+      let userId=null;
+      if(path===previewBase+'subscription/'&&['GET','HEAD'].includes(request.method)&&env.BETTER_AUTH_SECRET?.length>=32){
+        const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
+        if(session?.user.emailVerified)userId=session.user.id;
+      }
+      return privatePreviewRequest(request,env,userId);
+    }
     if(!['GET','HEAD'].includes(request.method))return error(405,'method_not_allowed');
     if(path==='/admin'||path==='/admin/')return new Response(null,{status:302,headers:{Location:'/admin/orna/','Cache-Control':'no-store'}});
     const response=await env.ASSETS.fetch(request);

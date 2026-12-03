@@ -97,3 +97,15 @@ pointer if it still exists. Repeated runs are safe. The script exits nonzero
 on a missing object, unresolved sizes or a counter mismatch (apply mode).
 After migration 0011, the verification also includes committed cover bytes. Do not consider storage usage complete until the apply result reports
 `unknown: 0` and `mismatched: 0`.
+
+## Commercialization design preview
+
+The internal `/admin/orna/preview/` hub uses the existing admin Access
+application and Worker JWT validation. Its Pricing, Install and Subscription
+routes and stylesheet are Worker-rendered, not public static assets. They are
+read-only, private/no-store and noindex. Subscription can show actual storage
+and active record counts for the independently authenticated, verified SwordLab
+account, never arbitrary user IDs. Plan details are examples until commercial
+integration; no activation, billing, entitlement enforcement, or production
+data writes are implemented. Public commercialization remains disabled. See
+[preview instructions](../previews/orna-billing/README.md).

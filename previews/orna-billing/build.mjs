@@ -1,9 +1,9 @@
 import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import {pricing as pricingFragment,trial as trialFragment,subscription as subscriptionFragment,css as billingCss} from './content.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = new URL('../../public/', import.meta.url);
-const readFragment = name => readFile(new URL(name, import.meta.url), 'utf8');
 const css = '<link rel="stylesheet" href="/assets/orna-billing-preview.css">';
 const nav = '<a class="nav-pricing" href="/products/orna/pricing/">Pricing</a>';
 const navSubscription = '<a class="settings-nav-item" href="/console/orna/subscription/">Subscription</a>';
@@ -30,7 +30,7 @@ export async function buildBillingPreview() {
   }
   const installPath = 'products/orna/download/index.html';
   const install = await read(installPath);
-  const trial = await readFragment('install-trial.html');
+  const trial = trialFragment;
   // Render a stable, inert example of the final install step for design review.
   // The original installer and its authorization logic are not changed.
   const installPreview = install
@@ -45,7 +45,7 @@ export async function buildBillingPreview() {
     .replace('id="crx-install-link" class=', 'id="crx-install-link" aria-disabled="true" class=')
     .replace('data-crx-go="install-back"', 'data-crx-go="install-back" disabled');
   await write(installPath, style(replaceOnce(installPreview, /(<\/section>)(\s*<\/main>)/, '$1' + trial + '$2')));
-  let pricing = install.replace(/<main\b[\s\S]*?<\/main>/, await readFragment('pricing.html'));
+  let pricing = install.replace(/<main\b[\s\S]*?<\/main>/, pricingFragment);
   pricing = pricing.replace(/<script src="\/assets\/orna-crx-install[^"]*" type="module"><\/script>/, '')
     .replace(/<title>[^<]*<\/title>/, '<title>Orna Pricing - SwordLab</title>')
     .replace(/<link rel="canonical"[^>]*>/, '')
@@ -56,14 +56,14 @@ export async function buildBillingPreview() {
   const consolePage = await read(consolePath);
   const sidebar = html => replaceOnce(html, /(<nav aria-label="Orna settings">[\s\S]*?)(<\/nav>)/, '$1' + navDevices + navSubscription + '$2');
   await write(consolePath, style(sidebar(consolePage)));
-  let subscription = sidebar(consolePage).replace(/<main\b[\s\S]*?<\/main>/, await readFragment('subscription.html'))
+  let subscription = sidebar(consolePage).replace(/<main\b[\s\S]*?<\/main>/, subscriptionFragment)
     .replace(/<dialog\b[\s\S]*?<\/dialog>/, '')
     .replace(/<script type="module" src="\/assets\/orna-settings.js"><\/script>/, '')
     .replace(/<title>[^<]*<\/title>/, '<title>Orna Subscription - SwordLab</title>')
     .replace('href="/console/orna/" aria-current="page"', 'href="/console/orna/"')
     .replace('href="/console/orna/subscription/"', 'href="/console/orna/subscription/" aria-current="page"');
   await write('console/orna/subscription/index.html', style(subscription));
-  await write('assets/orna-billing-preview.css', await readFragment('billing.css'));
+  await write('assets/orna-billing-preview.css', billingCss);
   return output;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
