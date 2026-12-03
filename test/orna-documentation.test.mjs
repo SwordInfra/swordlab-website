@@ -46,3 +46,21 @@ test('documentation describes only current browser-managed installation and upda
   assert.match(doc,/browser checks for signed updates/);
   assert.match(doc,/Microsoft Edge on macOS or Windows/);
 });
+
+test('local PDF guide documents automatic source restoration, cloud-first reading and both storage switches',async()=>{
+  const doc=await read('products/orna/documentation/index.html');
+  const catalog=await read('assets/site-i18n-catalog.js');
+  const {runInNewContext}=await import('node:vm');
+  const context={};runInNewContext(catalog,context);
+  const section=doc.match(/<section id="pdf-storage"[\s\S]*?<\/section>/)[0];
+  assert.match(section,/Sync local PDFs for local files or Store online PDFs for online files/);
+  assert.match(section,/Orna opens the cloud copy first when available/);
+  assert.match(section,/original local file if accessible/);
+  assert.doesNotMatch(doc,/relink|Local PDF file upload is not available/i);
+  assert.doesNotMatch(await readFile(new URL('../docs/orna-library.md',import.meta.url),'utf8'),/must relink/);
+  const revised=[...section.matchAll(/<(?:p|li|figcaption)>([^<>]+)<\/(?:p|li|figcaption)>/g)].map(m=>m[1]);
+  for(const [locale,strings] of Object.entries(context.SwordLabTranslations)){
+    for(const key of revised)assert.ok(strings[key]&&strings[key]!==key,locale+': '+key);
+    for(const key of Object.keys(strings))assert.doesNotMatch(key,/relink|Local PDF file upload is not available/i);
+  }
+});

@@ -111,13 +111,13 @@
       </section>
       <section id="pdf-storage" class="guide-section">
         <h2>PDF storage</h2>
-        <p>Syncing reading records is different from saving the PDF file itself. For a saved online PDF, you can optionally keep a copy in Orna Cloud.</p>
-        <ol><li>Open <strong>Console → Orna → Cloud Sync</strong> and enable Orna Cloud.</li><li>Under <strong>PDF storage</strong>, enable <strong>Store online PDFs</strong>.</li><li>Choose <strong>Original URL</strong> or <strong>Cloud URL</strong> as your preferred PDF URL. Grant website content access in Orna if requested.</li></ol>
-        <figure class="guide-figure narrow"><img src="/assets/orna-guide/pdf-storage.svg" width="640" height="274" alt="PDF storage settings showing Sync local PDFs, Store online PDFs enabled, and Preferred PDF URL."><figcaption>Choose whether to keep online PDF copies and which URL to open.</figcaption></figure>
+        <p>Syncing reading records is different from saving the PDF file itself. You can optionally keep copies of local and online PDFs in Orna Cloud.</p>
+        <ol><li>Open Console → Orna → Cloud Sync and enable Orna Cloud.</li><li>Under PDF storage, enable Sync local PDFs for local files or Store online PDFs for online files.</li><li>For online PDFs, choose Original URL or Cloud URL as your preferred PDF URL. Grant the relevant file or website access in Orna if requested.</li></ol>
+        <figure class="guide-figure narrow"><img src="/assets/orna-guide/pdf-storage.svg" width="640" height="274" alt="PDF storage settings showing Sync local PDFs, Store online PDFs enabled, and Preferred PDF URL."><figcaption>Choose which PDF copies to keep and which URL to open for online PDFs.</figcaption></figure>
         <h3>Understand the cloud icon</h3>
-        <p>The cloud marker appears next to eligible online PDF links. It indicates the status of the PDF copy, not the reading status of the book.</p>
+        <p>The cloud marker appears next to eligible local and online PDF records. It indicates the status of the PDF copy, not the reading status of the book.</p>
         <figure class="guide-figure narrow"><img src="/assets/orna-guide/cloud-states.svg" width="640" height="124" alt="Four solid Orna Cloud icons: purple check for synced, purple arrows for syncing, purple with coral exclamation for failed, and gray for not synced."><figcaption>Hover over the icon for details. Click a failed icon to retry.</figcaption></figure>
-        <p>Local PDFs must be accessible on each device. If a local file cannot be opened after syncing or importing records, use <strong>More → Relink PDF</strong> to point to the same file on that device. Local PDF file upload is not available in the current extension; the Console may show the future option.</p>
+        <p>When your library syncs, Orna restores the original local PDF path. With Sync local PDFs enabled, Orna opens the cloud copy first when available, or the original local file if accessible. Without a cloud copy, you need access to the original file. No manual path entry is needed.</p>
       </section>
       <section id="backup" class="guide-section">
         <h2>Backup and restore</h2>
@@ -136,9 +136,9 @@
         <div class="guide-faq">
           <details><summary>Do I need to sign in?</summary><p>No. Use Orna locally without an account. Sign in only if you want Orna Cloud.</p></details>
           <details><summary>Why is a cover missing?</summary><p>Open Settings → Access permissions and grant the relevant website or local file access, then retry cover generation.</p></details>
-          <details><summary>Why can’t I open a local PDF?</summary><p>Enable Allow access to file URLs in your browser’s extension details. If the file was moved, relink it to its new location.</p></details>
+          <details><summary>Why can’t I open a local PDF?</summary><p>Enable Allow access to file URLs in your browser’s extension details. If the original path is unavailable, Orna can open a stored cloud copy. If neither is available, the record cannot be opened.</p></details>
           <details><summary>Why didn’t my PDF resume at the last page?</summary><p>Check that the PDF is saved and that the browser supports page capture. If you use Cloud Sync, check that both devices use the same account and sync has completed.</p></details>
-          <details><summary>Why is a PDF not stored in Orna Cloud?</summary><p>Check Store online PDFs in Console and website access permissions. If the icon indicates a failure, click it to retry.</p></details>
+          <details><summary>Why is a PDF not stored in Orna Cloud?</summary><p>Check Sync local PDFs or Store online PDFs in Console and the corresponding file or website access permissions. If the icon indicates a failure, click it to retry.</p></details>
           <details><summary>How do I update Orna?</summary><p>Edge checks for signed updates automatically. See the <a href="#installation">installation and update guide</a> for details. Export a backup before updating and do not uninstall the existing extension.</p></details>
         </div>
         <p>Still need help? <a href="mailto:dj@swordlab.dev">Contact SwordLab</a>.</p>
