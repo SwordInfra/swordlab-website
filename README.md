@@ -83,9 +83,11 @@ does not request elevation or install a companion app, and offers a removal
 file. A webpage cannot execute local commands or modify the registry itself.
 Windows may show download or execution warnings; do not bypass device policy.
 Other platforms show an unsupported state, without installation instructions.
-Both authorization paths (including skipping an existing authorization) now
-require refreshing Edge policies on `edge://policy` and confirming that the
-two Orna policies have status OK before exposing the native CRX download.
+On Windows the authorization file runs `gpupdate /target:user /force /wait:30`
+and checks the exact current-user values again before reporting completion.
+Windows users go directly to Install after authorization or skipping existing
+authorization. Manual `edge://policy` refresh remains available after failure.
+On macOS, authorization still requires manual policy refresh and confirmation.
 Browser restarts are only a failure fallback; normal installation does not
 require a restart. The website cannot inspect privileged browser pages.
 The Windows authorization CI also checks the effective policies in the same

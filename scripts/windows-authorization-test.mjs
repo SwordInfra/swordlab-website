@@ -60,14 +60,14 @@ function matchesPolicy(rows,name,expected){
  return row.source==='Platform'&&row.scope==='Current user'&&row.level==='Mandatory'&&row.status==='OK'&&Array.isArray(row.value)&&row.value.length===expected.length&&expected.every(x=>row.value.includes(x));
 }
 async function waitPolicy(page){
- const deadline=Date.now()+45000;
+ const deadline=Date.now()+3000;
  let rows;
  do{
   rows=await effectiveRows(page);
   if(matchesPolicy(rows,'ExtensionInstallSources',expectedSources)&&matchesPolicy(rows,'ExtensionInstallAllowlist',[id]))return rows;
   await new Promise(r=>setTimeout(r,500));
  }while(Date.now()<deadline);
- throw Error('Live Edge policy refresh not confirmed: '+JSON.stringify(rows));
+ throw Error('Live Edge policy refresh not confirmed at authorization completion: '+JSON.stringify(rows));
 }
 async function download(route,name){
  const r=await crxInstallRelease(new Request('https://swordlab.dev/api/products/orna/install/crx/windows/'+route),env);
@@ -75,7 +75,7 @@ async function download(route,name){
  await writeFile(join(dir,name),await r.text());
 }
 function run(name,expected){
- const r=spawnSync('cmd.exe',['/d','/c',name],{cwd:dir,encoding:'utf8',input:'\r\n',timeout:30000});
+ const r=spawnSync('cmd.exe',['/d','/c',name],{cwd:dir,encoding:'utf8',input:'\r\n',timeout:75000});
  console.log(r.stdout,r.stderr);
  assert.equal(r.status,expected,r.error?.message);
  return r.stdout;
@@ -97,7 +97,8 @@ try{
  assert.equal(s.status,0);assert.equal(a.status,0);
  for(const source of ['https://swordlab.dev/products/orna/download/*','https://assets.swordlab.dev/orna/crx/releases/*','https://'+account+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/releases/*'])assert.ok(s.stdout.includes(source));
  assert.ok(a.stdout.includes(id));
- await reload.click();
+ // Do not click Reload policies, reopen the page, or restart Edge: verify
+ // that the downloaded command itself notified the already-running browser.
  const effective=await waitPolicy(policy);
  assert.ok(!policy.isClosed());
  console.log('Live Edge policy refresh confirmed without restart:',JSON.stringify(effective));

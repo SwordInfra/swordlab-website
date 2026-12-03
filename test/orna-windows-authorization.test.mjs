@@ -82,3 +82,14 @@ test('Windows authorization download rejects HTTP errors, HTML, wrong filename a
   new Response(windowsAuthorizationFile({id:'d'.repeat(32),account},'apply'),{headers})
  ])await assert.rejects(()=>readWindowsAuthorization(response,metadata,'apply'));
 });
+
+test('Windows authorization automatically refreshes user policies before success, but removal does not',()=>{
+ const {apply,remove}=windowsAuthorizationCommands({id,account});
+ assert.match(apply,/gpupdate\.exe.*\/target:user \/force \/wait:30/);
+ assert.ok(apply.indexOf('gpupdate.exe')<apply.indexOf('Orna authorization complete.'));
+ assert.match(apply,/\$LASTEXITCODE -ne 0/);
+ assert.match(apply,/Start-Sleep -Seconds 6/);
+ assert.match(apply,/Exact.*policy.*Orna authorization complete/);
+ assert.doesNotMatch(apply,/\/logoff|\/boot|Stop-Process|Restart-Computer/);
+ assert.doesNotMatch(remove,/gpupdate/);
+});

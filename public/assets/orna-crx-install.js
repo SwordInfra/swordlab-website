@@ -57,6 +57,12 @@ export function windowsAuthorizationCommands({id,account}){
   "foreach($name in $policy.Keys){$path=$base+'\\'+$name;$machine=$lm.OpenSubKey($path);if($machine){$machine.Close();throw 'Existing machine policy. Ask your administrator.'};$parent=$lm.OpenSubKey($base);if($parent){$direct=$parent.GetValueNames() -contains $name;$parent.Close();if($direct){throw 'Conflicting machine policy.'}};$parent=$cu.OpenSubKey($base);if($parent){$direct=$parent.GetValueNames() -contains $name;$parent.Close();if($direct){throw 'Conflicting user policy.'}};$key=$cu.OpenSubKey($path);if($key){try{if(-not (Exact $key $policy[$name])){throw 'Conflicting existing Edge policy. No changes made.'}}finally{$key.Close()}}else{$pending+=$name}}",
   "$created=@()",
   "try{foreach($name in $pending){$path=$base+'\\'+$name;$existing=$cu.OpenSubKey($path);if($existing){$existing.Close();throw 'Policy changed during authorization.'};$key=$cu.CreateSubKey($path);$created+=$name;try{if($key.ValueCount -ne 0 -or $key.SubKeyCount -ne 0){throw 'Policy changed during authorization.'};for($i=0;$i -lt $policy[$name].Count;$i++){$key.SetValue([string]($i+1),$policy[$name][$i],[Microsoft.Win32.RegistryValueKind]::String)}}finally{$key.Close()}}}catch{foreach($name in $created){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){$safe=$key.SubKeyCount -eq 0;foreach($n in $key.GetValueNames()){$i=0;if(-not [int]::TryParse($n,[ref]$i) -or $i -lt 1 -or $i -gt $policy[$name].Count -or $key.GetValue($n) -cne $policy[$name][$i-1]){$safe=$false}};$key.Close();if($safe){$cu.DeleteSubKey($path,$false)}}};throw}",
+  "Write-Host 'Refreshing browser authorization...'",
+  "'N' | & (Join-Path ([Environment]::SystemDirectory) 'gpupdate.exe') /target:user /force /wait:30",
+  "if($LASTEXITCODE -ne 0){throw 'Policy refresh failed. Open edge://policy in Edge and click Reload policies before installing Orna.'}",
+  // Chromium policy reload is asynchronous and may settle for five seconds.
+  "Start-Sleep -Seconds 6",
+  "foreach($name in $policy.Keys){$key=$cu.OpenSubKey($base+'\\'+$name);try{if(-not (Exact $key $policy[$name])){throw 'Authorization changed during policy refresh. Ask your administrator.'}}finally{if($key){$key.Close()}}}",
   "Write-Host 'Orna authorization complete.'",
  ];
  const remove=[
@@ -155,7 +161,7 @@ export async function initCrxInstall(doc=document,win=window){
  const isWindows=platform==='windows';
 
  root.dataset.platform=platform||'unsupported';
- let release=null,installedVersion=null,state='loading',generation=0,profileBusy=false,authorizationFrom='download';
+ let release=null,installedVersion=null,state='loading',generation=0,profileBusy=false,authorizationFrom='download',installReturn='policy';
  by('crx-browser-name').textContent=browserName;
  by('crx-platform').textContent=os+(os==='macOS'?' · Apple silicon & Intel':'');
  by('crx-detected').hidden=!browser;
@@ -164,12 +170,20 @@ export async function initCrxInstall(doc=document,win=window){
  by('crx-profile-name').textContent=isWindows?'Orna-authorize.cmd':'Orna-edge.mobileconfig';
  by('crx-detected').textContent='✓ Detected';
  const persist=()=>{try{
-  if(release&&['approve','policy','install','verify'].includes(state))win.sessionStorage.setItem(key,JSON.stringify({state,browser,platform,id:release.id,version:release.version,authorizationFrom,policyConfirmed:state==='install'||state==='verify'}));
+  if(release&&['approve','policy','install','verify'].includes(state))win.sessionStorage.setItem(key,JSON.stringify({state,browser,platform,id:release.id,version:release.version,authorizationFrom,installReturn,policyConfirmed:state==='install'||state==='verify'}));
   else win.sessionStorage.removeItem(key);
  }catch{}};
  function show(next,{focus=true}={}){
-  // Only entering policy refresh from an authorization screen changes its return destination.
-  if(next==='policy'&&(state==='download'||state==='approve'))authorizationFrom=state;
+  // Windows uses the authorization command's automatic refresh on the normal
+  // route; the manual policy page remains a recovery route on both platforms.
+  if(next==='policy'&&(state==='download'||state==='approve')){
+   authorizationFrom=state;
+   if(isWindows)next='install';
+  }
+  if(next==='install'){
+   if(state==='download'||state==='approve'){authorizationFrom=state;installReturn='authorization';}
+   else if(state==='policy')installReturn='policy';
+  }
   state=next;generation++;
   const link=by('crx-install-link');
   if(state==='install'&&release)link.href=release.url;
@@ -262,7 +276,13 @@ export async function initCrxInstall(doc=document,win=window){
    by('crx-copy-policy').textContent='Copied';
   }catch{by('crx-copy-policy').textContent='Copy address';}
  });
- for(const el of root.querySelectorAll('[data-crx-go]'))el.addEventListener('click',()=>{if(release)show(el.dataset.crxGo==='authorization'?authorizationFrom:el.dataset.crxGo);});
+ for(const el of root.querySelectorAll('[data-crx-go]'))el.addEventListener('click',()=>{
+  if(!release)return;
+  const next=el.dataset.crxGo;
+  if(next==='authorization')show(authorizationFrom);
+  else if(next==='install-back')show(installReturn==='authorization'?authorizationFrom:'policy');
+  else show(next);
+ });
  by('crx-install-link').addEventListener('click',event=>{
   if(!release||state!=='install'){event.preventDefault();return;}
   // Preserve only the approved official path in the cross-origin referrer.
@@ -330,6 +350,7 @@ export async function initCrxInstall(doc=document,win=window){
   if(saved?.browser===browser&&saved.platform===platform&&saved.id===release.id&&saved.version===release.version){
    // Older sessions do not identify the authorization route. Return to its start.
    authorizationFrom=saved.authorizationFrom==='approve'?'approve':'download';
+   installReturn=isWindows&&saved.installReturn==='authorization'?'authorization':'policy';
    if(saved.state==='verify'&&saved.policyConfirmed===true){void verify();return;}
    if(saved.state==='install'&&saved.policyConfirmed===true){show('install');return;}
    if(['policy','install','verify'].includes(saved.state)){show('policy');return;}

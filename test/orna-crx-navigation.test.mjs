@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {initCrxInstall,fetchCrxRelease,ORNA_CRX_ID} from '../public/assets/orna-crx-install.js';
+import {initCrxInstall,fetchCrxRelease,ORNA_CRX_ID,windowsAuthorizationFile} from '../public/assets/orna-crx-install.js';
 
 const html=readFileSync(new URL('../public/products/orna/download/index.html',import.meta.url),'utf8');
 const release={id:'hmbfclcffagnfncehlkdmfmiocdnkkge',version:'0.0.64',url:'https://assets.swordlab.dev/orna/crx/releases/'+'b'.repeat(64)+'/Orna-0.0.64.crx'};
@@ -12,7 +12,7 @@ function element(dataset={}){
  return {dataset,hidden:false,classList:{toggle(){}},querySelector:()=>({focus(){}}),setAttribute(){},removeAttribute(name){delete this[name];},focus(){},remove(){},
   addEventListener:(name,fn)=>{listeners[name]=fn;},click:()=>listeners.click?.({preventDefault(){}})};
 }
-async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete}={}){
+async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete,platform="macos"}={}){
  const ids=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],element()]));
  const steps=[...html.matchAll(/data-crx-step="([^"]+)"/g)].map(m=>element({crxStep:m[1]}));
  const controls=[];
@@ -29,9 +29,11 @@ async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete}={}
   '[data-browser-name]':[]
  }[selector]);
  const doc={querySelector:()=>root,getElementById:id=>ids.get(id),createElement:()=>element(),body:{append(){}}};
- const win={chrome:runtime?{runtime}:undefined,navigator:{userAgent:'Mozilla/5.0 (Macintosh) Edg/158.0.0.0'},location:{search:'',hash:''},
+ const metadata=platform==='windows'?{...release,account:'c'.repeat(32)}:release;
+ const win={chrome:runtime?{runtime}:undefined,navigator:{userAgent:'Mozilla/5.0 ('+(platform==='windows'?'Windows NT 10.0':'Macintosh')+') Edg/158.0.0.0'},location:{search:'',hash:''},
+  URL:{createObjectURL:()=> 'blob:authorization',revokeObjectURL(){}},Blob,setTimeout:fn=>fn(),
   sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
-  fetch:async url=>url.endsWith('/profile/edge')?{ok:true,json:async()=>({url:profile})}:fetchRelease?fetchRelease():{ok:true,json:async()=>release}};
+  fetch:async url=>url.endsWith('/windows/authorize.cmd')?new Response(windowsAuthorizationFile(metadata,'apply'),{headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename="Orna-authorize.cmd"'}}):url.endsWith('/profile/edge')?{ok:true,json:async()=>({url:profile})}:fetchRelease?fetchRelease():{ok:true,json:async()=>metadata}};
  const pending=initCrxInstall(doc,win);
  const view={storage,state:()=>root.dataset.state,download:()=>ids.get('crx-download-profile').click(),
   install:()=>ids.get('crx-install-link').click(),
@@ -274,4 +276,26 @@ test('new versions open Software Update directly, not My Records',async()=>{
  assert.equal(w.state(),'mismatch');assert.equal(w.updateHidden(),false);
  await w.openUpdate();assert.deepEqual(calls,['orna-crx-install-status','orna-crx-open-update']);
  assert.equal(w.updateError(),true);
+});
+
+test('Windows authorization and skip advance straight to native install; back and refresh preserve the source',async()=>{
+ for(const skipped of [false,true]){
+  const w=await wizard(new Map(),undefined,{platform:'windows'});
+  if(skipped)w.go('Skip this step');else{await w.download();assert.equal(w.state(),'approve');w.go('Next');}
+  assert.equal(w.state(),'install');assert.equal(w.link().href,release.url);
+  const resumed=await wizard(w.storage,undefined,{platform:'windows'});
+  assert.equal(resumed.state(),'install');resumed.go('Back');
+  assert.equal(resumed.state(),skipped?'download':'approve');
+ }
+});
+test('Windows manual refresh is a failure-only recovery path and persists across reload',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const w=await wizard(new Map(),undefined,{platform:'windows'});
+ w.go('Skip this step');assert.equal(w.state(),'install');w.install();
+ for(let i=0;i<20;i++){await new Promise(r=>setImmediate(r));t.mock.timers.tick(1000);}
+ await new Promise(r=>setImmediate(r));assert.equal(w.state(),'error');
+ w.go('Try again');assert.equal(w.state(),'policy');assert.equal(w.link().href,undefined);
+ w.go('Policies are ready');assert.equal(w.state(),'install');
+ const resumed=await wizard(w.storage,undefined,{platform:'windows'});
+ resumed.go('Back');assert.equal(resumed.state(),'policy');resumed.go('Back');assert.equal(resumed.state(),'download');
 });
