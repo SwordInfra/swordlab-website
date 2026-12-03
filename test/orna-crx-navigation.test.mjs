@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {initCrxInstall} from '../public/assets/orna-crx-install.js';
+import {initCrxInstall,fetchCrxRelease,ORNA_CRX_ID} from '../public/assets/orna-crx-install.js';
 
 const html=readFileSync(new URL('../public/products/orna/download/index.html',import.meta.url),'utf8');
-const release={id:'a'.repeat(32),version:'0.0.57',url:'https://assets.swordlab.dev/orna/crx/releases/'+'b'.repeat(64)+'/Orna-0.0.57.crx'};
+const release={id:'hmbfclcffagnfncehlkdmfmiocdnkkge',version:'0.0.57',url:'https://assets.swordlab.dev/orna/crx/releases/'+'b'.repeat(64)+'/Orna-0.0.57.crx'};
 const profile='https://'+'c'.repeat(32)+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/profiles/Orna-edge.mobileconfig?X-Amz-Signature='+'d'.repeat(64)+'&X-Amz-Expires=600';
 const storageKey='orna-crx-install-v1';
 function element(dataset={}){
@@ -12,7 +12,7 @@ function element(dataset={}){
  return {dataset,hidden:false,classList:{toggle(){}},querySelector:()=>({focus(){}}),setAttribute(){},removeAttribute(){},focus(){},remove(){},
   addEventListener:(name,fn)=>{listeners[name]=fn;},click:()=>listeners.click?.({preventDefault(){}})};
 }
-async function wizard(storage=new Map(),runtime){
+async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete}={}){
  const ids=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],element()]));
  const steps=[...html.matchAll(/data-crx-step="([^"]+)"/g)].map(m=>element({crxStep:m[1]}));
  const controls=[];
@@ -31,14 +31,17 @@ async function wizard(storage=new Map(),runtime){
  const doc={querySelector:()=>root,getElementById:id=>ids.get(id),createElement:()=>element(),body:{append(){}}};
  const win={chrome:runtime?{runtime}:undefined,navigator:{userAgent:'Mozilla/5.0 (Macintosh) Edg/158.0.0.0'},location:{search:'',hash:''},
   sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
-  fetch:async url=>({ok:true,json:async()=>url.endsWith('/profile/edge')?{url:profile}:release})};
- await initCrxInstall(doc,win);
- return {storage,state:()=>root.dataset.state,download:()=>ids.get('crx-download-profile').click(),
+  fetch:async url=>url.endsWith('/profile/edge')?{ok:true,json:async()=>({url:profile})}:fetchRelease?fetchRelease():{ok:true,json:async()=>release}};
+ const pending=initCrxInstall(doc,win);
+ const view={storage,state:()=>root.dataset.state,download:()=>ids.get('crx-download-profile').click(),
   install:()=>ids.get('crx-install-link').click(),
   getStarted:()=>ids.get('crx-get-started').click(),openError:()=>ids.get('crx-open-error').hidden,
   openUpdate:()=>ids.get('crx-open-update').click(),updateError:()=>ids.get('crx-update-open-error').hidden,updateTitle:()=>ids.get('crx-mismatch-title').textContent,updateText:()=>ids.get('crx-mismatch-text').textContent,updateAction:()=>ids.get('crx-open-update-label').textContent,legacyNote:()=>ids.get('crx-update-legacy').hidden,
   title:()=>ids.get('crx-done-title').textContent,action:()=>ids.get('crx-get-started-label').textContent,progressHidden:()=>ids.get('crx-progress').hidden,installedVersion:()=>ids.get('crx-installed-version').textContent,
+  updateStatus:()=>ids.get('crx-installed-update-status')?.textContent,
   go(label){const c=controls.find(c=>c.step===root.dataset.state&&c.label.includes(label));assert.ok(c,'button '+label+' on '+root.dataset.state);return c.el.click();}};
+ if(beforeComplete)await beforeComplete(view);
+ await pending;return view;
 }
 
 test('skipping authorization returns directly to Authorize Orna',async()=>{
@@ -85,18 +88,18 @@ test('failed verification can retry or return to the actual authorization screen
   if(skipped)w.go('Skip this step');else{await w.download();w.go('Next');}
   w.install();
   for(let i=0;i<20;i++){
-   await Promise.resolve();await Promise.resolve();
+   await new Promise(r=>setImmediate(r));
    t.mock.timers.tick(1000);
   }
-  await Promise.resolve();await Promise.resolve();
+  await new Promise(r=>setImmediate(r));
   assert.equal(w.state(),'error');
   w.go('Try again');assert.equal(w.state(),'install');
   w.install();
   for(let i=0;i<20;i++){
-   await Promise.resolve();await Promise.resolve();
+   await new Promise(r=>setImmediate(r));
    t.mock.timers.tick(1000);
   }
-  await Promise.resolve();await Promise.resolve();
+  await new Promise(r=>setImmediate(r));
   assert.equal(w.state(),'error');
   w.go('Back');assert.equal(w.state(),skipped?'download':'approve');
  }
@@ -181,4 +184,34 @@ test('newer installation opens Orna without prompting a downgrade or update',asy
  assert.equal(w.progressHidden(),true);
  await w.openUpdate();
  assert.equal(calls.at(-1),'orna-crx-open-library');
+});
+
+
+test('installed Orna is usable immediately even while the release API is pending',async()=>{
+ let complete;const calls=[];
+ const response=new Promise(r=>complete=r);
+ const runtime={sendMessage(id,msg,reply){calls.push(msg.type);reply(msg.type==='orna-crx-open-library'?{opened:true}:{ready:true,id:release.id,version:release.version,browser:'edge',channel:'crx'});}};
+ const w=await wizard(new Map(),runtime,{fetchRelease:()=>response,beforeComplete:async view=>{
+  await new Promise(r=>setImmediate(r));
+  try{assert.equal(view.state(),'done');assert.equal(view.title(),'Orna is installed');await view.getStarted();assert.equal(calls.at(-1),'orna-crx-open-library');}
+  finally{complete({ok:true,json:async()=>release});}
+ }});
+ assert.equal(w.state(),'done');
+});
+test('release API failure never hides a verified installed extension',async()=>{
+ const runtime={sendMessage(id,msg,reply){reply(msg.type==='orna-crx-open-library'?{opened:true}:{ready:true,id:release.id,version:release.version,browser:'edge',channel:'crx'});}};
+ const w=await wizard(new Map(),runtime,{fetchRelease:async()=>({ok:false})});
+ assert.equal(w.state(),'done');assert.match(w.updateStatus(),/Unable to check for updates/);await w.getStarted();assert.equal(w.openError(),true);
+ const missing=await wizard(new Map(),undefined,{fetchRelease:async()=>({ok:false})});assert.equal(missing.state(),'unavailable');
+});
+
+
+test('release check has a hard deadline including a stalled body and pins the production identity',async()=>{
+ let signal;
+ const pending=fetchCrxRelease(async(_url,options)=>{signal=options.signal;return {ok:true,json:()=>new Promise(()=>{})};},false,{timeout:10});
+ assert.equal(await pending,null);assert.equal(signal.aborted,true);
+ assert.equal(await fetchCrxRelease(async()=>({ok:true,json:async()=>({...release,id:'b'.repeat(32)})}),false),null);
+ assert.equal(release.id,ORNA_CRX_ID);
+ const config=readFileSync(new URL('../wrangler.jsonc',import.meta.url),'utf8');
+ assert.equal(config.match(/"ORNA_CRX_EXTENSION_ID":\s*"([a-p]{32})"/)?.[1],ORNA_CRX_ID);
 });
