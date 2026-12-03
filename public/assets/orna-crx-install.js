@@ -1,3 +1,4 @@
+import {setCopy} from './site-copy.mjs';
 const BASE='https://assets.swordlab.dev/orna/crx/';
 const RELEASE_ENDPOINT='/api/products/orna/install/crx';
 // Public, stable signing identity; checked against the Worker configuration in CI.
@@ -58,9 +59,16 @@ export function windowsAuthorizationCommands({id,account}){
   "$created=@()",
   "try{foreach($name in $pending){$path=$base+'\\'+$name;$existing=$cu.OpenSubKey($path);if($existing){$existing.Close();throw 'Policy changed during authorization.'};$key=$cu.CreateSubKey($path);$created+=$name;try{if($key.ValueCount -ne 0 -or $key.SubKeyCount -ne 0){throw 'Policy changed during authorization.'};for($i=0;$i -lt $policy[$name].Count;$i++){$key.SetValue([string]($i+1),$policy[$name][$i],[Microsoft.Win32.RegistryValueKind]::String)}}finally{$key.Close()}}}catch{foreach($name in $created){$path=$base+'\\'+$name;$key=$cu.OpenSubKey($path);if($key){$safe=$key.SubKeyCount -eq 0;foreach($n in $key.GetValueNames()){$i=0;if(-not [int]::TryParse($n,[ref]$i) -or $i -lt 1 -or $i -gt $policy[$name].Count -or $key.GetValue($n) -cne $policy[$name][$i-1]){$safe=$false}};$key.Close();if($safe){$cu.DeleteSubKey($path,$false)}}};throw}",
   "Write-Host 'Refreshing browser authorization...'",
-  "'N' | & (Join-Path ([Environment]::SystemDirectory) 'gpupdate.exe') /target:user /force /wait:30",
-  "if($LASTEXITCODE -ne 0){throw 'Policy refresh failed. Open edge://policy in Edge and click Reload policies before installing Orna.'}",
-  // Chromium policy reload is asynchronous and may settle for five seconds.
+  // Chromium's native singleton command refreshes platform policies in the
+  // running instance. gpupdate alone did not refresh Edge in real Windows CI.
+  // Invoke only installed Edge binaries in our own session, and only pass the
+  // exact data-directory switch if the running instance uses a custom one.
+  "$q=[char]34",
+  "$paths=@([Environment]::GetFolderPath('ProgramFilesX86'),[Environment]::GetFolderPath('ProgramFiles'),[Environment]::GetFolderPath('LocalApplicationData')) | Where-Object {$_} | ForEach-Object {Join-Path $_ 'Microsoft\\Edge\\Application\\msedge.exe'}",
+  "$session=(Get-Process -Id $PID).SessionId",
+  "$browsers=@(Get-CimInstance Win32_Process | Where-Object {$_.Name -eq 'msedge.exe' -and $_.SessionId -eq $session -and $_.ExecutablePath -in $paths -and $_.CommandLine -and $_.CommandLine -notmatch '(?:^|\\s|Q)--type(?:=|\\s)'.Replace('Q',[string]$q)})",
+  "foreach($browser in $browsers){$refreshArgs='--refresh-platform-policy';$pattern='(?:^|\\s)(?:Q--user-data-dir=([^Q]+)Q|--user-data-dir=(?:Q([^Q]+)Q|([^\\sQ]+)))'.Replace('Q',[string]$q);if($browser.CommandLine -match $pattern){$dir=@($Matches[1],$Matches[2],$Matches[3]) | Where-Object {$_} | Select-Object -First 1;if($dir -notmatch '^[A-Za-z]:\\\\' -or $dir.EndsWith('\\')){throw 'Unsupported Edge profile path. Reload policies in Edge.'};$refreshArgs+=' --user-data-dir='+$q+$dir+$q}elseif($browser.CommandLine -match '--user-data-dir(?:=|\\s)'){throw 'Unable to identify Edge profile. Reload policies in Edge.'};if(-not (Get-Process -Id $browser.ProcessId -ErrorAction SilentlyContinue)){continue};Write-Host 'Refreshing running Edge instance...';$refresh=Start-Process -FilePath $browser.ExecutablePath -ArgumentList $refreshArgs -PassThru;if(-not $refresh.WaitForExit(20000) -or $refresh.ExitCode -ne 0){throw 'Edge policy refresh failed. Open edge://policy and click Reload policies.'}}",
+  // Policy application inside the browser is asynchronous.
   "Start-Sleep -Seconds 6",
   "foreach($name in $policy.Keys){$key=$cu.OpenSubKey($base+'\\'+$name);try{if(-not (Exact $key $policy[$name])){throw 'Authorization changed during policy refresh. Ask your administrator.'}}finally{if($key){$key.Close()}}}",
   "Write-Host 'Orna authorization complete.'",
@@ -162,13 +170,13 @@ export async function initCrxInstall(doc=document,win=window){
 
  root.dataset.platform=platform||'unsupported';
  let release=null,installedVersion=null,state='loading',generation=0,profileBusy=false,authorizationFrom='download',installReturn='policy';
- by('crx-browser-name').textContent=browserName;
- by('crx-platform').textContent=os+(os==='macOS'?' · Apple silicon & Intel':'');
+ setCopy(by('crx-browser-name'),browserName);
+ setCopy(by('crx-platform'),os==='macOS'?'macOS · Apple silicon & Intel':os);
  by('crx-detected').hidden=!browser;
  if(brand){by('crx-browser-logo').src='/assets/browser-'+brand+'.svg';by('crx-browser-logo').hidden=false;}else by('crx-generic-browser').hidden=false;
- for(const el of root.querySelectorAll('[data-browser-name]'))el.textContent=browserName;
+ for(const el of root.querySelectorAll('[data-browser-name]'))setCopy(el,browserName);
  by('crx-profile-name').textContent=isWindows?'Orna-authorize.cmd':'Orna-edge.mobileconfig';
- by('crx-detected').textContent='✓ Detected';
+ setCopy(by('crx-detected'),'✓ Detected');
  const persist=()=>{try{
   if(release&&['approve','policy','install','verify'].includes(state))win.sessionStorage.setItem(key,JSON.stringify({state,browser,platform,id:release.id,version:release.version,authorizationFrom,installReturn,policyConfirmed:state==='install'||state==='verify'}));
   else win.sessionStorage.removeItem(key);
@@ -204,13 +212,13 @@ export async function initCrxInstall(doc=document,win=window){
  }
  function verified(result,{alreadyInstalled=false}={}){
   installedVersion=result.version;
-  by('crx-installed-version').textContent='Version '+result.version+' · Verified';
-  by('crx-done-title').textContent=alreadyInstalled?'Orna is installed':'You’re all set!';
-  by('crx-get-started-label').textContent=alreadyInstalled?'Open Orna':'Get started';
+  setCopy(by('crx-installed-version'),'Version {0} · Verified',result.version);
+  setCopy(by('crx-done-title'),alreadyInstalled?'Orna is installed':'You’re all set!');
+  setCopy(by('crx-get-started-label'),alreadyInstalled?'Open Orna':'Get started');
   by('crx-done-description').hidden=alreadyInstalled;
   by('crx-get-started').hidden=!canOpen(result.version);
   by('crx-done-note').hidden=alreadyInstalled&&canOpen(result.version);
-  by('crx-done-note').textContent=canOpen(result.version)?'Pin Orna to your toolbar and start reading.':'Open Orna from your browser toolbar.';
+  setCopy(by('crx-done-note'),canOpen(result.version)?'Pin Orna to your toolbar and start reading.':'Open Orna from your browser toolbar.');
   by('crx-installed-update-status').hidden=true;
   show('done');
   if(alreadyInstalled)by('crx-progress').hidden=true;
@@ -218,9 +226,10 @@ export async function initCrxInstall(doc=document,win=window){
  function mismatch(result){
   installedVersion=result.version;
   const outdated=result.status==='outdated',legacy=outdated&&!canUpdate(result.version);
-  by('crx-mismatch-title').textContent=outdated?'An update is available':'A newer version is installed';
-  by('crx-mismatch-text').textContent='Installed: '+result.version+' · Available: '+release.version+'. '+(legacy?'Edge manages updates for this version.':outdated?'Open Orna and go to Settings → Software Update.':canOpen(result.version)?'Keep your installed version.':'Keep your installed version and open Orna from the browser toolbar.');
-  by('crx-open-update-label').textContent=outdated?'Open Orna to update':'Open Orna';
+  setCopy(by('crx-mismatch-title'),outdated?'An update is available':'A newer version is installed');
+  const statusCopy=legacy?'Installed: {0} · Available: {1}. Edge manages updates for this version.':outdated?'Installed: {0} · Available: {1}. Open Orna and go to Settings → Software Update.':canOpen(result.version)?'Installed: {0} · Available: {1}. Keep your installed version.':'Installed: {0} · Available: {1}. Keep your installed version and open Orna from the browser toolbar.';
+  setCopy(by('crx-mismatch-text'),statusCopy,result.version,release.version);
+  setCopy(by('crx-open-update-label'),outdated?'Open Orna to update':'Open Orna');
   by('crx-open-update').hidden=legacy||!canOpen(result.version);
   by('crx-update-legacy').hidden=!legacy;
   by('crx-update-open-error').hidden=true;
@@ -273,8 +282,8 @@ export async function initCrxInstall(doc=document,win=window){
  by('crx-copy-policy').addEventListener('click',async()=>{
   try{
    await win.navigator.clipboard.writeText('edge://policy');
-   by('crx-copy-policy').textContent='Copied';
-  }catch{by('crx-copy-policy').textContent='Copy address';}
+   setCopy(by('crx-copy-policy'),'Copied');
+  }catch{setCopy(by('crx-copy-policy'),'Copy address');}
  });
  for(const el of root.querySelectorAll('[data-crx-go]'))el.addEventListener('click',()=>{
   if(!release)return;
@@ -308,9 +317,9 @@ export async function initCrxInstall(doc=document,win=window){
  bindOpen('crx-open-update','crx-update-open-error','mismatch');
  by('crx-reload').addEventListener('click',()=>win.location.reload());
  if(!browser||win.navigator.brave){
-  by('crx-unsupported-title').textContent=platform?'Open this page in Microsoft Edge':'This device isn’t supported yet';
-  by('crx-unsupported-text').textContent=platform?'Use Microsoft Edge on this device to install Orna.':'Orna is currently available on Microsoft Edge for macOS and Windows.';
-  by('crx-unsupported-device').textContent=os==='This device'?'Unrecognized platform':os;
+  setCopy(by('crx-unsupported-title'),platform?'Open this page in Microsoft Edge':'This device isn’t supported yet');
+  setCopy(by('crx-unsupported-text'),platform?'Use Microsoft Edge on this device to install Orna.':'Orna is currently available on Microsoft Edge for macOS and Windows.');
+  setCopy(by('crx-unsupported-device'),os==='This device'?'Unrecognized platform':os);
   by('crx-unsupported-device').hidden=!!platform;
   by('crx-get-edge').hidden=!platform;
   show('unsupported',{focus:false});return;
@@ -328,8 +337,8 @@ export async function initCrxInstall(doc=document,win=window){
    // The pending state is not an installation success. Keep the existing
    // loading card until the release decision is final, with an optional
    // non-blocking open action for versions that implement it.
-   by('crx-loading-title').textContent='Checking for updates…';
-   by('crx-loading-text').textContent='Installed: '+installed.version;
+   setCopy(by('crx-loading-title'),'Checking for updates…');
+   setCopy(by('crx-loading-text'),'Installed: {0}',installed.version);
    by('crx-check-open').hidden=!canOpen(installed.version);
    release=await latest;
    if(release){
@@ -339,7 +348,7 @@ export async function initCrxInstall(doc=document,win=window){
    verified(installed,{alreadyInstalled:!completingInstall});
    if(!release){
     const note=by('crx-installed-update-status');
-    note.textContent='Unable to check for updates. You can still open Orna.';
+    setCopy(note,'Unable to check for updates. You can still open Orna.');
     note.hidden=false;
    }
    return;

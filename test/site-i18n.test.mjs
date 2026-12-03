@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {runInNewContext} from 'node:vm';
+const assets=new URL('../public/assets/',import.meta.url);
+const read=name=>readFile(new URL(name,assets),'utf8');
+test('four locale catalogs and browser fallback use stable preferences and interpolation',async()=>{
+  const values=new Map();
+  const context={navigator:{languages:['fr-FR','ja-JP']},localStorage:{getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)}};
+  runInNewContext(await read('site-i18n-catalog.js'),context);
+  runInNewContext(await read('site-i18n.js'),context);
+  const i=context.SwordLabI18n;
+  assert.equal(i.locale,'ja');
+  assert.equal(i.resolveLocale(['zh-Hant-HK']),'zh-TW');
+  assert.equal(i.resolveLocale(['zh-SG']),'zh-CN');
+  assert.equal(i.resolveLocale(['fr-FR']),'en');
+  assert.equal(i.t('Sign in'),'サインイン');
+  assert.equal(i.t('Account: {0}','<reader>'),'アカウント：<reader>');
+  i.setPreference('zh-TW');
+  assert.equal(i.locale,'zh-TW');
+  assert.equal(i.t('Sign in'),'登入');
+  assert.equal(i.t('Not a translation key'),'Not a translation key');
+  i.setPreference('zh-CN');
+  assert.equal(i.t('Sign in'),'登录');
+  i.setPreference('en');
+  assert.equal(i.t('Sign in'),'Sign in');
+  i.setPreference('auto');
+  assert.equal(i.locale,'ja');
+});
+test('all public product and account pages use the shared locale bootstrap',async()=>{
+  for(const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','account/index.html','console/index.html','console/orna/index.html','privacy/index.html']){
+    const html=await readFile(new URL('../public/'+page,import.meta.url),'utf8');
+    assert.match(html,/<script src="\/assets\/site-i18n-catalog.js"><\/script>/);
+    assert.match(html,/<script src="\/assets\/site-i18n.js"><\/script>/);
+    assert.match(html,/<script src="\/assets\/site-i18n-page.js"><\/script>/);
+  }
+});
+test('all translated catalogs cover the same strings and preserve placeholders',async()=>{
+  const context={};runInNewContext(await read('site-i18n-catalog.js'),context);
+  const catalogs=context.SwordLabTranslations;
+  const keys=Object.keys(catalogs['zh-CN']).sort();
+  const placeholders=s=>[...s.matchAll(/\{\d+\}/g)].map(m=>m[0]).sort();
+  for(const lang of ['zh-CN','zh-TW','ja']){
+    assert.deepEqual(Object.keys(catalogs[lang]).sort(),keys);
+    for(const key of keys){assert.ok(catalogs[lang][key],lang+': '+key);assert.deepEqual(placeholders(catalogs[lang][key]),placeholders(key),lang+': '+key);}
+  }
+});
+test('changing language updates existing bound state without replacing user content',async()=>{
+  const context={navigator:{language:'en'},document:{documentElement:{lang:'',dataset:{}}}};
+  runInNewContext(await read('site-i18n-catalog.js'),context);
+  runInNewContext(await read('site-i18n.js'),context);
+  const i=context.SwordLabI18n, status={isConnected:true}, user={textContent:'user@example.com'}, rich={isConnected:true,replaceChildren(...children){this.children=children;}};
+  i.bindText(status,'Saving…');i.bindRichText(rich,'Check {0} for your verification link. It expires in one hour.',user);
+  i.setPreference('ja');assert.equal(status.textContent,'保存中…');assert.equal(context.document.documentElement.lang,'ja');assert.equal(rich.children[1],user);
+  i.setPreference('zh-TW');assert.equal(status.textContent,'正在儲存…');assert.equal(rich.children[1],user);assert.equal(user.textContent,'user@example.com');
+  i.setPreference('en');assert.equal(status.textContent,'Saving…');
+});

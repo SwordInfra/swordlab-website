@@ -92,7 +92,10 @@ try{
  const before=await effectiveRows(policy);
  assert.ok(!matchesPolicy(before,'ExtensionInstallAllowlist',[id]),'authorization must start absent');
  console.log('Before authorization',JSON.stringify(before));
- assert.match(run('authorize.cmd',0),/Orna authorization complete/);
+ const beforePages=context.pages().length;
+ const output=run('authorize.cmd',0);
+ assert.match(output,/Refreshing running Edge instance/);
+ assert.match(output,/Orna authorization complete/);
  const s=reg('query',sources),a=reg('query',allow);
  assert.equal(s.status,0);assert.equal(a.status,0);
  for(const source of ['https://swordlab.dev/products/orna/download/*','https://assets.swordlab.dev/orna/crx/releases/*','https://'+account+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/releases/*'])assert.ok(s.stdout.includes(source));
@@ -101,6 +104,7 @@ try{
  // that the downloaded command itself notified the already-running browser.
  const effective=await waitPolicy(policy);
  assert.ok(!policy.isClosed());
+ assert.equal(context.pages().length,beforePages,'refresh must not open additional browser tabs');
  console.log('Live Edge policy refresh confirmed without restart:',JSON.stringify(effective));
  await context.close();context=null;
  run('authorize.cmd',0); // Idempotent.

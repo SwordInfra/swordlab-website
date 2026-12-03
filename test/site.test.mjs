@@ -315,3 +315,11 @@ test('installed version mismatch uses an Orna update handoff, not page reload',a
  assert.match(mismatch,/id="crx-update-legacy"[^>]*hidden/);
  assert.doesNotMatch(mismatch,/Check again|crx-check-update/);
 });
+
+test('product navigation retains the Install label when generated from the landing page', async () => {
+  const product=await read('products/orna/index.html');
+  const generator=await readFile(new URL('../scripts/build.mjs',import.meta.url),'utf8');
+  for(const [name,source] of [['product page',product],['build script',generator]]) {
+    assert.match(source,/class="nav-download"[^>]*>[\s\S]*?<\/svg>Install<\/a>/,name);
+  }
+});

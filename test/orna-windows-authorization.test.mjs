@@ -27,7 +27,7 @@ test('Windows authorization only constructs narrow current-user policy commands 
   assert.match(value,/ExtensionInstallAllowlist/);
   assert.ok(value.includes(id));
   for(const source of ['https://swordlab.dev/products/orna/download/*','https://assets.swordlab.dev/orna/crx/releases/*','https://'+account+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/releases/*'])assert.ok(value.includes(source));
-  assert.doesNotMatch(value,/Set-ExecutionPolicy|ExecutionPolicy Bypass|ExtensionInstallForcelist[^']*=[^;]|Invoke-WebRequest|Invoke-Expression|Start-Process/);
+  assert.doesNotMatch(value,/Set-ExecutionPolicy|ExecutionPolicy Bypass|ExtensionInstallForcelist[^']*=[^;]|Invoke-WebRequest|Invoke-Expression/);
  }
  assert.match(commands.apply,/conflicting/i);assert.match(commands.remove,/DeleteSubKey/);
  for(const bad of [{id:'evil;echo hi',account},{id,account:"a';whoami"},{id,account:'wrong'}])assert.throws(()=>windowsAuthorizationCommands(bad));
@@ -83,13 +83,16 @@ test('Windows authorization download rejects HTTP errors, HTML, wrong filename a
  ])await assert.rejects(()=>readWindowsAuthorization(response,metadata,'apply'));
 });
 
-test('Windows authorization automatically refreshes user policies before success, but removal does not',()=>{
+test('Windows authorization directly refreshes the existing Edge process before success',()=>{
  const {apply,remove}=windowsAuthorizationCommands({id,account});
- assert.match(apply,/gpupdate\.exe.*\/target:user \/force \/wait:30/);
- assert.ok(apply.indexOf('gpupdate.exe')<apply.indexOf('Orna authorization complete.'));
- assert.match(apply,/\$LASTEXITCODE -ne 0/);
+ assert.match(apply,/--refresh-platform-policy/);
+ assert.ok(apply.indexOf('--refresh-platform-policy')<apply.indexOf('Orna authorization complete.'));
+ assert.match(apply,/Get-CimInstance.*Win32_Process/);
+ assert.match(apply,/Start-Process -FilePath .* -ArgumentList .* -PassThru/);
+ assert.match(apply,/--user-data-dir=/);
+ assert.match(apply,/WaitForExit/);
  assert.match(apply,/Start-Sleep -Seconds 6/);
  assert.match(apply,/Exact.*policy.*Orna authorization complete/);
- assert.doesNotMatch(apply,/\/logoff|\/boot|Stop-Process|Restart-Computer/);
- assert.doesNotMatch(remove,/gpupdate/);
+ assert.doesNotMatch(apply,/gpupdate|\/logoff|\/boot|Stop-Process|Restart-Computer|--remote-debugging|--disable-/);
+ assert.doesNotMatch(remove,/refresh-platform-policy|Start-Process/);
 });

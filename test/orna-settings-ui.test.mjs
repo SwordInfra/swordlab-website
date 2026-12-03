@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {setCopy} from '../public/assets/site-copy.mjs';
 const read=path=>readFile(new URL('../public/'+path,import.meta.url),'utf8');
 const base={sync_mode:'off',sync_local_pdfs:false,store_online_pdfs:false,online_pdf_preference:'source'};
 const providers=['off','orna_cloud','google_drive','evernote'].map(mode=>({mode,available:['off','orna_cloud'].includes(mode)}));
@@ -24,8 +25,9 @@ async function setup(){
   const timers=new Map();let nextTimer=0;
   const setTimer=(fn,ms)=>{const id=++nextTimer;timers.set(id,{fn,ms});return id;};
   const clearTimer=id=>timers.delete(id);
-  const run=new Function('document','fetch','location','setTimeout','clearTimeout','return (async()=>{'+await read('assets/orna-settings.js')+'})()');
-  await run({getElementById:id=>nodes[id]},fetch,{replace(){throw Error('unexpected redirect');}},setTimer,clearTimer);
+  const source=(await read('assets/orna-settings.js')).replace(/^import \{setCopy\} from '\.\/site-copy\.mjs';\n/,'');
+  const run=new Function('document','fetch','location','setTimeout','clearTimeout','setCopy','return (async()=>{'+source+'})()');
+  await run({getElementById:id=>nodes[id]},fetch,{replace(){throw Error('unexpected redirect');}},setTimer,clearTimer,setCopy);
   const change=()=>form.onchange();
   return {nodes,posts,local,online,preference,change,timers,select(value){for(const r of radios)r.checked=r.value===value;change();}};
 }

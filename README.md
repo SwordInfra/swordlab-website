@@ -15,6 +15,10 @@ The SwordLab studio mark is a purple folded S with a luminous sword-like core, a
 
 The shared website violet palette lives in `public/assets/site.css`: the wordmark uses a theme-aware gradient, while interface accents, controls and decorative lighting use solid shades derived from the same palette. Both themes retain accessible text contrast. Product artwork and third-party marks keep their own colors.
 
+## Website languages
+
+The public site supports English, Simplified Chinese, Traditional Chinese and Japanese. The navigation language picker defaults to the browser preferences, falls back to English, and stores manual choices in browser local storage. Switching does not reload the page or reset forms or installation state. English source strings and translations are maintained in `public/assets/site-i18n-catalog.js`; use explicit copy bindings for dynamic application messages. The existing bilingual privacy policy and documentation screenshots remain unchanged.
+
 ## Products
 
 | Product | Client | Product page | Backend |
@@ -83,8 +87,9 @@ does not request elevation or install a companion app, and offers a removal
 file. A webpage cannot execute local commands or modify the registry itself.
 Windows may show download or execution warnings; do not bypass device policy.
 Other platforms show an unsupported state, without installation instructions.
-On Windows the authorization file runs `gpupdate /target:user /force /wait:30`
-and checks the exact current-user values again before reporting completion.
+On Windows the authorization file sends Edge the native
+`--refresh-platform-policy` command for running instances in the current
+session and checks the exact current-user values before reporting completion.
 Windows users go directly to Install after authorization or skipping existing
 authorization. Manual `edge://policy` refresh remains available after failure.
 On macOS, authorization still requires manual policy refresh and confirmation.
