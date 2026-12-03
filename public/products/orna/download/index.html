@@ -138,7 +138,9 @@
         <div data-crx-step="mismatch" class="crx-step" hidden>
           <h2 id="crx-mismatch-title" tabindex="-1">An update is available</h2>
           <p id="crx-mismatch-text"></p>
-          <button id="crx-check-update" class="primary crx-primary" type="button">Check again <span aria-hidden="true">→</span></button>
+          <button id="crx-open-update" class="primary crx-primary" type="button"><span id="crx-open-update-label">Open Orna to update</span> <span aria-hidden="true">→</span></button>
+          <p id="crx-update-open-error" class="crx-error crx-note" role="alert" hidden>Unable to open Orna. Open it from your browser toolbar.</p>
+          <p id="crx-update-legacy" class="crx-note" hidden>Older versions without Software Update are updated automatically by Edge.</p>
         </div>
         <div data-crx-step="unavailable" class="crx-step crx-centered" hidden>
           <h2 tabindex="-1">Installation temporarily unavailable</h2>

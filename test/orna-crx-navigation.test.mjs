@@ -36,6 +36,7 @@ async function wizard(storage=new Map(),runtime){
  return {storage,state:()=>root.dataset.state,download:()=>ids.get('crx-download-profile').click(),
   install:()=>ids.get('crx-install-link').click(),
   getStarted:()=>ids.get('crx-get-started').click(),openError:()=>ids.get('crx-open-error').hidden,
+  openUpdate:()=>ids.get('crx-open-update').click(),updateError:()=>ids.get('crx-update-open-error').hidden,updateTitle:()=>ids.get('crx-mismatch-title').textContent,updateText:()=>ids.get('crx-mismatch-text').textContent,updateAction:()=>ids.get('crx-open-update-label').textContent,legacyNote:()=>ids.get('crx-update-legacy').hidden,
   title:()=>ids.get('crx-done-title').textContent,action:()=>ids.get('crx-get-started-label').textContent,progressHidden:()=>ids.get('crx-progress').hidden,installedVersion:()=>ids.get('crx-installed-version').textContent,
   go(label){const c=controls.find(c=>c.step===root.dataset.state&&c.label.includes(label));assert.ok(c,'button '+label+' on '+root.dataset.state);return c.el.click();}};
 }
@@ -138,4 +139,46 @@ test('resuming an in-flight installation retains the first-install success view'
  assert.equal(w.title(),'You’re all set!');
  assert.equal(w.action(),'Get started');
  assert.equal(w.progressHidden(),false);
+});
+
+
+test('outdated installation directs users to Orna Software Update and opens the extension',async()=>{
+ const calls=[];
+ let openReply={opened:true};
+ const runtime={sendMessage(id,message,reply){
+  calls.push({id,type:message.type});
+  reply(message.type==='orna-crx-install-status'?{ready:true,version:'0.0.56',browser:'edge',id:release.id,channel:'crx'}:openReply);
+ }};
+ const w=await wizard(new Map(),runtime);
+ assert.equal(w.state(),'mismatch');
+ assert.equal(w.updateTitle(),'An update is available');
+ assert.match(w.updateText(),/Installed: 0.0.56 · Available: 0.0.57/);
+ assert.match(w.updateText(),/Settings → Software Update/);
+ assert.equal(w.updateAction(),'Open Orna to update');
+ assert.equal(w.progressHidden(),true);
+ assert.equal(w.legacyNote(),false);
+ await w.openUpdate();
+ assert.deepEqual(calls.at(-1),{id:release.id,type:'orna-crx-open-library'});
+ assert.equal(w.updateError(),true);
+ openReply={ready:false};
+ await w.openUpdate();
+ assert.equal(w.updateError(),false);
+ assert.equal(w.state(),'mismatch');
+});
+
+test('newer installation opens Orna without prompting a downgrade or update',async()=>{
+ const calls=[];
+ const runtime={sendMessage(id,message,reply){
+  calls.push(message.type);
+  reply(message.type==='orna-crx-install-status'?{ready:true,version:'0.0.58',browser:'edge',id:release.id,channel:'crx'}:{opened:true});
+ }};
+ const w=await wizard(new Map(),runtime);
+ assert.equal(w.state(),'mismatch');
+ assert.equal(w.updateTitle(),'A newer version is installed');
+ assert.equal(w.updateAction(),'Open Orna');
+ assert.doesNotMatch(w.updateText(),/Software Update|Check again/);
+ assert.equal(w.legacyNote(),true);
+ assert.equal(w.progressHidden(),true);
+ await w.openUpdate();
+ assert.equal(calls.at(-1),'orna-crx-open-library');
 });

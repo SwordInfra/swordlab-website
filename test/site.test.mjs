@@ -304,3 +304,14 @@ test('successful installation Get started opens Orna itself',async()=>{
  assert.doesNotMatch(done,/href="[^"]*documentation/);
  assert.match(done,/id="crx-open-error"[^>]*hidden/);
 });
+
+
+test('installed version mismatch uses an Orna update handoff, not page reload',async()=>{
+ const html=await read('products/orna/download/index.html');
+ const mismatch=html.slice(html.indexOf('data-crx-step="mismatch"'),html.indexOf('data-crx-step="unavailable"'));
+ assert.match(mismatch,/id="crx-open-update"/);
+ assert.match(mismatch,/Open Orna to update/);
+ assert.match(mismatch,/id="crx-update-open-error"[^>]*hidden/);
+ assert.match(mismatch,/id="crx-update-legacy"[^>]*hidden/);
+ assert.doesNotMatch(mismatch,/Check again|crx-check-update/);
+});

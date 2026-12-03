@@ -83,6 +83,10 @@ does not request elevation or install a companion app, and offers a removal
 file. A webpage cannot execute local commands or modify the registry itself.
 Windows may show download or execution warnings; do not bypass device policy.
 Other platforms show an unsupported state, without installation instructions.
+When an installed CRX is older than the published release, the Install page
+opens Orna and directs users to Settings → Software Update rather than
+repeating installation or refreshing the page. Versions without that feature
+continue to receive browser-managed updates.
 Both supported platforms share the same immutable CRX and exact runtime
 verification. No account, developer mode, legacy installer or folder picker
 is required. The Windows Server 2025 native Edge acceptance passed
