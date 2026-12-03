@@ -271,7 +271,10 @@ try {
     await page.waitForURL('**/products/orna/documentation/',{waitUntil:'load'});
     await page.locator('#installation').waitFor({state:'visible'});
     assert.ok(await page.getByText('The page automatically detects your system and shows only the relevant instructions.',{exact:false}).isVisible());
-    assert.ok(await page.getByText('No companion app is installed.',{exact:false}).isVisible());
+    assert.equal(await page.getByText(/companion app|unpacked extension|developer mode|native host|legacy installer/i).count(),0);
+    assert.ok(await page.getByText('Your browser checks for signed updates and installs them.',{exact:false}).isVisible());
+    assert.ok(await page.getByText('Windows authorization file',{exact:true}).isVisible());
+    assert.ok(await page.getByText('Download Profile',{exact:true}).isVisible());
     await assertNavigationFits();
     assert.ok(await page.getByRole('heading',{name:'Documentation',exact:true}).isVisible());
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'guide overflow '+width);
