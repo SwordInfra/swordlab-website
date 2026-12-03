@@ -42,19 +42,29 @@ async function expectedKey(userId,p){
   const type=p.kind==='category'?'category':p.source;
   return base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(JSON.stringify(['orna-library-v1',userId,type,identity])))));
 }
+// Keep per-field operation times outside the identity/payload contract.
+const editableFields=p=>p?.kind==='category'?['name']:p?.kind==='record'?['title','category_id','reading_status']:[];
+function validFieldTimes(p,t){
+  return p!==null&&t&&typeof t==='object'&&!Array.isArray(t)&&
+    Object.entries(t).every(([field,time])=>editableFields(p).includes(field)&&Number.isSafeInteger(time)&&time>0);
+}
+function serializeTimes(t){
+  return t===undefined?null:JSON.stringify(Object.fromEntries(Object.entries(t).sort(([a],[b])=>a.localeCompare(b))));
+}
+const changeFields=['key','payload','base_revision','mutation_id'];
 async function validChange(userId,c){
-  return exact(c,['key','payload','base_revision','mutation_id'])&&validKey(c.key)&&validCounter(c.base_revision)&&validUUID(c.mutation_id)&&validPayload(c.payload)&&
+  return (exact(c,changeFields)||exact(c,[...changeFields,'field_times'])&&validFieldTimes(c.payload,c.field_times))&&validKey(c.key)&&validCounter(c.base_revision)&&validUUID(c.mutation_id)&&validPayload(c.payload)&&
     (c.payload===null||(encoder.encode(serialize(c.payload)).length<=MAX_PAYLOAD&&c.key===await expectedKey(userId,c.payload)));
 }
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const error=(status,code)=>json({error:code},status);
 const disabled=()=>error(409,'sync_mode_inactive');
 const stateStatement=(db,userId)=>db.prepare('SELECT consent_version,sequence FROM orna_library_state WHERE user_id=?').bind(userId);
-const columns='record_key AS key,payload,revision,sequence,mutation_id,updated_at';
+const columns='record_key AS key,payload,revision,sequence,mutation_id,updated_at,field_times';
 const metadataColumns=',(SELECT page_count FROM orna_pdf_metadata m WHERE m.user_id=orna_library.user_id AND m.record_key=orna_library.record_key) AS page_count,(SELECT cover_key FROM orna_pdf_metadata m WHERE m.user_id=orna_library.user_id AND m.record_key=orna_library.record_key) AS cover_key';
 const select=(db,userId,key)=>db.prepare('SELECT '+columns+metadataColumns+' FROM orna_library WHERE user_id=? AND record_key=?').bind(userId,key);
 const enabled=result=>result.results[0]?.sync_mode==='orna_cloud';
-const deserialize=row=>{if(!row)return null;const {page_count,cover_key,...rest}=row;return {...rest,payload:row.payload===null?null:JSON.parse(row.payload),...(page_count||cover_key?{pdf_metadata:publicMetadata(row)}:{})};};
+const deserialize=row=>{if(!row)return null;const {page_count,cover_key,...rest}=row;return {...rest,payload:row.payload===null?null:JSON.parse(row.payload),field_times:row.field_times===null?null:JSON.parse(row.field_times),...(page_count||cover_key?{pdf_metadata:publicMetadata(row)}:{})};};
 function accessError(mode,state){
   if(!enabled(mode))return disabled();
   if(!state)return error(403,'library_consent_required');
@@ -101,22 +111,22 @@ export async function libraryRequest(db,userId,op,body,now=Date.now()){
       WHERE user_id=? AND sequence<?
       AND EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')`)
       .bind(userId,MAX_REVISION,userId),
-    db.prepare(`INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at,pdf_generation)
-      SELECT ?,?,?,1,sequence,?,?,? FROM orna_library_state
+    db.prepare(`INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at,pdf_generation,field_times)
+      SELECT ?,?,?,1,sequence,?,?,?,? FROM orna_library_state
       WHERE user_id=? AND sequence<?
         AND EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
         AND (EXISTS (SELECT 1 FROM orna_library WHERE user_id=? AND record_key=?)
          OR (?=0 AND ? IS NOT NULL AND (SELECT COUNT(*) FROM orna_library WHERE user_id=?)<?))
       ON CONFLICT(user_id,record_key) DO UPDATE SET
         payload=excluded.payload,revision=orna_library.revision+1,sequence=excluded.sequence,
-        mutation_id=excluded.mutation_id,updated_at=excluded.updated_at,
+        mutation_id=excluded.mutation_id,updated_at=excluded.updated_at,field_times=excluded.field_times,
         pdf_generation=CASE WHEN orna_library.payload IS NULL OR excluded.payload IS NULL
           OR json_extract(orna_library.payload,'$.title') IS NOT json_extract(excluded.payload,'$.title')
           OR json_extract(orna_library.payload,'$.url') IS NOT json_extract(excluded.payload,'$.url')
           THEN excluded.pdf_generation ELSE COALESCE(NULLIF(orna_library.pdf_generation,''),orna_library.mutation_id) END
       WHERE orna_library.revision=? AND orna_library.mutation_id<>excluded.mutation_id
         AND orna_library.revision<?`)
-      .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,userId,MAX_REVISION,userId,userId,c.key,c.base_revision,serialize(c.payload),userId,MAX_ROWS,c.base_revision,MAX_REVISION),
+      .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,serializeTimes(c.field_times),userId,MAX_REVISION,userId,userId,c.key,c.base_revision,serialize(c.payload),userId,MAX_ROWS,c.base_revision,MAX_REVISION),
     select(db,userId,c.key)
   ]);
   const [mode,stateResult,...results]=await db.batch([modeStatement(db,userId),stateStatement(db,userId),...statements]);
@@ -124,7 +134,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now()){
   if(failure)return failure;
   return json({results:body.changes.map((c,i)=>{
     const row=results[i*3+2].results[0]||null;
-    const applied=row?.mutation_id===c.mutation_id&&row.payload===serialize(c.payload)&&row.revision===c.base_revision+1;
+    const applied=row?.mutation_id===c.mutation_id&&row.payload===serialize(c.payload)&&row.revision===c.base_revision+1&&row.field_times===serializeTimes(c.field_times);
     return {key:c.key,status:applied?'applied':!row&&c.base_revision===0&&c.payload!==null?'quota':'conflict',record:deserialize(row)};
   })});
 }
