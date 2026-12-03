@@ -1,12 +1,13 @@
 // Run the actual HTTP-generated command files only on a disposable Windows CI runner.
 import assert from 'node:assert/strict';
 import {execFileSync,spawnSync,spawn} from 'node:child_process';
-import {mkdtemp,writeFile,rm,mkdir,readFile} from 'node:fs/promises';
+import {mkdtemp,writeFile,rm,mkdir,readFile,appendFile} from 'node:fs/promises';
 import {existsSync,openSync,closeSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
 import {runAuthorizationProcess} from './authorization-process.mjs';
+import {qualifySilentRefresh} from './silent-refresh-result.mjs';
 import {crxInstallRelease} from '../src/products/orna/crx-install.mjs';
 import {windowsAuthorizationCommands} from '../public/assets/orna-crx-install.js';
 import {downloadEnv,downloadObject} from '../test/fixtures/download-signing.mjs';
@@ -25,7 +26,7 @@ assert.ok(missing(sources)&&missing(allow),'runner already has policy; refusing 
 const dir=await mkdtemp(join(tmpdir(),'orna-auth-'));
 const evidence=join(process.cwd(),'artifacts','windows-authorization');
 await mkdir(evidence,{recursive:true});
-let context,browser,child;
+let context,browser,child,edgeExecutable;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const profileDir=join(dir,'edge-profile');
 // Mirror the successful Orna #174 desktop startup: launch the genuine
@@ -40,6 +41,7 @@ async function launchEdge(){
  const executable=[process.env['ProgramFiles(x86)'],process.env.ProgramFiles,process.env.LOCALAPPDATA]
   .filter(Boolean).map(base=>join(base,'Microsoft','Edge','Application','msedge.exe')).find(existsSync);
  assert.ok(executable,'installed Edge executable missing');
+ edgeExecutable=executable;
  const log=openSync(join(evidence,'browser.log'),'a');
  try{
   child=spawn(executable,['--user-data-dir='+profileDir,'--remote-debugging-port=0','--no-first-run','--no-default-browser-check','--enable-logging=stderr','--vmodule=policy_loader_win=2,async_policy_loader=2','about:blank'],{stdio:['ignore',log,log]});
@@ -201,6 +203,88 @@ async function run(name,expected){
  assert.doesNotMatch(String(r.stdout)+String(r.stderr),/Press any key|FullyQualifiedErrorId|CategoryInfo\s*:/i,'no blocking pause or raw PowerShell stack');
  return r.stdout;
 }
+// Research only: the published authorization command is unchanged. Use
+// the exact registry writer without its UI refresh, and observe a policy tab
+// opened by CI BEFORE the experiment. Never click Reload Policies.
+const probe=process.env.ORNA_SILENT_REFRESH_PROBE;
+const probeModes=['registry-only','gpupdate','refresh-policy-ex','native-switch','native-switch-no-window','registry-existing-parent'];
+async function silentRefreshProbe(mode){
+ assert.ok(probeModes.includes(mode),'unknown silent refresh probe');
+ const rootExisted=!missing(root);
+ if(mode==='registry-existing-parent'&& !rootExisted)assert.equal(reg('add',root,'/f').status,0);
+ const parentAtStartup=!missing(root);
+ try{
+  await launchEdge();
+  const policy=await context.newPage();
+  await policy.goto('edge://policy/');
+  await policy.getByRole('button',{name:/reload policies/i}).waitFor({timeout:15000});
+  const before=await snapshot(policy,'probe-before');
+  assert.ok(!before.some(row=>['ExtensionInstallSources','ExtensionInstallAllowlist'].includes(row.name)));
+  // Keep the normal installation tab active, with the observer in background.
+  const install=await context.newPage();
+  await install.goto('about:blank');
+  await install.bringToFront();
+  const originalPid=browserProcessId(), originalPages=new Set(context.pages());
+  const created=[],newTargets=[];
+  const observer=await browser.newBrowserCDPSession();
+  await observer.send('Target.setDiscoverTargets',{discover:true});
+  const initialTargets=new Set((await observer.send('Target.getTargets')).targetInfos.map(t=>t.targetId));
+  const started=Date.now();
+  observer.on('Target.targetCreated',({targetInfo:t})=>{
+   if(t.type==='page'&&!initialTargets.has(t.targetId))newTargets.push({id:t.targetId,url:t.url,elapsedMs:Date.now()-started});
+  });
+  context.on('page',page=>{const record={url:page.url(),elapsedMs:Date.now()-started};created.push(record);page.on('framenavigated',frame=>{if(frame===page.mainFrame())record.url=frame.url();});});
+  const writer=windowsAuthorizationCommands({id,account}).apply;
+  const write=await runAuthorizationProcess('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-Command',writer],{timeout:20000});
+  assert.ifError(write.error);assert.equal(write.status,0,write.stderr);
+  assert.ok(!missing(sources)&&!missing(allow));
+  // Capture the state immediately after writing, before the candidate.
+  const afterWrite=await effectiveRows(policy);
+  let invocation=null;
+  if(mode==='gpupdate'){
+   invocation=await runAuthorizationProcess('gpupdate.exe',['/target:user','/force','/wait:30'],{timeout:40000});
+  }else if(mode==='refresh-policy-ex'){
+   const cmd=`Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class OrnaPolicy { [DllImport("userenv.dll", SetLastError=true)] public static extern bool RefreshPolicyEx(bool machine, uint options); }'; if(-not [OrnaPolicy]::RefreshPolicyEx($false,1)){throw [ComponentModel.Win32Exception]::new([Runtime.InteropServices.Marshal]::GetLastWin32Error())}; Write-Output 'RefreshPolicyEx returned true'`;
+   invocation=await runAuthorizationProcess('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-Command',cmd],{timeout:30000});
+  }else if(mode.startsWith('native-switch')){
+   // Direct argv, exact profile directory, no PowerShell quoting or shell.
+   const args=['--user-data-dir='+profileDir,'--refresh-platform-policy'];
+   if(mode==='native-switch-no-window')args.push('--no-startup-window');
+   invocation=await runAuthorizationProcess(edgeExecutable,args,{timeout:25000});
+  }
+  const deadline=Date.now()+30000;
+  let rows,policyReadyAt=null;
+  do{
+   rows=await effectiveRows(policy);
+   if(ready(rows)){policyReadyAt=Date.now()-started;break;}
+   await sleep(500);
+  }while(Date.now()<deadline);
+  // Observe late unwanted tabs as well. No production command ever uses CDP.
+  await sleep(2000);
+  const finalRows=await snapshot(policy,'probe-after');
+  const unchanged=browserProcessId()===originalPid&&context.pages().length===originalPages.size&&[...originalPages].every(p=>!p.isClosed());
+  const verdict=qualifySilentRefresh({policyReady:ready(finalRows),sameProcessAndTabs:unchanged,newPages:created,newTargets,invocation,alreadyReady:ready(afterWrite)});
+  const {qualified}=verdict;
+  const result={mode,edgeVersion:browser.version(),parentAtStartup,afterWrite,invocation:invocation&&{status:invocation.status,stdout:invocation.stdout,stderr:invocation.stderr,error:invocation.error?.message},policyReadyAt,rows:finalRows,newPages:created,newTargets,sameProcessAndTabs:unchanged,...verdict};
+  await observer.detach();
+  await writeFile(join(evidence,'probe-result.json'),JSON.stringify(result,null,2));
+  console.log('SILENT_REFRESH_RESULT',JSON.stringify(result));
+  if(process.env.GITHUB_STEP_SUMMARY)await appendFile(process.env.GITHUB_STEP_SUMMARY,'### '+mode+'\n\n'+(qualified?'Candidate qualifies':'Candidate does NOT qualify')+'\n\n- Parent existed at startup: '+parentAtStartup+'\n- Policy ready in ms: '+(policyReadyAt??'not observed')+'\n- Newly created pages: '+created.length+'\n- Original process and tabs preserved: '+unchanged+'\n\n');
+  // A completed negative experiment is evidence, not a production approval.
+ }finally{
+  if(child)await stopEdge();
+  for(const k of [sources,allow])if(!missing(k))execFileSync('reg.exe',['delete',k,'/f'],{stdio:'ignore'});
+  // Only remove the empty parent we created on this disposable runner.
+  if(!rootExisted&&!missing(root)){
+   const r=reg('query',root);
+   if(r.status===0&&r.stdout.trim()=== 'HKEY_CURRENT_USER\\SOFTWARE\\Policies\\Microsoft\\Edge')reg('delete',root,'/f');
+  }
+  await rm(dir,{recursive:true,force:true});
+ }
+}
+if(probe){
+ await silentRefreshProbe(probe);
+}else{
 try{
  await download('authorize.cmd','authorize.cmd');await download('remove.cmd','remove.cmd');
  // A real branded Edge instance must be running before the registry changes.
@@ -280,4 +364,6 @@ try{
  // Keys were verified absent on this disposable runner before this test.
  for(const k of [sources,allow])if(!missing(k))execFileSync('reg.exe',['delete',k,'/f'],{stdio:'ignore'});
  await rm(dir,{recursive:true,force:true});
+}
+
 }
