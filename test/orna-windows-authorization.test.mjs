@@ -93,10 +93,16 @@ test('Windows authorization invokes Edge policy UI in a temporary window after r
  const refreshIndex=lines.findIndex(line=>line.includes(refresh));
  const verifyIndex=lines.findIndex(line=>line.includes(verify));
  assert.ok(writeIndex>=0&&refreshIndex>writeIndex&&verifyIndex>refreshIndex);
+ assert.match(lines[refreshIndex],/powershell\.exe" -Mta -NoLogo/);
+ assert.ok(/^[\x00-\x7f]*$/.test(body),'authorization file must remain ASCII across Windows code pages');
  assert.match(refresh,/UIAutomationClient,UIAutomationTypes/);
  assert.match(refresh,/reload-policies/);
  assert.match(refresh,/export-policies/);
  assert.match(refresh,/ControlTree/);
+ assert.match(refresh,/AutomationElement\]::FromHandle/);
+ assert.match(refresh,/SendKeys\('edge:\/\/policy\/'\)/);
+ assert.match(refresh,/SendKeys\('\{F6\}'\)/);
+ assert.match(refresh,/PolicyDocument/);
  assert.match(refresh,/Reload Policies.*Reload policies|Reload Policies/);
  assert.match(refresh,/Policy UIA controls/);
  assert.match(refresh,/PolicyAddress/);
