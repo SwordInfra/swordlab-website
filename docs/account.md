@@ -46,13 +46,16 @@ is necessary. Product settings remain in the Console.
 The Orna client (Microsoft Edge MV3) opens the hosted account page with
 `client_id`, the exact `https://<extension-id>.chromiumapp.org/swordlab`
 redirect, random state, and an S256 PKCE challenge. The user signs in and
-explicitly approves the connection. The server checks the extension ID format, exact callback, session, verified
-email and same-origin POST, then returns a two-minute code. During development,
-there is no official extension ID allowlist. The consent page uses concise
-product-facing copy and does not claim the installation identity was verified.
-Restore official store ID checks
-under [issue #22](https://github.com/SwordInfra/swordlab-website/issues/22)
-after Edge store approval and before wider public availability.
+explicitly approves the connection. The server checks the official production
+CRX ID (`ORNA_CRX_EXTENSION_ID`), exact callback, session, verified email and
+same-origin POST, then returns a two-minute code. Unapproved IDs are rejected at
+authorization, exchange and every session lookup (including PDF reader tickets).
+Previously issued credentials for other IDs are invalid immediately; their
+stored hashes expire normally. The allowlist is not cryptographic attestation of
+client code and does not replace PKCE or account authorization. Existing direct
+R2 signed URLs remain subject to their original short expiry. No D1 migration is
+required. Local tests may configure their own ID against isolated test bindings;
+production never allows arbitrary development IDs.
 Codes are hashed in D1 and consumed atomically, only with the matching client,
 redirect and verifier.
 
@@ -93,15 +96,16 @@ Production activation checklist:
 3. Configure independent `BETTER_AUTH_SECRET` (at least 32 characters) and
    `TURNSTILE_SECRET_KEY` with `npx wrangler secret put <name>`.
    Never log or commit their values.
-4. During development, no extension ID configuration is necessary. Restore
-   official Edge store ID allowlisting in authorization, token exchange
-   and session validation after store approval ([issue #22](https://github.com/SwordInfra/swordlab-website/issues/22)).
+4. Verify `ORNA_CRX_EXTENSION_ID` matches the Orna production signing public
+   key and release identity. Missing or malformed configuration fails closed.
+   Before deployment, coordinate protected production acceptance to use the
+   approved ID, not the retired upgrade fixture ID.
 5. Deploy the reviewed main branch with `npm run build && npx wrangler deploy`.
    Confirm `/api/account/config` reports account and registration availability
    and `/api/auth/get-session` returns an unauthenticated session response.
 6. Register using an owner-designated mailbox and verify actual delivery,
    resend, welcome email and password recovery. Test browser-extension
-   authorization with real store IDs. Preview tests simulate email delivery
+   authorization with the official signed CRX ID. Preview tests simulate email delivery
    and Turnstile; they do not establish live delivery.
 
 For alternate deployments, `npm run configure:auth -- <database-uuid> <site-key>` generates an ignored configuration file containing

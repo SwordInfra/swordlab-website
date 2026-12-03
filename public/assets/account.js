@@ -125,6 +125,7 @@ $('authorize').onclick=async()=>{
   }catch(error){
     const copy={
       invalid_request:'Invalid Orna sign-in request. Restart sign-in from the extension.',
+      unapproved_extension:'This extension is not approved. Install Orna from the official website and try again.',
       sign_in_required:'Your session expired. Sign in again.',
       account_unavailable:'The account service is temporarily unavailable. Please try again.'
     };
