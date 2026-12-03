@@ -1,0 +1,169 @@
+// Paddle sandbox only; this module never writes real subscription or trial state.
+import {plans} from './billing.mjs';
+
+export const paddleSandboxBase='/admin/orna/preview/paddle/';
+export const paddleSandboxWebhook='/api/orna/sandbox/paddle/webhook';
+const origin='https://swordlab.dev';
+const api='https://sandbox-api.paddle.com';
+const headers={'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
+const json=(body,status=200)=>Response.json(body,{status,headers});
+const error=(status,code)=>json({error:code},status);
+const id=(value,prefix)=>typeof value==='string'&&value.startsWith(prefix+'_')&&/^[A-Za-z0-9_]{4,100}$/.test(value);
+const validKey=env=>typeof env.PADDLE_SANDBOX_API_KEY==='string'&&env.PADDLE_SANDBOX_API_KEY.startsWith('pdl_sdbx_apikey_');
+const validToken=env=>typeof env.PADDLE_SANDBOX_CLIENT_TOKEN==='string'&&/^test_[A-Za-z0-9_-]+$/.test(env.PADDLE_SANDBOX_CLIENT_TOKEN);
+const priceIds=env=>({plus:env.PADDLE_SANDBOX_PLUS_PRICE_ID,pro:env.PADDLE_SANDBOX_PRO_PRICE_ID});
+const validPrices=env=>{const p=priceIds(env);return id(p.plus,'pri')&&id(p.pro,'pri')&&p.plus!==p.pro;};
+const validSecret=env=>typeof env.PADDLE_SANDBOX_WEBHOOK_SECRET==='string'&&env.PADDLE_SANDBOX_WEBHOOK_SECRET.length>=16;
+const configured=env=>validKey(env)&&validToken(env)&&validPrices(env)&&validSecret(env);
+const encoder=new TextEncoder();
+
+async function paddle(env,path,method='GET',body,transport=fetch){
+  if(!validKey(env))throw Error('sandbox_configuration');
+  const response=await transport(api+path,{method,redirect:'error',headers:{Authorization:'Bearer '+env.PADDLE_SANDBOX_API_KEY,'Content-Type':'application/json','Paddle-Version':'1'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(4000)});
+  if(!response.ok)throw Error('sandbox_provider_unavailable');
+  const result=await response.json();
+  if(!result.data||typeof result.data!=='object')throw Error('sandbox_provider_response');
+  return result.data;
+}
+function view(row){
+  if(!row)return null;
+  return {requested_plan:row.requested_plan,transaction_id:row.transaction_id,status:row.status,plan:row.plan,period_end_at:row.period_end_at,cancel_at_period_end:!!row.cancel_at_period_end,
+    effective_plan:row.status==='active'&&row.period_start_at<=Date.now()&&Date.now()<row.period_end_at?row.plan:'free'};
+}
+const readCheckout=(env,userId)=>env.AUTH_DB.prepare('SELECT * FROM orna_paddle_sandbox_checkout WHERE user_id=?').bind(userId).first();
+export async function sandboxStatus(env,userId){
+  return {environment:'sandbox',ready:configured(env),configuration:{api_key:validKey(env),client_token:validToken(env),prices:validPrices(env),webhook_secret:validSecret(env)},checkout:view(await readCheckout(env,userId))};
+}
+export async function createSandboxCheckout(env,userId,plan,transport=fetch){
+  if(!configured(env))throw Error('sandbox_configuration');
+  if(!['plus','pro'].includes(plan))throw Error('invalid_plan');
+  let existing=await readCheckout(env,userId);
+  if(existing){
+    if(existing.requested_plan!==plan||existing.subscription_id)throw Error('existing_checkout');
+    if(!existing.transaction_id)throw Error('checkout_creation_unresolved');
+    return {transaction_id:existing.transaction_id};
+  }
+  const price=priceIds(env)[plan];
+  const catalog=await paddle(env,'/prices/'+price,'GET',undefined,transport);
+  if(catalog.id!==price||catalog.status!=='active'||catalog.unit_price?.currency_code!=='USD'||catalog.unit_price?.amount!==String(plans[plan].monthly_price_usd_cents)||catalog.billing_cycle?.interval!=='month'||catalog.billing_cycle?.frequency!==1||catalog.trial_period!==null)throw Error('sandbox_price_mismatch');
+  const attempt=crypto.randomUUID();
+  const reservation=await env.AUTH_DB.prepare(`INSERT INTO orna_paddle_sandbox_checkout(user_id,attempt_id,requested_plan,created_at)
+    SELECT id,?,?,? FROM user WHERE id=? AND emailVerified=1 ON CONFLICT(user_id) DO NOTHING`).bind(attempt,plan,Date.now(),userId).run();
+  if(reservation.meta.changes!==1)throw Error('existing_checkout');
+  // A timeout is ambiguous: retain the reservation for administrator review.
+  // Never issue a second transaction automatically after an uncertain creation.
+  const transaction=await paddle(env,'/transactions','POST',{items:[{price_id:price,quantity:1}],collection_mode:'automatic',currency_code:'USD',custom_data:{orna_sandbox_attempt:attempt},checkout:{url:origin+paddleSandboxBase}},transport);
+  if(!id(transaction.id,'txn'))throw Error('sandbox_provider_response');
+  const saved=await env.AUTH_DB.prepare("UPDATE orna_paddle_sandbox_checkout SET transaction_id=?,status='awaiting_payment' WHERE user_id=? AND attempt_id=? AND transaction_id IS NULL").bind(transaction.id,userId,attempt).run();
+  if(saved.meta.changes!==1)throw Error('checkout_creation_unresolved');
+  return {transaction_id:transaction.id};
+}
+export async function verifyPaddleSignature(raw,header,secret,now=Date.now()){
+  if(!header||header.length>4096||!secret)return false;
+  const parts=header.split(';').map(p=>p.trim());
+  const timestamps=parts.filter(p=>p.startsWith('ts=')).map(p=>p.slice(3));
+  if(timestamps.length!==1||!/^\d{1,12}$/.test(timestamps[0]))return false;
+  const ts=timestamps[0],seconds=Number(ts);
+  if(Math.abs(Math.floor(now/1000)-seconds)>300)return false;
+  const sigs=parts.filter(p=>p.startsWith('h1=')).map(p=>p.slice(3)).filter(p=>/^[0-9a-f]{64}$/i.test(p));
+  if(!sigs.length||sigs.length>8)return false;
+  const prefix=encoder.encode(ts+':'),message=new Uint8Array(prefix.length+raw.length);
+  message.set(prefix);message.set(raw,prefix.length);
+  const key=await crypto.subtle.importKey('raw',encoder.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+  for(const sig of sigs){
+    const bytes=Uint8Array.from(sig.match(/../g),x=>parseInt(x,16));
+    if(await crypto.subtle.verify('HMAC',key,bytes,message))return true;
+  }
+  return false;
+}
+async function boundedBody(request,max){
+  const reader=request.body?.getReader();
+  if(!reader)throw Error('body_required');
+  const chunks=[];let length=0;
+  while(true){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>max){await reader.cancel();throw Error('body_too_large');}chunks.push(value);}
+  const result=new Uint8Array(length);let offset=0;for(const chunk of chunks){result.set(chunk,offset);offset+=chunk.length;}return result;
+}
+const events=new Set(['transaction.completed','subscription.created','subscription.activated','subscription.updated','subscription.past_due','subscription.canceled','subscription.paused','subscription.resumed','subscription.trialing']);
+function normalizeSubscription(sub,env,subscriptionId,customerId){
+  if(sub.id!==subscriptionId||sub.customer_id!==customerId||sub.currency_code!=='USD'||sub.collection_mode!=='automatic')throw Error('sandbox_subscription_mismatch');
+  if(!Array.isArray(sub.items)||sub.items.length!==1||sub.items[0].quantity!==1)throw Error('sandbox_items_mismatch');
+  const plan=Object.keys(priceIds(env)).find(p=>priceIds(env)[p]===sub.items[0].price?.id);
+  if(!plan||!['active','past_due','canceled','paused','trialing'].includes(sub.status))throw Error('sandbox_subscription_state');
+  const updated=Date.parse(sub.updated_at),start=sub.current_billing_period?Date.parse(sub.current_billing_period.starts_at):null,end=sub.current_billing_period?Date.parse(sub.current_billing_period.ends_at):null;
+  if(!Number.isSafeInteger(updated)||updated<0||(sub.current_billing_period&&(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||end<=start))||(sub.status==='active'&&start===null))throw Error('sandbox_subscription_period');
+  return {plan,status:sub.status,updated,start,end,cancel:sub.scheduled_change?.action==='cancel'?1:0};
+}
+export async function processSandboxWebhook(request,env,transport=fetch){
+  if(new URL(request.url).origin!==origin)return error(403,'invalid_origin');
+  if(request.method!=='POST')return error(405,'method_not_allowed');
+  if(!configured(env)||!env.AUTH_DB)return error(503,'sandbox_configuration');
+  let raw;try{raw=await boundedBody(request,256*1024);}catch{return error(400,'invalid_body');}
+  if(!await verifyPaddleSignature(raw,request.headers.get('Paddle-Signature'),env.PADDLE_SANDBOX_WEBHOOK_SECRET))return error(401,'invalid_signature');
+  let event;try{event=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));}catch{return error(400,'invalid_body');}
+  if(!id(event?.event_id,'evt')||!event.data||typeof event.event_type!=='string')return error(400,'invalid_event');
+  if(!events.has(event.event_type))return json({ok:true,ignored:true});
+  const db=env.AUTH_DB;
+  try{
+    if(await db.prepare('SELECT 1 FROM orna_paddle_sandbox_events WHERE event_id=?').bind(event.event_id).first())return json({ok:true,duplicate:true});
+    let checkout,subscriptionId,customerId;
+    if(event.event_type==='transaction.completed'){
+      if(!id(event.data.id,'txn'))return error(400,'invalid_event');
+      checkout=await db.prepare('SELECT * FROM orna_paddle_sandbox_checkout WHERE transaction_id=?').bind(event.data.id).first();
+      if(!checkout)return json({ok:true,ignored:true});
+      // Initial binding is based on the stored server-created transaction,
+      // not the event's custom data or a customer-supplied account ID.
+      const tx=await paddle(env,'/transactions/'+event.data.id,'GET',undefined,transport);
+      if(tx.id!==checkout.transaction_id||tx.status!=='completed'||tx.collection_mode!=='automatic'||tx.currency_code!=='USD'||tx.custom_data?.orna_sandbox_attempt!==checkout.attempt_id||!Array.isArray(tx.items)||tx.items.length!==1||tx.items[0].price?.id!==priceIds(env)[checkout.requested_plan]||tx.items[0].quantity!==1||!id(tx.customer_id,'ctm')||!id(tx.subscription_id,'sub'))throw Error('sandbox_transaction_mismatch');
+      subscriptionId=tx.subscription_id;customerId=tx.customer_id;
+    }else{
+      if(!id(event.data.id,'sub'))return error(400,'invalid_event');
+      checkout=await db.prepare('SELECT * FROM orna_paddle_sandbox_checkout WHERE subscription_id=?').bind(event.data.id).first();
+      // subscription.created may arrive before transaction.completed. The
+      // latter reads current provider state, so early events cannot grant access.
+      if(!checkout)return json({ok:true,ignored:true});
+      subscriptionId=checkout.subscription_id;customerId=checkout.customer_id;
+    }
+    if(checkout.subscription_id&&checkout.subscription_id!==subscriptionId||checkout.customer_id&&checkout.customer_id!==customerId)throw Error('sandbox_identity_mismatch');
+    const sub=normalizeSubscription(await paddle(env,'/subscriptions/'+subscriptionId,'GET',undefined,transport),env,subscriptionId,customerId);
+    // Atomic snapshot + receipt. Provider update time fences off older
+    // concurrent reads; a duplicate receipt is harmless.
+    await db.batch([
+      db.prepare(`UPDATE orna_paddle_sandbox_checkout SET subscription_id=?,customer_id=?,plan=?,status=?,period_start_at=?,period_end_at=?,provider_updated_at=?,cancel_at_period_end=?
+        WHERE user_id=? AND attempt_id=? AND (subscription_id IS NULL OR subscription_id=?) AND (customer_id IS NULL OR customer_id=?)
+        AND (provider_updated_at IS NULL OR provider_updated_at<?)
+        AND NOT EXISTS (SELECT 1 FROM orna_paddle_sandbox_events WHERE event_id=?)`).bind(subscriptionId,customerId,sub.plan,sub.status,sub.start,sub.end,sub.updated,sub.cancel,checkout.user_id,checkout.attempt_id,subscriptionId,customerId,sub.updated,event.event_id),
+      db.prepare('INSERT INTO orna_paddle_sandbox_events(event_id,received_at) VALUES (?,?) ON CONFLICT DO NOTHING').bind(event.event_id,Date.now())
+    ]);
+    return json({ok:true});
+  }catch{return error(503,'sandbox_reconciliation_unavailable');}
+}
+const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Orna · Paddle Sandbox</title><link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="${paddleSandboxBase}sandbox.css"><script defer src="https://cdn.paddle.com/paddle/v2/paddle.js"></script><script defer src="${paddleSandboxBase}sandbox.js"></script></head><body><main class="sandbox"><a href="/admin/orna/preview/">← Commercialization preview</a><header><img src="/assets/orna.png" alt="" width="40" height="40"><h1>Paddle Sandbox</h1></header><p class="notice">Test payments only. Production entitlements never change.</p><p id="configuration" role="status">Checking configuration…</p><section class="plans"><article><h2>Orna Plus</h2><p><strong>$5</strong> / month</p><button data-plan="plus" disabled>Test Plus checkout</button></article><article><h2>Orna Pro</h2><p><strong>$10</strong> / month</p><button data-plan="pro" disabled>Test Pro checkout</button></article></section><section><h2>Sandbox subscription</h2><p id="state" aria-live="polite">—</p><button id="refresh">Refresh status</button></section><div class="paddle-frame"></div><p id="message" role="status"></p></main></body></html>`;
+const css=`.sandbox{max-width:800px;margin:48px auto;padding:0 20px 48px}.sandbox header{display:flex;align-items:center;gap:14px}.sandbox h1{font-size:30px}.sandbox .notice{padding:12px 16px;border:1px solid #9372d9;border-radius:8px}.sandbox .plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.sandbox article,.sandbox section:not(.plans){padding:20px;border:1px solid #8886;border-radius:12px;margin:12px 0}.sandbox button{background:#7653c5;color:white;padding:10px 16px;border:0;border-radius:8px;font:inherit;cursor:pointer}.sandbox button:disabled{opacity:.45;cursor:not-allowed}.sandbox strong{font-size:28px}.sandbox .paddle-frame{margin-top:20px}@media(max-width:600px){.sandbox .plans{grid-template-columns:1fr}}`;
+const js=`(()=>{const root=${JSON.stringify(paddleSandboxBase)},by=id=>document.getElementById(id),buttons=[...document.querySelectorAll('[data-plan]')];let initialized=false;
+async function get(path,opts){const r=await fetch(root+path,{credentials:'same-origin',...opts});const data=await r.json();if(!r.ok)throw Error(data.error||'Request failed');return data;}
+async function refresh(){try{const data=await get('status');by('configuration').textContent=data.ready?'Sandbox configured.': 'Missing or invalid configuration: '+Object.entries(data.configuration).filter(([,v])=>!v).map(([k])=>k).join(', ');const s=data.checkout;by('state').textContent=s?s.status+' · '+s.effective_plan.toUpperCase()+' (sandbox only)':'No sandbox checkout yet';for(const b of buttons)b.disabled=!data.ready||!!(s&&(s.requested_plan!==b.dataset.plan||!s.transaction_id||!['awaiting_payment'].includes(s.status)));}catch(e){by('configuration').textContent=e.message==='sign_in_required'?'Sign in to SwordLab, then return here.':e.message;}}
+for(const b of buttons)b.addEventListener('click',async()=>{for(const x of buttons)x.disabled=true;try{const data=await get('checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({plan:b.dataset.plan})});if(!initialized){if(!window.Paddle)throw Error('Paddle.js unavailable');history.replaceState(null,'',root);Paddle.Environment.set('sandbox');Paddle.Initialize({token:data.client_token,eventCallback:e=>{if(e.name==='checkout.completed'){by('message').textContent='Test payment submitted. Refresh after the verified webhook arrives.';refresh();}}});initialized=true;}Paddle.Checkout.open({transactionId:data.transaction_id,settings:{displayMode:'inline',frameTarget:'paddle-frame',frameInitialHeight:450,frameStyle:'width:100%; min-width:312px; background-color:transparent; border:none;'}});by('message').textContent='Use Paddle sandbox test payment details only.';}catch(e){by('message').textContent=e.message;}finally{refresh();}});
+by('refresh').addEventListener('click',refresh);refresh();})();`;
+export async function sandboxPageRequest(request,env,userId,transport=fetch){
+  const path=new URL(request.url).pathname;
+  if(new URL(request.url).origin!==origin)return error(403,'invalid_origin');
+  if([paddleSandboxBase,paddleSandboxBase+'sandbox.js',paddleSandboxBase+'sandbox.css'].includes(path)){
+    if(!['GET','HEAD'].includes(request.method))return error(405,'method_not_allowed');
+    const [body,type]=path.endsWith('.js')?[js,'application/javascript']:path.endsWith('.css')?[css,'text/css']:[html,'text/html'];
+    return new Response(request.method==='HEAD'?null:body,{headers:{...headers,'Content-Type':type+'; charset=utf-8'}});
+  }
+  if(!userId)return error(401,'sign_in_required');
+  if(path===paddleSandboxBase+'status'){
+    if(request.method!=='GET')return error(405,'method_not_allowed');
+    try{return json(await sandboxStatus(env,userId));}catch{return error(503,'sandbox_database_unavailable');}
+  }
+  if(path===paddleSandboxBase+'checkout'){
+    if(request.method!=='POST')return error(405,'method_not_allowed');
+    if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+    let input;try{if(!request.headers.get('content-type')?.startsWith('application/json'))throw Error();input=JSON.parse(new TextDecoder().decode(await boundedBody(request,1024)));}catch{return error(400,'invalid_request');}
+    if(!input||Object.keys(input).length!==1||!['plus','pro'].includes(input.plan))return error(400,'invalid_plan');
+    try{return json({...await createSandboxCheckout(env,userId,input.plan,transport),client_token:env.PADDLE_SANDBOX_CLIENT_TOKEN});}
+    catch(e){return error(['existing_checkout','checkout_creation_unresolved'].includes(e.message)?409:503,['existing_checkout','checkout_creation_unresolved','sandbox_price_mismatch','sandbox_configuration'].includes(e.message)?e.message:'sandbox_checkout_unavailable');}
+  }
+  return error(404,'not_found');
+}
