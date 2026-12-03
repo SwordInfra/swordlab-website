@@ -38,8 +38,10 @@ if (accountNav) {
     consoleLink.hidden = profile.hidden = !signedIn;
     name.textContent = signedIn ? user.name : '';
     name.title = name.textContent;
-    if (signedIn) profile.setAttribute('aria-label', 'Account: ' + user.name);
-    else profile.setAttribute('aria-label', 'Account');
+    if (globalThis.SwordLabI18n) {
+      if (signedIn) globalThis.SwordLabI18n.bindAttribute(profile,'aria-label','Account: {0}',user.name);
+      else globalThis.SwordLabI18n.bindAttribute(profile,'aria-label','Account');
+    } else profile.setAttribute('aria-label', signedIn ? 'Account: ' + user.name : 'Account');
     accountNav.dataset.sessionState = signedIn ? 'signed-in' : 'guest';
   }
   async function refreshAccount() {

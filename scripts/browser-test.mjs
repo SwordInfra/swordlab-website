@@ -602,9 +602,15 @@ try {
       await page.locator('#sync-message').waitFor({state:'hidden',timeout:5000});
       await page.getByRole('link',{name:'All products'}).click();
       await page.getByRole('heading',{name:'Your products'}).waitFor();
+      // Wait for the signed-in session to finish loading before expiring it.
+      await page.locator('#console-products').waitFor({state:'visible'});
       signedIn=false;
-      await page.reload();
-      await page.waitForURL('**/account/');
+      // The reloaded console can immediately redirect; observe the final URL
+      // instead of waiting for a load event on the intermediate document.
+      await Promise.all([
+        page.waitForURL('**/account/'),
+        page.evaluate(()=>{setTimeout(()=>location.reload(),0);}),
+      ]);
     }
     assert.equal(errors.length,0);
     await page.close();

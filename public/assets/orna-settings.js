@@ -1,3 +1,4 @@
+import {setCopy} from './site-copy.mjs';
 const $=id=>document.getElementById(id);
 const form=$('sync-form'), options=$('sync-options'), storage=$('pdf-storage-options'), retry=$('sync-retry'), message=$('sync-message');
 const dialog=$('sync-confirm');
@@ -8,7 +9,7 @@ function signIn(){location.replace('/account/?product=orna');}
 let messageTimer=null;
 function say(text,tone='info'){
   if(messageTimer!==null){clearTimeout(messageTimer);messageTimer=null;}
-  message.textContent=text;message.hidden=!text;message.dataset.tone=tone;
+  setCopy(message,text);message.hidden=!text;message.dataset.tone=tone;
   if(text&&tone==='success'){
     messageTimer=setTimeout(()=>{messageTimer=null;say('');},3000);
   }
@@ -20,7 +21,7 @@ function refresh(){
   const off=selection().sync_mode==='off';
   options.disabled=loading||saving||uncertain||!current;storage.disabled=loading||stale||!current||off;
   $('online-pdf-preference').hidden=off||!selection().store_online_pdfs;
-  $('pdf-privacy').textContent=off?'Enable cloud sync to use PDF storage.':'Saved source URLs, including local PDF paths, are private catalog metadata. PDF files are uploaded only with your consent.';
+  setCopy($('pdf-privacy'),off?'Enable cloud sync to use PDF storage.':'Saved source URLs, including local PDF paths, are private catalog metadata. PDF files are uploaded only with your consent.');
 }
 async function request(body){
   const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
@@ -75,13 +76,13 @@ function cancelConfirmation(){pendingMode=null;dialog.close();refresh();}
 function confirmMode(mode){
   pendingMode=mode;
   const disabling=mode==='off';
-  $('sync-confirm-title').textContent=disabling?'Disable Cloud Sync?':'Enable Orna Cloud?';
-  $('sync-confirm-copy').textContent=disabling?'Cloud synchronization will stop across all your devices.':'Your reading progress and authorized library data will be synchronized with Orna Cloud across your devices.';
-  $('sync-confirm-warning').textContent=disabling?'All reading progress, library records, categories and stored PDFs in Orna Cloud will be permanently deleted. Your local data will remain intact. This action cannot be undone.':'Your local records will be preserved.';
+  setCopy($('sync-confirm-title'),disabling?'Disable Cloud Sync?':'Enable Orna Cloud?');
+  setCopy($('sync-confirm-copy'),disabling?'Cloud synchronization will stop across all your devices.':'Your reading progress and authorized library data will be synchronized with Orna Cloud across your devices.');
+  setCopy($('sync-confirm-warning'),disabling?'All reading progress, library records, categories and stored PDFs in Orna Cloud will be permanently deleted. Your local data will remain intact. This action cannot be undone.':'Your local records will be preserved.');
   const extra=$('sync-confirm-extra'),flags=selection();
   extra.hidden=disabling||!flags.sync_local_pdfs&&!flags.store_online_pdfs;
-  extra.textContent='Your previously enabled PDF storage preferences will also apply when supported.';
-  $('sync-confirm-action').textContent=disabling?'Disable Cloud Sync':'Enable Orna Cloud';
+  setCopy(extra,'Your previously enabled PDF storage preferences will also apply when supported.');
+  setCopy($('sync-confirm-action'),disabling?'Disable Cloud Sync':'Enable Orna Cloud');
   dialog.showModal();
   $('sync-confirm-cancel').focus();
 }

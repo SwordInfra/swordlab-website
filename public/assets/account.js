@@ -1,3 +1,4 @@
+import {setCopy,setRichCopy} from './site-copy.mjs';
 import {installProfile,createAccountMessage} from './profile.js';
 const $=id=>document.getElementById(id);
 const params=new URLSearchParams(location.search);
@@ -57,8 +58,8 @@ function show(next){
   if(widget!==null){window.turnstile.remove(widget);widget=null;}
   challengeToken='';mode=next;message('');
   const signup=mode==='signup',reset=mode==='reset',forgot=mode==='forgot',verify=mode==='verify';
-  $('account-title').textContent={login:'Sign in',signup:'Sign up',reset:'Choose a new password',forgot:'Reset your password',verify:'Check your inbox'}[mode];
-  $('account-intro').textContent={login:'Your account for SwordLab products.',signup:'One account for all SwordLab products.',reset:'Choose a secure new password.',forgot:'Enter your account email to reset your password.',verify:''}[mode];
+  setCopy($('account-title'),{login:'Sign in',signup:'Sign up',reset:'Choose a new password',forgot:'Reset your password',verify:'Check your inbox'}[mode]);
+  setCopy($('account-intro'),{login:'Your account for SwordLab products.',signup:'One account for all SwordLab products.',reset:'Choose a secure new password.',forgot:'Enter your account email to reset your password.',verify:''}[mode]);
   $('account-intro').hidden=verify;
   $('name-label').hidden=!signup;fields.name.required=signup;fields.name.disabled=!signup;
   $('email-label').hidden=reset;fields.email.required=!reset;fields.email.disabled=reset;
@@ -67,11 +68,11 @@ function show(next){
   fields.password.value='';passwordValidated=false;validatePassword();
   $('turnstile').hidden=!signup;form.hidden=verify;$('account-links').hidden=verify;$('signed-in').hidden=true;
   $('verification-panel').hidden=!verify;
-  $('mode-prompt').textContent=mode==='login'?'New to SwordLab?':signup?'Already have an account?':'';
+  setCopy($('mode-prompt'),mode==='login'?'New to SwordLab?':signup?'Already have an account?':'');
   $('mode-prompt').hidden=!['login','signup'].includes(mode);
-  $('mode-toggle').textContent=mode==='login'?'Sign up':'Sign in';
+  setCopy($('mode-toggle'),mode==='login'?'Sign up':'Sign in');
   $('forgot').hidden=mode!=='login';
-  submit.textContent={login:'Sign in',signup:'Create account',reset:'Set password',forgot:'Send reset email',verify:''}[mode];
+  setCopy(submit,{login:'Sign in',signup:'Create account',reset:'Set password',forgot:'Send reset email',verify:''}[mode]);
   syncSubmit();
   if(!config.accountAvailable)message('The account service is currently unavailable. Please try again later.');
   else if(signup&&!config.registrationAvailable)message('Registration is temporarily unavailable. Please try again later.');
@@ -82,7 +83,7 @@ function verify(email){
   show('verify');
   const address=document.createElement('strong');
   address.textContent=email;
-  $('verification-address').replaceChildren('Check ',address,' for your verification link. It expires in one hour.');
+  setRichCopy($('verification-address'),'Check {0} for your verification link. It expires in one hour.',address);
 }
 function profile(user){
   if(returnToOrna){location.replace('/console/orna/');return;}
@@ -92,7 +93,7 @@ function profile(user){
   $('profile-settings').hidden=hasAuthorization;
   document.querySelector('.account-identity').hidden=!hasAuthorization;
   document.body.classList.toggle('account-consent',hasAuthorization);
-  message('');$('account-title').textContent=hasAuthorization?'Your account':'Profile';$('account-intro').hidden=false;$('account-intro').textContent=hasAuthorization?'Continue with SwordLab in Orna.':'Manage your personal information.';
+  message('');setCopy($('account-title'),hasAuthorization?'Your account':'Profile');$('account-intro').hidden=false;setCopy($('account-intro'),hasAuthorization?'Continue with SwordLab in Orna.':'Manage your personal information.');
   $('account-profile').textContent=user.name+' · '+user.email;
   if(!hasAuthorization)profileEditor.render(user);
   form.hidden=true;$('account-links').hidden=true;$('verification-panel').hidden=true;$('signed-in').hidden=false;$('authorize-panel').hidden=!hasAuthorization;
