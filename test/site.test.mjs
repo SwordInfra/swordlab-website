@@ -16,7 +16,8 @@ test('home and permanent product route share the current landing design', async 
   assert.doesNotMatch(product, /Store links will be added when available/);
   assert.doesNotMatch(home, /WebLibrary|WebReader/);
   assert.match(home, /<h1 id="hero-title" data-i18n-compact>A simple yet powerful <em>browser-native reader\.<\/em><\/h1>/);
-  assert.match(home, /<p class="lede">Save webpages and PDFs\. Keep your progress\. Read on your terms\./);
+  assert.doesNotMatch(home, /class="lede"/);
+  assert.doesNotMatch(product, /class="lede"/);
   assert.doesNotMatch(product, /WebLibrary|WebReader/);
 });
 test('internal links resolve and anchors exist', async () => {
@@ -71,7 +72,7 @@ test('product landing presents three pillars with three benefits each and explic
       assert.match(section, /Google Drive/);
       assert.match(section, /<img src="\/assets\/evernote.svg" width="24" height="24" alt=""><b>Evernote<\/b>/);
       assert.match(section, /planned/i);
-      assert.match(section, /Orna Cloud available/);
+      assert.doesNotMatch(section, /Orna Cloud available|class="benefit-status"/);
       assert.match(section, /Orna Cloud/);
       assert.match(section, /Your cloud\. Your choice\./);
       assert.match(section, /local by default|stays in your browser by default/i);

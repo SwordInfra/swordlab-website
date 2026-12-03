@@ -67,3 +67,10 @@ test('Chinese brand phrases are continuous, natural, and use Chinese punctuation
   }
   for(const catalog of Object.values(c))assert.ok(!Object.hasOwn(catalog,'Store links will be added when available.'));
 });
+
+test('removed promotional copy is absent from every locale catalog',async()=>{
+  const context={};runInNewContext(await read('site-i18n-catalog.js'),context);
+  for(const catalog of Object.values(context.SwordLabTranslations)){
+    for(const key of ['Save webpages and PDFs. Keep your progress. Read on your terms.','Orna Cloud available'])assert.ok(!Object.hasOwn(catalog,key));
+  }
+});

@@ -175,7 +175,7 @@ try {
     assert.equal(await page.locator('.provider-tile').count(),3);
     assert.equal((await page.locator('#hero-title').innerText()).replace(/\s+/g,' ').trim(),'A simple yet powerful browser-native reader.');
     assert.equal(await page.locator('.hero-copy .product-brand span').innerText(),'Orna');
-    assert.match(await page.locator('.hero-copy .lede').innerText(),/^Save webpages and PDFs\. Keep your progress\. Read on your terms\./);
+    assert.equal(await page.locator('.hero-copy .lede, .benefit-status').count(),0);
     const evernote=page.locator('.provider-tile img[src="/assets/evernote.svg"]');
     assert.equal(await evernote.count(),1);
     assert.ok(await evernote.evaluate(img=>img.complete&&img.naturalWidth>0));
