@@ -1,3 +1,4 @@
+import {cloudAccessCondition} from './cloud-retention.mjs';
 import {publicMetadata} from './pdf-metadata.mjs';
 import {modeStatement} from './settings.mjs';
 import {plans,effectivePlanSql} from './billing.mjs';
@@ -100,6 +101,7 @@ function accessError(mode,state){
   return null;
 }
 export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial=false){
+  const gate=cloudAccessCondition(userId,now,commercial);
   if(op==='consent'){
     if(!exact(body,['version'])||body.version!==1)return error(400,'invalid_request');
   }else if(op==='list'){
@@ -110,10 +112,11 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial
 
   if(op==='consent'){
     const [mode,_,stateResult]=await db.batch([
-      modeStatement(db,userId),
+      modeStatement(db,userId,now,commercial),
       db.prepare(`INSERT INTO orna_library_state(user_id,consent_version,consented_at)
         SELECT ?,1,? WHERE EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
-        ON CONFLICT(user_id) DO NOTHING`).bind(userId,now,userId),
+        AND (${gate.sql})
+        ON CONFLICT(user_id) DO NOTHING`).bind(userId,now,userId,...gate.args),
       stateStatement(db,userId)
     ]);
     return accessError(mode,stateResult.results[0])||json({version:1});
@@ -123,7 +126,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial
     // Sequence cursor is durable, unlike timestamps or OFFSET. A row changed
     // during pagination moves forward and will be seen in a later page.
     const [mode,stateResult,rows]=await db.batch([
-      modeStatement(db,userId),stateStatement(db,userId),
+      modeStatement(db,userId,now,commercial),stateStatement(db,userId),
       db.prepare('SELECT '+columns+metadataColumns+' FROM orna_library WHERE user_id=? AND sequence>? ORDER BY sequence LIMIT ?').bind(userId,body.after,BATCH_SIZE+1)
     ]);
     const state=stateResult.results[0],failure=accessError(mode,state);
@@ -140,12 +143,13 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial
     return [
     db.prepare(`UPDATE orna_library_state SET sequence=sequence+1
       WHERE user_id=? AND sequence<?
-      AND EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')`)
-      .bind(userId,MAX_REVISION,userId),
+      AND EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud') AND (${gate.sql})`)
+      .bind(userId,MAX_REVISION,userId,...gate.args),
     db.prepare(`INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at,pdf_generation,field_times)
       SELECT ?,?,?,1,sequence,?,?,?,? FROM orna_library_state
       WHERE user_id=? AND sequence<?
         AND EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
+        AND (${gate.sql})
         AND (EXISTS (SELECT 1 FROM orna_library WHERE user_id=? AND record_key=?)
          OR (?=0 AND ? IS NOT NULL AND (SELECT COUNT(*) FROM orna_library WHERE user_id=?)<?))
         ${quota.args.length?'AND '+quota.sql:''}
@@ -169,10 +173,10 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial
           OR json_extract(excluded.field_times,'$.deleted_at') IS NULL
           OR json_extract(orna_library.payload,'$.kind')<>'record'
           OR json_extract(orna_library.payload,'$.created_at')<=json_extract(excluded.field_times,'$.deleted_at'))`)
-      .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,mutationTimes(c),userId,MAX_REVISION,userId,userId,c.key,c.base_revision,serialize(c.payload),userId,MAX_ROWS,...quota.args,c.base_revision,MAX_REVISION),
+      .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,mutationTimes(c),userId,MAX_REVISION,userId,...gate.args,userId,c.key,c.base_revision,serialize(c.payload),userId,MAX_ROWS,...quota.args,c.base_revision,MAX_REVISION),
     select(db,userId,c.key,quota.args.length?quota:null)
   ];});
-  const [mode,stateResult,...results]=await db.batch([modeStatement(db,userId),stateStatement(db,userId),...statements]);
+  const [mode,stateResult,...results]=await db.batch([modeStatement(db,userId,now,commercial),stateStatement(db,userId),...statements]);
   const failure=accessError(mode,stateResult.results[0]);
   if(failure)return failure;
   return json({results:body.changes.map((c,i)=>{

@@ -92,6 +92,10 @@ try {
     const effective=detailPlan.locator('#effective-plan');
     assert.equal(await effective.innerText(),'Plus');
     assert.equal(await detailPlan.locator('#plan-source').innerText(),'付费订阅');
+    assert.equal(await detailPlan.locator('#plan-source').getAttribute('data-source'),'subscription');
+    assert.match(await detailPlan.locator('#plan-expiry').innerText(),/^订阅有效至 /);
+    assert.ok(await detailPlan.locator('#other-access').isHidden());
+    assert.equal(await reason.getAttribute('required'),null);
     assert.equal(await page.locator('#grant-current').innerText(),'未赠送');
     const controls=await form.locator('select,input,button').evaluateAll(elements=>elements.map(e=>({height:e.getBoundingClientRect().height,bottom:e.getBoundingClientRect().bottom})));
     assert.ok(controls.every(r=>r.height===40),'form controls have a consistent height');
@@ -114,7 +118,7 @@ try {
     const nextMidnight=new Date(local+'T00:00:00');nextMidnight.setDate(nextMidnight.getDate()+1);
     await expiry.fill(local);
     assert.equal(await expiryDisplay.innerText(),local.replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$1年$2月$3日'));
-    await reason.fill('Early access');
+    await reason.fill('');
     page.once('dialog',dialog=>dialog.dismiss());
     await save.click();
     assert.equal(mutations.length,0);
@@ -129,8 +133,11 @@ try {
     await form.getByText('已保存。',{exact:true}).waitFor();
     assert.equal(await effective.innerText(),'Pro');
     assert.equal(await detailPlan.locator('#plan-source').innerText(),'后台赠送');
+    assert.equal(await detailPlan.locator('#plan-source').getAttribute('data-source'),'admin_grant');
+    assert.match(await detailPlan.locator('#plan-expiry').innerText(),/^有效至 /);
+    assert.equal(await page.locator('#grant-current').innerText(),'已生效');
     assert.match(await detailPlan.locator('#other-access').innerText(),/付费订阅：Plus/);
-    assert.deepEqual(mutations.at(-1),{id:'user-0',plan:'pro',ends_at:nextMidnight.getTime(),reason:'Early access'});
+    assert.deepEqual(mutations.at(-1),{id:'user-0',plan:'pro',ends_at:nextMidnight.getTime(),reason:''});
     await page.screenshot({path:'artifacts/admin-user-grant-'+width+'.png',fullPage:true});
     assert.equal(await expiry.inputValue(),local,'selected date stays the same after saving');
     assert.equal(await expiryDisplay.innerText(),local.replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$1年$2月$3日'));
@@ -147,12 +154,12 @@ try {
 
     await plan.selectOption('free');
     assert.ok(await expiry.isDisabled());
-    await reason.fill('Revoke gift');
+    await reason.fill('');
     page.once('dialog',dialog=>dialog.accept());
     await save.click();
     await form.getByText('已保存。',{exact:true}).waitFor();
     assert.equal(await effective.innerText(),'Plus');
-    assert.deepEqual(mutations.at(-1),{id:'user-0',plan:'free',ends_at:null,reason:'Revoke gift'});
+    assert.deepEqual(mutations.at(-1),{id:'user-0',plan:'free',ends_at:null,reason:''});
 
     await page.getByRole('button',{name:'返回用户列表'}).click();
     await page.getByText('共 26 位用户',{exact:true}).waitFor();
@@ -160,7 +167,21 @@ try {
     await effective.waitFor();
     assert.equal(await effective.innerText(),'Free');
     assert.ok(await detailPlan.locator('#plan-source').isHidden());
+    assert.ok(await detailPlan.locator('#plan-expiry').isHidden());
+    await page.screenshot({path:'artifacts/admin-user-free-'+width+'.png',fullPage:true});
     assert.equal(await expiryDisplay.innerText(),'选择日期');
+    // Reuse this account for an active trial; Free must not leak its hidden badge state.
+    users[1].effective_plan='pro';users[1].entitlement_source='trial';
+    users[1].trial={status:'active',started_at:Date.now(),ends_at:Date.now()+7*86400000};
+    await page.reload();
+    await effective.waitFor();
+    assert.equal(await effective.innerText(),'Pro');
+    assert.equal(await detailPlan.locator('#plan-source').innerText(),'试用中');
+    assert.equal(await detailPlan.locator('#plan-source').getAttribute('data-source'),'trial');
+    assert.match(await detailPlan.locator('#plan-expiry').innerText(),/^试用有效至 /);
+    assert.ok(await detailPlan.locator('#other-access').isHidden());
+    await page.screenshot({path:'artifacts/admin-user-trial-'+width+'.png',fullPage:true});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.getByRole('button',{name:'返回用户列表'}).click();
     await page.getByText('共 26 位用户',{exact:true}).waitFor();
     forbidden=true;await page.reload();
@@ -503,6 +524,7 @@ try {
       await page.route('**/api/account/config',route=>route.fulfill({json:{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'test-site'}}));
       await page.unroute('**/api/auth/get-session');
       await page.route('**/api/auth/get-session',route=>route.fulfill({json:signedIn?{user:{id:'reader',name:'Reader',email:'reader@example.test',emailVerified:true}}:null}));
+      let freePlan=false;
       const providers=[{mode:'off',available:true},{mode:'orna_cloud',available:true},{mode:'google_drive',available:false},{mode:'evernote',available:false}];
       await page.route('**/api/products/orna/settings',async route=>{
         if(!signedIn){await route.fulfill({status:401,json:{error:'sign_in_required'}});return;}
@@ -511,7 +533,7 @@ try {
           if(failNext){failNext=false;await route.fulfill({status:503,json:{error:'unavailable'}});return;}
           const data=route.request().postDataJSON();if(data.sync_mode==='off'){assert.equal(data.confirm_disable,true);assert.equal(data.expected_updated_at,100);}syncMode=data.sync_mode;localPDF=data.sync_local_pdfs;onlinePDF=data.store_online_pdfs;preference=data.online_pdf_preference;updates++;
         }
-        await route.fulfill({json:{user_id:'reader',sync_mode:syncMode,sync_local_pdfs:localPDF,store_online_pdfs:onlinePDF,online_pdf_preference:preference,updated_at:100,providers}});
+        await route.fulfill({json:{user_id:'reader',sync_mode:syncMode,sync_local_pdfs:localPDF,store_online_pdfs:onlinePDF,online_pdf_preference:preference,updated_at:100,providers:providers.map(p=>({...p,available:p.available&&(!freePlan||p.mode==='off')}))}});
       });
       await page.goto(url+'/console/orna/');
       await page.waitForURL('**/account/?product=orna');
@@ -643,6 +665,24 @@ try {
       assert.ok(await page.locator('input[value=off]').isChecked());
       assert.ok(await page.locator('input[value=google_drive]').isDisabled());
       assert.ok(await page.locator('input[value=evernote]').isDisabled());
+      freePlan=true;
+      await page.reload();
+      await page.locator('input[value=off]').waitFor({state:'visible'});
+      assert.ok(await page.locator('input[value=off]').isChecked());
+      assert.ok(await page.locator('input[value=orna_cloud]').isDisabled());
+      assert.ok(await page.locator('input[value=google_drive]').isDisabled());
+      assert.ok(await page.locator('input[value=evernote]').isDisabled());
+      await page.locator('input[value=orna_cloud]').evaluate(input=>{
+        input.checked=true;input.dispatchEvent(new Event('change',{bubbles:true}));
+      });
+      assert.ok(await page.locator('input[value=off]').isChecked());
+      assert.equal(await page.getByRole('dialog',{name:'Enable Orna Cloud?'}).count(),0);
+      assert.equal(updates,0);
+      freePlan=false;
+      await page.reload();
+      await page.locator('input[value=off]').waitFor({state:'visible'});
+      assert.ok(await page.locator('input[value=orna_cloud]').isEnabled());
+
       assert.equal(await page.getByRole('button',{name:'Save changes'}).count(),0);
       assert.equal(await page.getByText('PDF file uploads require a compatible Orna extension.',{exact:false}).count(),0);
       assert.equal(await page.locator('.settings-nav-label').count(),0);

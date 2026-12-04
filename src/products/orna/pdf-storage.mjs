@@ -1,6 +1,6 @@
 import {SignJWT,jwtVerify} from 'jose';
-import {cloudAccess} from './cloud-retention.mjs';
-import {commercializationEnabled,effectivePlanSql,getEntitlements} from './billing.mjs';
+import {cloudAccess,cloudAccessCondition} from './cloud-retention.mjs';
+import {cloudEntitlementsEnabled,effectivePlanSql,getEntitlements} from './billing.mjs';
 import {AwsClient} from 'aws4fetch';
 import {extensionSessionScope,extensionPrincipalByScope} from '../../shared/auth/extension.mjs';
 
@@ -87,6 +87,7 @@ async function commitObject(db,bucket,user,key,row,candidate,size,generation=nul
     'pro', CASE WHEN json_extract(l.payload,'$.source')='online_pdf' THEN 'plus' ELSE 'pro' END
   )`:'';
   const entitlementArgs=row.commercial?[user,now]:[];
+  const gate=cloudAccessCondition(user,now,row.commercial);
   const [write]=await db.batch([
     db.prepare(`INSERT INTO orna_pdf_storage(user_id,record_key,object_key,filename)
       SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM orna_library l JOIN orna_settings s ON s.user_id=l.user_id
@@ -95,11 +96,12 @@ async function commitObject(db,bucket,user,key,row,candidate,size,generation=nul
         AND s.updated_at=? AND l.payload IS NOT NULL
         AND s.sync_mode='orna_cloud' AND ((json_extract(l.payload,'$.source')='online_pdf' AND s.store_online_pdfs=1)
           OR (json_extract(l.payload,'$.source')='local_pdf' AND s.sync_local_pdfs=1)) ${entitlement})
+      AND (${gate.sql})
       AND EXISTS (SELECT 1 FROM orna_pdf_objects WHERE object_key=? AND user_id=? AND record_key=? AND committed=0)
       AND ((? IS NULL AND NOT EXISTS (SELECT 1 FROM orna_pdf_storage WHERE user_id=? AND record_key=?))
         OR EXISTS (SELECT 1 FROM orna_pdf_storage WHERE user_id=? AND record_key=? AND object_key=?))
       ON CONFLICT(user_id,record_key) DO UPDATE SET object_key=excluded.object_key,filename=excluded.filename
-      WHERE orna_pdf_storage.object_key=?`).bind(user,key,candidate,row.desired,user,key,generation,row.revision,row.mutation_id,generation,row.settings_version,...entitlementArgs,candidate,user,key,row.object_key??null,user,key,user,key,row.object_key??null,row.object_key??null),
+      WHERE orna_pdf_storage.object_key=?`).bind(user,key,candidate,row.desired,user,key,generation,row.revision,row.mutation_id,generation,row.settings_version,...entitlementArgs,...gate.args,candidate,user,key,row.object_key??null,user,key,user,key,row.object_key??null,row.object_key??null),
     db.prepare('UPDATE orna_pdf_objects SET committed=1,size_bytes=? WHERE object_key=? AND EXISTS (SELECT 1 FROM orna_pdf_storage WHERE object_key=?)').bind(size,candidate,candidate)
   ]);
   if(write.meta.changes!==1){await removeObject(db,bucket,candidate);return false;}
@@ -127,7 +129,7 @@ async function uploadSession(env,raw,user,key,token){
   }catch{return null;}
 }
 async function directUpload(env,request,user,key,token,op){
-  const db=env.AUTH_DB,bucket=env.ORNA_STORAGE,commercial=commercializationEnabled(env);
+  const db=env.AUTH_DB,bucket=env.ORNA_STORAGE,commercial=cloudEntitlementsEnabled(env);
   if(request.method!=='POST'||!token)return error(405,'method_not_allowed');
   const input=await uploadInput(request);if(!input||typeof input!=='object'||Array.isArray(input))return error(400,'invalid_request');
   if(op==='upload-start'){
@@ -261,7 +263,7 @@ export async function pdfRequest(env,request,key,op,user,token){
   const method=request.method;
   if(op==='content'&&!user)user=await ticketUser(env,request,key);
   if(!user)return error(401,'sign_in_required');
-  const db=env.AUTH_DB,bucket=env.ORNA_STORAGE,commercial=commercializationEnabled(env);
+  const db=env.AUTH_DB,bucket=env.ORNA_STORAGE,commercial=cloudEntitlementsEnabled(env);
   if(commercial&&!(await cloudAccess(db,user.id)).allowed)return error(409,'sync_mode_inactive');
   if(!bucket)return error(503,'pdf_storage_unavailable');
   if(['upload-start','upload-part','upload-complete','upload-abort'].includes(op))return directUpload(env,request,user.id,key,token,op);

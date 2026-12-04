@@ -81,6 +81,12 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const billing=await request(billingPath,undefined,{cookie});
     assert.equal(billing.status,200,await billing.clone().text());
     assert.equal((await billing.json()).effective_plan,'free');
+    const freeEnable=await request('/api/products/orna/settings',{sync_mode:'orna_cloud'},{cookie});
+    assert.equal(freeEnable.status,403);
+    assert.equal((await freeEnable.json()).error,'cloud_sync_not_entitled');
+    const freeConfig=await (await request('/api/products/orna/settings',undefined,{cookie})).json();
+    assert.equal(freeConfig.sync_mode,'off');
+    assert.deepEqual(freeConfig.providers.filter(p=>p.available).map(p=>p.mode),['off']);
     assert.equal((await request(billingPath)).status,401);
     const usagePath='/api/products/orna/billing/v1/usage';
     assert.equal((await request(usagePath)).status,401);

@@ -4,6 +4,7 @@ const form=$('sync-form'), options=$('sync-options'), storage=$('pdf-storage-opt
 const dialog=$('sync-confirm');
 let current=null,loading=false,saving=false,uncertain=false,version=null,acceptedMode=null,pendingMode=null,disableVersion=null,stale=false;
 const path='/api/products/orna/settings';
+let availableModes=new Set();
 const validMode=mode=>['off','orna_cloud'].includes(mode);
 function signIn(){location.replace('/account/?product=orna');}
 let messageTimer=null;
@@ -33,9 +34,10 @@ async function request(body){
 }
 function render(value){
   current=preferences(value);version=value.updated_at;acceptedMode=current.sync_mode;disableVersion=null;
+  availableModes=new Set(value.providers?.filter(p=>p.available).map(p=>p.mode)||[]);
   for(const input of form.querySelectorAll('input[type=radio]')){
     input.checked=input.value===current.sync_mode;
-    input.disabled=!validMode(input.value)||!value.providers?.some(p=>p.mode===input.value&&p.available);
+    input.disabled=!validMode(input.value)||!availableModes.has(input.value);
   }
   form.elements.sync_local_pdfs.checked=current.sync_local_pdfs;
   form.elements.store_online_pdfs.checked=current.store_online_pdfs;
@@ -49,7 +51,7 @@ async function load(){
   finally{loading=false;refresh();}
 }
 async function autosave(){
-  if(loading||saving||stale||!current||!validMode(selection().sync_mode))return;
+  if(loading||saving||stale||!current||!validMode(selection().sync_mode)||!availableModes.has(selection().sync_mode))return;
   if(!uncertain&&equal(current,selection()))return;
   saving=true;refresh();retry.hidden=true;say('Saving…');
   try{
@@ -68,7 +70,7 @@ async function autosave(){
   }catch(error){
     // A lost response may have committed. Retry the latest full snapshot even
     // if it matches the last confirmed state.
-    uncertain=true;stale=error.status===409;say(stale?'Settings changed. Reload and confirm the change again.':'Unable to save settings. Please retry.','error');retry.hidden=false;
+    uncertain=true;stale=error.status===409||error.status===403;say(stale?'Settings changed. Reload and confirm the change again.':'Unable to save settings. Please retry.','error');retry.hidden=false;
   }finally{saving=false;refresh();}
 }
 function setMode(mode){for(const input of form.querySelectorAll('input[type=radio]'))input.checked=input.value===mode;}
@@ -89,7 +91,7 @@ function confirmMode(mode){
 $('sync-confirm-cancel').onclick=cancelConfirmation;
 dialog.oncancel=event=>{event.preventDefault();cancelConfirmation();};
 $('sync-confirm-action').onclick=()=>{
-  if(!pendingMode)return;
+  if(!pendingMode||!availableModes.has(pendingMode)){cancelConfirmation();return;}
   acceptedMode=pendingMode;pendingMode=null;
   if(acceptedMode==='off')disableVersion=version;
   setMode(acceptedMode);dialog.close();refresh();void autosave();
@@ -98,7 +100,7 @@ form.onchange=()=>{
   const mode=selection().sync_mode;
   if(mode!==acceptedMode){
     setMode(acceptedMode);refresh();
-    if(!loading&&!saving&&!uncertain&&validMode(mode))confirmMode(mode);
+    if(!loading&&!saving&&!uncertain&&validMode(mode)&&availableModes.has(mode))confirmMode(mode);
     return;
   }
   refresh();void autosave();

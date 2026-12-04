@@ -20,13 +20,14 @@ function localDay(ms){
 // A newly selected date is valid for the entire local calendar day.
 // Keep the exact existing expiry if its displayed date is unchanged.
 function grantDay(ms){return localDay(ms-1);}
+const chineseDay=day=>day.replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$1年$2月$3日');
 function endOfDay(day){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return NaN;
   const d=new Date(day+'T00:00:00');d.setDate(d.getDate()+1);return d.getTime();
 }
 function renderGrantDate(){
   const input=$('grant-expiry'),display=$('grant-expiry-display');
-  display.textContent=input.value?input.value.replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$1年$2月$3日'):'选择日期';
+  display.textContent=input.value?chineseDay(input.value):'选择日期';
   display.classList.toggle('admin-date-placeholder',!input.value);
 }
 function grantFields(){
@@ -53,13 +54,24 @@ function renderGrant(user){
   originalGrant=grant?.active?grant:null;
   $('effective-plan').textContent=planName(user.effective_plan);
   $('effective-plan').dataset.plan=user.effective_plan;
-  $('plan-source').textContent=sourceName(user.entitlement_source);
-  $('plan-source').hidden=user.entitlement_source==='free';
+  const source=user.entitlement_source, subscription=user.subscription, trial=user.trial;
+  $('plan-source-text').textContent=sourceName(source);
+  $('plan-source').dataset.source=source;
+  $('plan-source').hidden=source==='free';
+  let expiry=null,label='';
+  if(source==='admin_grant'&&grant?.active){expiry=grant.ends_at;label='有效至 ';}
+  if(source==='subscription'&&subscription?.active){expiry=subscription.period_end_at;label='订阅有效至 ';}
+  if(source==='trial'&&trial?.status==='active'){expiry=trial.ends_at;label='试用有效至 ';}
+  $('plan-expiry').textContent=expiry==null?'':label+chineseDay(source==='admin_grant'?grantDay(expiry):localDay(expiry));
+  $('plan-expiry').title=expiry==null?'':date(expiry);
+  $('plan-expiry').hidden=expiry==null;
   const other=[];
-  if(user.subscription?.active)other.push('付费订阅：'+planName(user.subscription.plan)+' · '+date(user.subscription.period_end_at)+' 到期');
-  if(user.trial?.status==='active')other.push('试用：'+date(user.trial.ends_at)+' 到期');
+  if(subscription?.active&&source!=='subscription')other.push('另有付费订阅：'+planName(subscription.plan)+' · 到期于 '+chineseDay(localDay(subscription.period_end_at)));
+  if(trial?.status==='active'&&source!=='trial')other.push('另有试用：到期于 '+chineseDay(localDay(trial.ends_at)));
   $('other-access').textContent=other.join('　·　');$('other-access').hidden=!other.length;
-  $('grant-current').textContent=grant?planName(grant.plan)+' · '+(grant.active?'有效至 ':'已到期于 ')+date(grant.ends_at-1):'未赠送';
+  const current=$('grant-current');
+  current.dataset.active=String(!!grant?.active);
+  current.textContent=grant?(grant.active&&source==='admin_grant'?'已生效':planName(grant.plan)+' · '+(grant.active?'有效至 ':'已到期于 ')+chineseDay(grantDay(grant.ends_at))):'未赠送';
   $('grant-plan').value=grant?.active?grant.plan:'free';
   $('grant-expiry').value=grant?.active?grantDay(grant.ends_at):'';
   $('grant-reason').value='';$('grant-status').textContent='';
@@ -134,7 +146,7 @@ $('admin-grant').onsubmit=async e=>{
   const day=$('grant-expiry').value;
   const ends_at=plan==='free'?null:originalGrant&&day===grantDay(originalGrant.ends_at)?originalGrant.ends_at:endOfDay(day);
   const reason=$('grant-reason').value.trim(),message=$('grant-status');
-  if(!reason||(plan!=='free'&&(!Number.isSafeInteger(ends_at)||ends_at<=Date.now()))){message.textContent='请填写备注并选择未来的到期日。';return;}
+  if(plan!=='free'&&(!Number.isSafeInteger(ends_at)||ends_at<=Date.now())){message.textContent='请选择有效的到期日。';return;}
   if(!window.confirm(plan==='free'?'确定撤销赠送权益？付费订阅和试用不受影响。':'确定赠送 '+planName(plan)+' 至 '+date(ends_at-1)+'？不会产生扣费。'))return;
   $('grant-save').disabled=true;message.textContent='正在保存…';
   try{

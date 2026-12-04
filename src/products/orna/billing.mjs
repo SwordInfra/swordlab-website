@@ -24,6 +24,8 @@ export const plans=Object.freeze({
 // Only deployment-controlled exact opt-in enables this surface. Missing or
 // malformed configuration is OFF. This does not modify legacy cloud behavior.
 export const commercializationEnabled=env=>env?.ORNA_COMMERCIALIZATION_ENABLED==='true';
+// Cloud access can be enforced before checkout and trial launch.
+export const cloudEntitlementsEnabled=env=>commercializationEnabled(env)||env?.ORNA_CLOUD_ENTITLEMENTS_ENABLED==='true';
 
 const commercialRoots=[
   '/products/orna/pricing',
@@ -116,11 +118,11 @@ export async function getEntitlements(db,userId){
 
 // Internal trusted mutation. Paid subscriptions are reconciled separately by
 // their provider; never synthesize or overwrite a provider subscription.
-export async function setAccountGrant(db,userId,{plan,ends_at,reason},actor,now=Date.now()){
+export async function setAccountGrant(db,userId,{plan,ends_at,reason=''},actor,now=Date.now()){
   if(!isTime(now)||!['free','plus','pro'].includes(plan)||
      (plan==='free'?ends_at!==null:!isTime(ends_at)||ends_at<=now||ends_at>8640000000000000)||
      typeof actor!=='string'||!actor||actor.length>256||
-     typeof reason!=='string'||!reason.trim()||reason.length>500)throw Error('invalid_grant_request');
+     typeof reason!=='string'||reason.length>500)throw Error('invalid_grant_request');
   const audit=db.prepare(`INSERT INTO orna_admin_grant_audit(id,user_id,actor,changed_at,previous_plan,previous_ends_at,plan,ends_at,reason)
     SELECT ?,u.id,?,?,g.plan,g.ends_at,?,?,? FROM user u LEFT JOIN orna_admin_grants g ON g.user_id=u.id WHERE u.id=?`)
     .bind(crypto.randomUUID(),actor,now,plan,ends_at,reason.trim(),userId);

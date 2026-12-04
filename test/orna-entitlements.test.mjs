@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plans, resolveEntitlements, commercializationEnabled, isCommercialRoute } from '../src/products/orna/billing.mjs';
+import { plans, resolveEntitlements, commercializationEnabled, cloudEntitlementsEnabled, isCommercialRoute } from '../src/products/orna/billing.mjs';
 
 const now = 1_800_000_000_000;
 const trial = { started_at: now - 1000, ends_at: now - 1000 + 7 * 86400000 };
@@ -30,6 +30,11 @@ test('strict opt-in gate and guarded path families, including direct HTML routes
     assert.equal(commercializationEnabled({ORNA_COMMERCIALIZATION_ENABLED:value}), false);
   }
   assert.equal(commercializationEnabled({ORNA_COMMERCIALIZATION_ENABLED:'true'}), true);
+  assert.equal(cloudEntitlementsEnabled({}),false);
+  assert.equal(cloudEntitlementsEnabled({ORNA_CLOUD_ENTITLEMENTS_ENABLED:'true'}),true);
+  assert.equal(cloudEntitlementsEnabled({ORNA_COMMERCIALIZATION_ENABLED:'true'}),true);
+  assert.equal(cloudEntitlementsEnabled({ORNA_CLOUD_ENTITLEMENTS_ENABLED:true}),false);
+  assert.equal(commercializationEnabled({ORNA_CLOUD_ENTITLEMENTS_ENABLED:'true'}),false);
   for (const path of [
     '/products/orna/pricing', '/products/orna/pricing/', '/products/orna/pricing/index.html',
     '/console/orna/subscription/', '/console/orna/devices/index.html',
