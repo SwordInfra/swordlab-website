@@ -29,6 +29,7 @@ const activeSubscription=`<section class="settings-card billing-subscription" da
           <div id="billing-manage" class="billing-actions" hidden>
             <button id="billing-change" type="button" class="primary" hidden>Change plan</button>
             <button id="billing-portal" type="button" class="secondary">Manage billing</button>
+            <button id="billing-resume-subscription" type="button" class="primary" hidden>Resume subscription</button>
             <button id="billing-cancel" type="button" class="secondary" hidden>Cancel subscription</button>
             <button id="billing-sync" type="button" class="secondary">Refresh status</button>
           </div>

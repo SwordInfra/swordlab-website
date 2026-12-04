@@ -34,6 +34,8 @@ function failure(error){
     live_existing_checkout:'Finish or cancel your previous checkout before choosing another plan.',
     checkout_sdk_unavailable:'Checkout could not load. Please try again.',
     checkout_identity_changed:'Your billing identity changed. Refresh this page before opening checkout again.',
+    live_resume_unavailable:'This subscription cannot be resumed right now. Refresh the status or contact support.',
+    live_resume_unresolved:'Renewal status is still being verified. Refresh the status before trying again.',
     live_cancel_unavailable:'This subscription cannot be canceled right now. Use Manage billing or try again later.',
     live_change_unavailable:'This plan change is not available right now.',
   };
@@ -100,6 +102,7 @@ function render(){
   }
   visible('manage',linked&&!pending);visible('change',linked&&active&&!sub.cancel_at_period_end);
   visible('cancel',linked&&active&&!sub.cancel_at_period_end);
+  visible('resume-subscription',linked&&active&&sub.cancel_at_period_end);
   if(active)copy('change',sub.pending_plan==='plus'?'Keep Pro':sub.plan==='plus'?'Upgrade to Pro':'Downgrade to Plus');
   syncDisabled();
 }
@@ -195,6 +198,7 @@ $('abandon').onclick=()=>ask('Cancel unpaid checkout','Cancel this unpaid checko
 $('trial').onclick=()=>ask('Start 7-day Pro trial','Try Orna Pro for seven days. No credit card or automatic subscription.',[],async()=>{await api('trial',{confirm:true});message('Your Pro trial is active.');});
 $('sync').onclick=()=>void run(async()=>{await api('subscription/sync',{});message('Subscription status refreshed.');});
 $('cancel').onclick=()=>ask('Cancel subscription','Your paid access continues until {0}. Your subscription will not renew.',[date(view.subscription.period_end_at)],async()=>{await api('subscription/cancel',{confirm:true});message('Cancellation scheduled.');});
+$('resume-subscription').onclick=()=>ask('Resume subscription','Restore automatic renewal on {0}. No charge today.',[date(view.subscription.period_end_at)],async()=>{await api('subscription/resume',{confirm:true});message('Automatic renewal restored.');});
 $('portal').onclick=()=>void run(async()=>{const {url}=await api('subscription/portal',{});const target=new URL(url);if(target.origin!=='https://customer-portal.paddle.com'||target.username||target.password||!target.searchParams.get('token'))throw Error('invalid portal');location.assign(target.href);},{refreshAfter:false});
 $('change').onclick=()=>void (async()=>{
   let quote;
