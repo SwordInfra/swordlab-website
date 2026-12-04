@@ -173,3 +173,8 @@
 
 .online-pdf-preference[hidden]{display:none}.online-pdf-preference{align-items:center;padding-left:48px}.online-pdf-preference select{font:inherit;color:var(--ink);background:var(--accent-soft);border:1px solid var(--line);border-radius:8px;padding:8px;max-width:45%}
 @media(max-width:600px){.online-pdf-preference{padding-left:0;display:block}.online-pdf-preference select{width:100%;max-width:none;margin-top:8px}}
+
+/* Only the selected Orna settings destination is highlighted. */
+.orna-settings-sidebar .settings-nav-item:not([aria-current="page"]){background:transparent;color:var(--muted-strong)}
+.orna-settings-sidebar .settings-nav-item:not([aria-current="page"]):hover{background:var(--accent-soft);color:var(--accent)}
+.orna-settings-sidebar .settings-nav-item{overflow-wrap:anywhere}

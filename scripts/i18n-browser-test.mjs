@@ -11,7 +11,7 @@ export async function testSiteLocales(browser,url) {
     // Scan the original markup of every localized public page, including
     // hidden dialogs and installation states, not merely the landing page.
     const missing=await page.evaluate(async()=>{
-      const paths=['/','/products/orna/','/products/orna/download/','/products/orna/documentation/','/account/','/console/','/console/orna/','/privacy/'];
+      const paths=['/','/products/orna/','/products/orna/download/','/products/orna/documentation/','/account/','/console/','/console/orna/','/privacy/','/products/orna/pricing/','/console/orna/subscription/','/console/orna/devices/'];
       const catalog=globalThis.SwordLabTranslations['zh-CN'];
       const uncovered=[];
       for(const path of paths){
