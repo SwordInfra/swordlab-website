@@ -66,6 +66,8 @@ See [Cloudflare JWT validation](https://developers.cloudflare.com/cloudflare-one
 - PUT /admin/api/orna/users/:id/entitlement — same-origin JSON only, authorized
   by a verified Access JWT. Body: `{"plan":"pro","ends_at":1800000000000,"reason":"Early access"}`.
   The timestamp is UTC epoch milliseconds and must be in the future.
+  The reason is optional (maximum 500 characters); an omitted or empty reason
+  is recorded as an empty string. The actor, change and timestamps are always audited.
   Use `{"plan":"free","ends_at":null,"reason":"Revoke gift"}` to revoke only
   the complimentary grant. No payment, renewal, invoice or Paddle mutation
   is created. Every change records the verified Access subject, previous and
