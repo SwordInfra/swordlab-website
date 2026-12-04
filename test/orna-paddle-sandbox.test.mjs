@@ -151,6 +151,7 @@ test('catalog uses real Workers fetch with deployment compatibility date and ref
     modules:[
       {type:'ESModule',path:'paddle-runtime-test.mjs',contents:'import {checkSandboxCatalog} from "./src/products/orna/paddle-sandbox.mjs"; export default {async fetch(request,env){return Response.json(await checkSandboxCatalog(env));}}'},
       {type:'ESModule',path:'src/products/orna/paddle-sandbox.mjs',contents:await readFile(new URL('../src/products/orna/paddle-sandbox.mjs',import.meta.url),'utf8')},
+      {type:'ESModule',path:'src/products/orna/paddle-signature.mjs',contents:await readFile(new URL('../src/products/orna/paddle-signature.mjs',import.meta.url),'utf8')},
       {type:'ESModule',path:'src/products/orna/billing.mjs',contents:await readFile(new URL('../src/products/orna/billing.mjs',import.meta.url),'utf8')},
       {type:'ESModule',path:'src/products/orna/cloud-retention.mjs',contents:await readFile(new URL('../src/products/orna/cloud-retention.mjs',import.meta.url),'utf8')}
     ],

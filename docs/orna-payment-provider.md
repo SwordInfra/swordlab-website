@@ -291,3 +291,48 @@ For provider-level testing, use a dedicated test subscription (not the
 owner's completed acceptance subscription). See
 https://developer.paddle.com/webhooks/simulator/subscription-renewed/
 and https://developer.paddle.com/webhooks/simulator/test-webhooks/.
+
+### Live migration: isolated provider foundation
+
+The live account is separate from Sandbox. The first production adapter
+(`src/products/orna/paddle-live.mjs`) only implements configuration validation,
+read-only catalog verification, Paddle.js initialization options, and webhook
+ingress authentication. It creates no transactions, opens no checkout, and
+registers no webhook route. Keep `ORNA_COMMERCIALIZATION_ENABLED=false` until
+owner-approved launch acceptance. All existing sandbox routes, credentials,
+and state remain separate and unchanged.
+
+Use `.env.example` as a list of configuration names, not as a source of
+secrets. For deployment configure `PADDLE_LIVE_API_KEY` (a dedicated runtime key
+with least privilege, not a broad migration/audit key), `PADDLE_LIVE_CLIENT_TOKEN`,
+`PADDLE_LIVE_PLUS_PRICE_ID`, `PADDLE_LIVE_PRO_PRICE_ID` and
+`PADDLE_LIVE_WEBHOOK_SECRET` through Wrangler secrets. Never print or commit
+secret values. Live accepts `pdl_live_apikey_` / `live_` credentials only;
+configured price IDs must differ from the configured sandbox IDs. The adapter
+reads prices from `https://api.paddle.com` and verifies active USD monthly
+500/1000 cent prices with no Paddle trial. Orna's no-card trial is separate.
+
+The webhook ingress helper reads `https://api.paddle.com/ips` dynamically,
+accepts only valid IPv4 /32 entries, caches for five minutes per isolate,
+and refuses requests if refresh fails or if the connecting address is not
+allowed. It uses the Cloudflare ingress `CF-Connecting-IP` (not forwarded
+headers), bounded raw request bytes and Paddle's HMAC signature. Deploy only
+on the trusted Cloudflare ingress; ensure the edge preserves the actual source
+address and does not admit spoofed internal Worker subrequests. Signature and
+source checks are prerequisites, not evidence of a paid subscription. The
+subsequent event handler must durably record accepted events before acknowledging
+and independently fetch current provider state. See [IP addresses](https://developer.paddle.com/api-reference/ip-addresses/)
+and [webhook delivery](https://developer.paddle.com/webhooks/about/respond-to-webhooks/).
+
+Live Paddle.js options omit the sandbox environment and include `pwCustomer`
+only for a trusted, server-bound Paddle customer ID. On actual integration,
+update Retain when an authenticated customer becomes bound, not by passing
+an email or internal user ID. See [Paddle.Initialize](https://developer.paddle.com/paddle-js/methods/paddle-initialize/).
+
+Next steps: implement the production checkout reservation and identity binding,
+verified event ingestion/reconciliation, lifecycle mutations and authenticated
+checkout UI; deploy the receiver before configuring the notification destination
+and its existing or newly created signing secret. Set the live default payment
+link only once the real checkout page is ready. Preserve the launch gate; test
+locally/staging using provider fixtures without a real charge. Do not migrate
+sandbox test customers, subscriptions or transactions to production.
