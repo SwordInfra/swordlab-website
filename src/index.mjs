@@ -2,7 +2,7 @@ import brandAssets,{fixturePage} from './brand-assets.mjs';
 import {crxInstallRelease} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
 import {privatePreviewRequest,previewBase} from './products/orna/private-preview.mjs';
-import {paddleSandboxBase,paddleSandboxWebhook,sandboxPageRequest,processSandboxWebhook} from './products/orna/paddle-sandbox.mjs';
+import {paddleSandboxBase,paddleSandboxWebhook,sandboxPageRequest,processSandboxWebhook,reconcileSandboxSubscriptions} from './products/orna/paddle-sandbox.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
@@ -276,6 +276,12 @@ async function handle(request,env,ctx) {
   }
   return error(404,'not_found');
 }
-export default {async scheduled(_event,env,ctx){if(env.ORNA_STORAGE)ctx.waitUntil(Promise.all([collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE),collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE)]));},async fetch(request,env,ctx){
+export default {async scheduled(_event,env,ctx){
+  if(env.ORNA_STORAGE)ctx.waitUntil(Promise.all([collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE),collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE)]));
+  // Independent of storage cleanup and the production billing release gate.
+  ctx.waitUntil(reconcileSandboxSubscriptions(env).then(result=>{
+    if(result.checked)console.log('sandbox_subscription_reconciliation',result);
+  }).catch(()=>console.warn('sandbox_subscription_reconciliation_failed')));
+},async fetch(request,env,ctx){
   try{return await handle(request,env,ctx);}catch{return error(503,'account_unavailable');}
 }};

@@ -219,6 +219,38 @@ export async function syncSandboxSubscription(env,userId,transport=fetch){
   }
   return view(saved);
 }
+// Hourly, bounded read-only reconciliation of already-bound Sandbox
+// subscriptions. The provider remains authoritative; no simulated event
+// payload or local time alone extends paid access. The due-time lease
+// prevents overlapping scheduled runs from fetching the same account.
+export async function reconcileSandboxSubscriptions(env,transport=fetch,now=Date.now()){
+  const result={checked:0,succeeded:0,failed:0};
+  if(!configured(env)||!env.AUTH_DB)return result;
+  const db=env.AUTH_DB;
+  const eligible="subscription_id IS NOT NULL AND status IN ('active','past_due','paused','trialing')";
+  const {results:rows}=await db.prepare('SELECT user_id,attempt_id,reconcile_after_at FROM orna_paddle_sandbox_checkout WHERE '+eligible+' AND reconcile_after_at<=? ORDER BY reconcile_after_at,user_id LIMIT 12').bind(now).all();
+  const leaseUntil=now+10*60000,nextRun=now+55*60000; // hourly cron, allow modest scheduling jitter
+  for(let i=0;i<rows.length;i+=3){
+    await Promise.all(rows.slice(i,i+3).map(async row=>{
+      const lease=await db.prepare('UPDATE orna_paddle_sandbox_checkout SET reconcile_after_at=? WHERE user_id=? AND attempt_id=? AND reconcile_after_at=? AND '+eligible)
+        .bind(leaseUntil,row.user_id,row.attempt_id,row.reconcile_after_at).run();
+      if(lease.meta.changes!==1)return;
+      result.checked++;
+      try{
+        await syncSandboxSubscription(env,row.user_id,transport);
+        result.succeeded++;
+      }catch{
+        // Retain the previous validated state; expiry still fails closed.
+        // A failed account must not block reconciliation of other accounts.
+        result.failed++;
+      }finally{
+        await db.prepare('UPDATE orna_paddle_sandbox_checkout SET reconcile_after_at=? WHERE user_id=? AND attempt_id=? AND reconcile_after_at=?')
+          .bind(nextRun,row.user_id,row.attempt_id,leaseUntil).run();
+      }
+    }));
+  }
+  return result;
+}
 export async function createSandboxPortal(env,userId,transport=fetch){
   const {row}=await boundSandboxSubscription(env,userId,transport);
   const session=await paddle(env,'/customers/'+row.customer_id+'/portal-sessions','POST',{subscription_ids:[row.subscription_id]},transport);
