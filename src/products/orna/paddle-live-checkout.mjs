@@ -11,10 +11,10 @@ const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control
 const error=(status,code)=>json({error:code},status);
 const row=(db,user)=>db.prepare('SELECT * FROM orna_paddle_live_checkout WHERE user_id=?').bind(user).first();
 const identity=(db,user)=>db.prepare('SELECT provider,customer_id,subscription_id FROM orna_payment_identities WHERE user_id=?').bind(user).first();
-async function paddle(env,path,transport,body){
+export async function liveProviderRequest(env,path,transport=fetch,body,method=body===undefined?'GET':'POST'){
   if(!ready(env))throw Error('live_configuration');
-  let response;try{response=await transport(api+path,{method:body===undefined?'GET':'POST',redirect:'manual',headers:{Authorization:'Bearer '+env.PADDLE_LIVE_API_KEY,'Paddle-Version':'1','Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(10000)});}catch{throw Error('live_provider_unavailable');}
-  if(!response.ok)throw Error('live_provider_unavailable');
+  let response;try{response=await transport(api+path,{method,redirect:'manual',headers:{Authorization:'Bearer '+env.PADDLE_LIVE_API_KEY,'Paddle-Version':'1','Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(method==='PATCH'&&!path.endsWith('/preview')?60000:10000)});}catch{throw Error('live_provider_unavailable');}
+  if(!response.ok){const e=Error('live_provider_unavailable');e.providerStatus=response.status;throw e;}
   let data;try{data=(await response.json()).data;}catch{throw Error('live_provider_response');}
   if(!data||typeof data!=='object'||Array.isArray(data))throw Error('live_provider_response');return data;
 }
@@ -46,7 +46,7 @@ export async function createLiveCheckout(env,user,plan,transport=fetch){
   if(reservation.meta.changes!==1)throw Error('live_existing_checkout');
   // No automatic second write after an ambiguous response. Reconciliation of
   // unresolved reservations requires an explicit, separately reviewed operator flow.
-  const tx=await paddle(env,'/transactions',transport,{items:[{price_id:price,quantity:1}],collection_mode:'automatic',currency_code:'USD',custom_data:{orna_live_attempt:attempt}});
+  const tx=await liveProviderRequest(env,'/transactions',transport,{items:[{price_id:price,quantity:1}],collection_mode:'automatic',currency_code:'USD',custom_data:{orna_live_attempt:attempt}});
   if(!id(tx.id,'txn'))throw Error('live_provider_response');
   const saved=await db.prepare('UPDATE orna_paddle_live_checkout SET transaction_id=? WHERE user_id=? AND attempt_id=? AND transaction_id IS NULL').bind(tx.id,user,attempt).run();
   if(saved.meta.changes!==1)throw Error('live_checkout_unresolved');
@@ -68,7 +68,7 @@ export async function liveWebhookRequest(request,env,verifyIp){
   let event;try{event=await verifyLiveWebhook(request,env,verifyIp);}catch(e){return error(e.message==='live_webhook_source'?403:e.message==='live_webhook_signature'?401:e.message==='live_webhook_body'?400:503,'live_webhook_rejected');}
   try{await enqueueLiveEvent(env,event);return json({ok:true});}catch(e){return error(e.message==='live_invalid_event'?400:503,'live_webhook_unavailable');}
 }
-function normalize(sub,env,link,previous){
+export function normalizeLiveSubscription(sub,env,link,previous,marker=null){
   if(sub.id!==link.subscription_id||sub.customer_id!==link.customer_id||sub.currency_code!=='USD'||sub.collection_mode!=='automatic'||!Array.isArray(sub.items)||sub.items.length!==1||sub.items[0].quantity!==1)throw Error('live_subscription_mismatch');
   const plan=['plus','pro'].find(p=>priceId(env,p)===sub.items[0].price?.id);
   const status={active:'active',past_due:'past_due',canceled:'canceled',paused:'pending',trialing:'pending'}[sub.status];
@@ -80,7 +80,16 @@ function normalize(sub,env,link,previous){
     start=previous?.period_start_at??Date.parse(sub.started_at||sub.created_at);end=previous?.period_end_at??start+1;
   }
   if(!Number.isSafeInteger(start)||start<0||!Number.isSafeInteger(end)||end<=start)throw Error('live_subscription_period');
-  return {...link,plan,status,period_start_at:start,period_end_at:end,cancel_at_period_end:sub.scheduled_change?.action==='cancel'?1:0};
+  return {...link,plan,status,period_start_at:start,period_end_at:end,pending_downgrade_at:plan==='plus'&&status==='active'&&Number.isSafeInteger(marker)&&start<marker&&marker<=end?marker:null,cancel_at_period_end:sub.scheduled_change?.action==='cancel'?1:0};
+}
+export async function readLiveCurrent(env,user,link,transport=fetch){
+  const raw=await liveProviderRequest(env,'/subscriptions/'+link.subscription_id,transport);
+  const [previous,markers]=await env.AUTH_DB.batch([
+    env.AUTH_DB.prepare('SELECT * FROM orna_subscriptions WHERE user_id=?').bind(user),
+    env.AUTH_DB.prepare('SELECT downgrade_effective_at FROM orna_payment_identities WHERE user_id=? AND provider=? AND subscription_id=? AND customer_id=?').bind(user,link.provider,link.subscription_id,link.customer_id)
+  ]);
+  const marker=markers.results[0]?.downgrade_effective_at??null;
+  return {raw,marker,current:normalizeLiveSubscription(raw,env,link,previous.results[0],marker)};
 }
 async function applyEvent(env,event,transport){
   const db=env.AUTH_DB;let link,user;
@@ -90,12 +99,12 @@ async function applyEvent(env,event,transport){
     // subscription lifecycle events independently reconcile known identities.
     if(!reservation)return;
     user=reservation.user_id;
-    const tx=await paddle(env,'/transactions/'+event.resource_id,transport);
+    const tx=await liveProviderRequest(env,'/transactions/'+event.resource_id,transport);
     if(tx.id!==reservation.transaction_id||tx.status!=='completed'||tx.collection_mode!=='automatic'||tx.currency_code!=='USD'||tx.custom_data?.orna_live_attempt!==reservation.attempt_id||!Array.isArray(tx.items)||tx.items.length!==1||tx.items[0].price?.id!==priceId(env,reservation.requested_plan)||tx.items[0].quantity!==1||!id(tx.customer_id,'ctm')||!id(tx.subscription_id,'sub'))throw Error('live_transaction_mismatch');
     link={provider,customer_id:tx.customer_id,subscription_id:tx.subscription_id};
     // Validate provider subscription before binding. Binding is idempotent and
     // never grants entitlement on its own. A crash can retry safely.
-    normalize(await paddle(env,'/subscriptions/'+link.subscription_id,transport),env,link,await db.prepare('SELECT * FROM orna_subscriptions WHERE user_id=?').bind(user).first());
+    normalizeLiveSubscription(await liveProviderRequest(env,'/subscriptions/'+link.subscription_id,transport),env,link,await db.prepare('SELECT * FROM orna_subscriptions WHERE user_id=?').bind(user).first());
     if(!await bindPaymentIdentity(db,user,link))throw Error('live_identity_conflict');
   }else{
     const found=await db.prepare('SELECT user_id,provider,customer_id,subscription_id FROM orna_payment_identities WHERE provider=? AND subscription_id=?').bind(provider,event.resource_id).first();
@@ -104,7 +113,7 @@ async function applyEvent(env,event,transport){
     if(!found)return;
     ({user_id:user,...link}=found);
   }
-  const result=await reconcilePaymentEvent(db,{...link,event_id:event.event_id},async()=>normalize(await paddle(env,'/subscriptions/'+link.subscription_id,transport),env,link,await db.prepare('SELECT * FROM orna_subscriptions WHERE user_id=?').bind(user).first()));
+  const result=await reconcilePaymentEvent(db,{...link,event_id:event.event_id},async()=>(await readLiveCurrent(env,user,link,transport)).current);
   if(!['applied','duplicate'].includes(result))throw Error('live_reconciliation_retry');
 }
 export async function processLiveEvents(env,transport=fetch,now=Date.now(),limit=12){

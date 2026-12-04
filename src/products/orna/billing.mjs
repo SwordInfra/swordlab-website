@@ -51,7 +51,10 @@ function subscriptionView(row,now){
   if(!['plus','pro'].includes(row.plan)||!statuses.has(row.status)||
     !isTime(row.period_start_at)||!isTime(row.period_end_at)||row.period_end_at<=row.period_start_at||
     ![0,1].includes(row.cancel_at_period_end)||!isTime(row.updated_at))throw Error('invalid_subscription_state');
-  return {plan:row.plan,status:row.status,period_start_at:row.period_start_at,period_end_at:row.period_end_at,
+  const pending=row.pending_downgrade_at;
+  if(pending!=null&&(!isTime(pending)||row.plan!=='plus'||pending<=row.period_start_at||pending>row.period_end_at))throw Error('invalid_subscription_state');
+  const retained=row.status==='active'&&pending!=null&&now<pending;
+  return {plan:retained?'pro':row.plan,...(retained?{pending_plan:'plus',pending_effective_at:pending}:{}),status:row.status,period_start_at:row.period_start_at,period_end_at:row.period_end_at,
     cancel_at_period_end:row.cancel_at_period_end===1,
     active:row.status==='active'&&row.period_start_at<=now&&now<row.period_end_at};
 }
@@ -72,7 +75,7 @@ export function resolveEntitlements(subscriptionRow,trialRow,now=Date.now()){
 }
 export async function getEntitlements(db,userId){
   const [subscriptions,trials]=await db.batch([
-    db.prepare('SELECT plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at FROM orna_subscriptions WHERE user_id=?').bind(userId),
+    db.prepare('SELECT * FROM orna_subscriptions WHERE user_id=?').bind(userId),
     db.prepare('SELECT started_at,ends_at FROM orna_trials WHERE user_id=?').bind(userId)
   ]);
   return resolveEntitlements(subscriptions.results[0]??null,trials.results[0]??null);
@@ -85,7 +88,7 @@ export async function getEntitlements(db,userId){
 function trialQueries(db,userId){
   return [
     db.prepare('SELECT emailVerified FROM user WHERE id=?').bind(userId),
-    db.prepare('SELECT plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at FROM orna_subscriptions WHERE user_id=?').bind(userId),
+    db.prepare('SELECT * FROM orna_subscriptions WHERE user_id=?').bind(userId),
     db.prepare('SELECT started_at,ends_at FROM orna_trials WHERE user_id=?').bind(userId)
   ];
 }
