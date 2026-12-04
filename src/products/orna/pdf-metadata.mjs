@@ -1,3 +1,5 @@
+import {cloudAccessCondition} from './cloud-retention.mjs';
+import {cloudEntitlementsEnabled} from './billing.mjs';
 // Independent of full PDF archival preferences. All operations are scoped to
 // an authenticated, consented, live PDF catalog record.
 const keyPattern=/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
@@ -10,7 +12,7 @@ const live=`SELECT l.revision,l.mutation_id,m.page_count,m.cover_key FROM orna_l
  JOIN orna_library_state c ON c.user_id=l.user_id
  LEFT JOIN orna_pdf_metadata m ON m.user_id=l.user_id AND m.record_key=l.record_key
  WHERE l.user_id=? AND l.record_key=? AND json_extract(l.payload,'$.source') IN ('local_pdf','online_pdf')`;
-const lookup=(db,user,key)=>db.prepare(live).bind(user,key).first();
+const lookup=(db,user,key,commercial)=>{const gate=cloudAccessCondition(user,Date.now(),commercial);return db.prepare(live+' AND ('+gate.sql+')').bind(user,key,...gate.args).first();};
 export const publicMetadata=row=>({page_count:row.page_count??null,cover_id:row.cover_key?.slice(-40,-4)??null});
 async function jpeg(raw){
   if(typeof raw!=='string'||raw.length>Math.ceil(LIMIT/3)*4)return null;
@@ -41,7 +43,8 @@ export async function metadataRequest(env,request,user,key,op){
   if(!keyPattern.test(key))return error(404,'not_found');
   if(!user)return error(401,'sign_in_required');
   const db=env.AUTH_DB,bucket=env.ORNA_STORAGE,id=user.id;
-  const row=await lookup(db,id,key);
+  const commercial=cloudEntitlementsEnabled(env);
+  const row=await lookup(db,id,key,commercial);
   if(!row)return error(403,'pdf_record_required');
   if(op==='cover'){
     if(request.method!=='GET')return error(405,'method_not_allowed');
@@ -74,20 +77,22 @@ export async function metadataRequest(env,request,user,key,op){
     if(candidate)await bucket.put(candidate,bytes,{httpMetadata:{contentType:'image/jpeg',cacheControl:'private, no-store'}});
     // Fill missing fields only. A concurrent title/status edit causes retry;
     // a tombstone or disable cannot publish a new cover after deletion.
+    const gate=cloudAccessCondition(id,Date.now(),commercial);
     await db.batch([
       db.prepare(`INSERT INTO orna_pdf_metadata(user_id,record_key,page_count,cover_key,cover_size)
         SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM orna_library l JOIN orna_settings s ON s.user_id=l.user_id
           WHERE l.user_id=? AND l.record_key=? AND l.revision=? AND l.mutation_id=? AND l.payload IS NOT NULL AND s.sync_mode='orna_cloud')
+        AND (${gate.sql})
         AND (? IS NULL OR EXISTS(SELECT 1 FROM orna_cover_objects WHERE object_key=? AND committed=0))
         ON CONFLICT(user_id,record_key) DO UPDATE SET page_count=COALESCE(orna_pdf_metadata.page_count,excluded.page_count),
           cover_size=CASE WHEN orna_pdf_metadata.cover_key IS NULL THEN excluded.cover_size ELSE orna_pdf_metadata.cover_size END,
           cover_key=COALESCE(orna_pdf_metadata.cover_key,excluded.cover_key)
         WHERE (orna_pdf_metadata.page_count IS NULL AND excluded.page_count IS NOT NULL)
           OR (orna_pdf_metadata.cover_key IS NULL AND excluded.cover_key IS NOT NULL)`)
-        .bind(id,key,count,candidate,candidate?bytes.length:0,id,key,row.revision,row.mutation_id,candidate,candidate),
+        .bind(id,key,count,candidate,candidate?bytes.length:0,id,key,row.revision,row.mutation_id,...gate.args,candidate,candidate),
       db.prepare('UPDATE orna_cover_objects SET committed=1 WHERE object_key=? AND EXISTS (SELECT 1 FROM orna_pdf_metadata WHERE cover_key=?)').bind(candidate,candidate)
     ]);
-    const next=await lookup(db,id,key);
+    const next=await lookup(db,id,key,commercial);
     if(candidate&&next?.cover_key!==candidate)await removeCandidate(db,bucket,candidate);
     if(!next)return error(403,'pdf_record_required');
     return json(publicMetadata(next));

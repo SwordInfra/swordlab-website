@@ -503,6 +503,7 @@ try {
       await page.route('**/api/account/config',route=>route.fulfill({json:{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'test-site'}}));
       await page.unroute('**/api/auth/get-session');
       await page.route('**/api/auth/get-session',route=>route.fulfill({json:signedIn?{user:{id:'reader',name:'Reader',email:'reader@example.test',emailVerified:true}}:null}));
+      let freePlan=false;
       const providers=[{mode:'off',available:true},{mode:'orna_cloud',available:true},{mode:'google_drive',available:false},{mode:'evernote',available:false}];
       await page.route('**/api/products/orna/settings',async route=>{
         if(!signedIn){await route.fulfill({status:401,json:{error:'sign_in_required'}});return;}
@@ -511,7 +512,7 @@ try {
           if(failNext){failNext=false;await route.fulfill({status:503,json:{error:'unavailable'}});return;}
           const data=route.request().postDataJSON();if(data.sync_mode==='off'){assert.equal(data.confirm_disable,true);assert.equal(data.expected_updated_at,100);}syncMode=data.sync_mode;localPDF=data.sync_local_pdfs;onlinePDF=data.store_online_pdfs;preference=data.online_pdf_preference;updates++;
         }
-        await route.fulfill({json:{user_id:'reader',sync_mode:syncMode,sync_local_pdfs:localPDF,store_online_pdfs:onlinePDF,online_pdf_preference:preference,updated_at:100,providers}});
+        await route.fulfill({json:{user_id:'reader',sync_mode:syncMode,sync_local_pdfs:localPDF,store_online_pdfs:onlinePDF,online_pdf_preference:preference,updated_at:100,providers:providers.map(p=>({...p,available:p.available&&(!freePlan||p.mode==='off')}))}});
       });
       await page.goto(url+'/console/orna/');
       await page.waitForURL('**/account/?product=orna');
@@ -643,6 +644,24 @@ try {
       assert.ok(await page.locator('input[value=off]').isChecked());
       assert.ok(await page.locator('input[value=google_drive]').isDisabled());
       assert.ok(await page.locator('input[value=evernote]').isDisabled());
+      freePlan=true;
+      await page.reload();
+      await page.locator('input[value=off]').waitFor({state:'visible'});
+      assert.ok(await page.locator('input[value=off]').isChecked());
+      assert.ok(await page.locator('input[value=orna_cloud]').isDisabled());
+      assert.ok(await page.locator('input[value=google_drive]').isDisabled());
+      assert.ok(await page.locator('input[value=evernote]').isDisabled());
+      await page.locator('input[value=orna_cloud]').evaluate(input=>{
+        input.checked=true;input.dispatchEvent(new Event('change',{bubbles:true}));
+      });
+      assert.ok(await page.locator('input[value=off]').isChecked());
+      assert.equal(await page.getByRole('dialog',{name:'Enable Orna Cloud?'}).count(),0);
+      assert.equal(updates,0);
+      freePlan=false;
+      await page.reload();
+      await page.locator('input[value=off]').waitFor({state:'visible'});
+      assert.ok(await page.locator('input[value=orna_cloud]').isEnabled());
+
       assert.equal(await page.getByRole('button',{name:'Save changes'}).count(),0);
       assert.equal(await page.getByText('PDF file uploads require a compatible Orna extension.',{exact:false}).count(),0);
       assert.equal(await page.locator('.settings-nav-label').count(),0);

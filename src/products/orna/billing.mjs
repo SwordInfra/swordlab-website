@@ -24,6 +24,8 @@ export const plans=Object.freeze({
 // Only deployment-controlled exact opt-in enables this surface. Missing or
 // malformed configuration is OFF. This does not modify legacy cloud behavior.
 export const commercializationEnabled=env=>env?.ORNA_COMMERCIALIZATION_ENABLED==='true';
+// Cloud access can be enforced before checkout and trial launch.
+export const cloudEntitlementsEnabled=env=>commercializationEnabled(env)||env?.ORNA_CLOUD_ENTITLEMENTS_ENABLED==='true';
 
 const commercialRoots=[
   '/products/orna/pricing',
