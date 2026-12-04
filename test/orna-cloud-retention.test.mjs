@@ -36,7 +36,7 @@ test('production entitlement transitions track retention atomically; never-entit
     await activateTrial(db,'trial',now);
     assert.equal((await row('trial'))?.eligible_until,now+7*DAY);
     assert.equal(await row('legacy'),null);
-    assert.equal((await cloudAccess(db,'legacy',now)).allowed,true);
+    assert.deepEqual(await cloudAccess(db,'legacy',now),{allowed:false,state:'unentitled'});
     assert.equal(retentionDeadline(await row('paid')),null);
     assert.equal(CLOUD_RETENTION_MS,60*DAY);
     const sub=(id,start,end)=>db.prepare("INSERT INTO orna_subscriptions VALUES (?,'plus','active',?,?,0,?)").bind(id,start,end,now).run();

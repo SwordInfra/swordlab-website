@@ -5,7 +5,7 @@ SwordLab account identity and Orna cloud settings remain independent.
 
 ## Commercialization release gate
 
-The single authoritative server configuration is
+The payment/checkout/trial release configuration is
 `ORNA_COMMERCIALIZATION_ENABLED`. Only the exact string `true` enables
 commercialization. Missing or malformed values are disabled. The committed
 production configuration in wrangler.jsonc is explicitly `false`.
@@ -25,10 +25,11 @@ Only exact GET/HEAD HTML entries are allowed for pricing,
 retain the verified-session check and expose no personal billing data.
 Paid plan buttons are disabled and marked Coming soon; the 7-day Pro
 trial offer is informational only. No checkout or activation code is
-shipped in these public pages. Existing install, account, settings,
-library, progress and PDF storage endpoints are unchanged. A disabled
-gate is **legacy mode**, not Free entitlement enforcement. No trial,
-payment or new quotas are activated. The private preview remains
+shipped in these public pages. The independent server flag
+`ORNA_CLOUD_ENTITLEMENTS_ENABLED=true` enforces plan capabilities and cloud
+record limits before checkout launch. Either flag enables cloud enforcement;
+only the commercialization flag enables billing and trials. With both flags
+off, legacy cloud behavior remains unchanged. No trial or payment is activated. The private preview remains
 Access-protected and can show future illustrative designs separately.
 
 Future phases must keep activation and purchase controls disabled until
@@ -67,7 +68,7 @@ can synchronize page progress and metadata but requires the original file
 on the current device. Active records
 exclude categories and tombstones. Phase 4 implements the gated, atomic
 Plus active-record quota in the [library protocol](orna-library.md).
-Storage accounting and capability enforcement remain separate work. A device
+Storage quota enforcement remains separate work. A device
 is a registered browser-profile installation; phase 5 implements counting.
 The commercial release gate remains off.
 
@@ -80,6 +81,32 @@ legacy behavior; current clients must support this contract before rollout.
 Downgrading to Plus retains existing local PDF archives but blocks new archive
 access; reading records, covers and page progress remain accessible. Previously
 issued direct R2 read URLs can remain usable until their signed expiry.
+
+### Free cloud access enforcement (phase 4)
+
+When either cloud entitlement enforcement or commercialization is enabled, an account without an active paid
+period, trial or complimentary grant cannot enable or use Orna Cloud.
+Both web and extension settings endpoints expose effective Off and false
+storage/progress flags for Free, with only Off available, without rewriting stored preferences.
+Attempts to enable Cloud Sync return 403 `cloud_sync_not_entitled`;
+an explicit, confirmed switch Off remains allowed. Attempts to use cloud
+library consent/list/push, progress pull/push, PDF metadata/cover and PDF
+storage APIs return 409 `sync_mode_inactive` (the existing client-compatible
+inactive-mode response). This includes previously issued Worker read tickets;
+already issued direct R2 signatures remain usable until their expiry.
+The cloud entitlement and retention lock are checked in the D1 read/write
+transaction as well as at the API boundary. A denied write cannot advance the
+library cursor, commit a PDF or cover, or modify cloud settings.
+
+A missing retention journal does not grant cloud access. A previously
+unclassified Free account's existing cloud data and settings remain intact;
+this phase does not invent a retroactive 60-day retention deadline. Historical
+data correction is owner-managed, not an automated migration. Accounts with a
+recorded entitlement loss retain the previously approved 60-day policy.
+Re-entitlement before expiry restores access with the same saved settings;
+logical expiry remains locked. No physical deletion, historical backfill or
+checkout release is introduced here. With both flags off, existing behavior is unchanged.
+
 
 ## D1 migration 0013
 
@@ -103,9 +130,8 @@ scheduled at period end keeps the subscription active through the paid period.
 Pending, canceled or past_due snapshots do not independently grant paid access.
 An active administrator grant can raise the resulting plan; it cannot reduce paid or trial access. Absent/expired state resolves Free. Malformed state returns an error, never a
 paid grant. The approved retention policy is 60 days after continuous loss
-of Cloud Sync entitlement. Existing-user transition and enforcement remain
-separate release requirements; do not apply this resolver to legacy production
-cloud enforcement before the complete release.
+of Cloud Sync entitlement. Historical data correction is owner-managed. Keep checkout/trial disabled
+until final launch acceptance.
 
 ## Read-only API v1
 
@@ -148,7 +174,7 @@ precedence. Expiry is evaluated at read time: absent active paid entitlement,
 the account resolves Free at the exact end timestamp. No payment method,
 checkout, automatic billing, cloud deletion or quota enforcement occurs here.
 The entitlement journal requires migrations 0021 and 0025 in addition to 0013. See [complimentary access](admin.md#complimentary-account-access).
-The existing-account transition and destructive cleanup belong to phase 6.
+The existing-account transition belongs to phase 6. Physical expiry cleanup is deferred; this release must only enforce logical inaccessibility.
 
 HTTP errors: 400 invalid consent/body, 401 unauthenticated, 403 invalid
 origin/ineligible account, 405 unsupported method, 409 existing subscription,

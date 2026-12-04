@@ -52,7 +52,7 @@ request, 8,192 UTF-8 bytes per payload, 192 KiB maximum push body. A new row at
 quota is rejected, but existing rows can still be modified/deleted. Quota
 and tombstone retention policy may be revisited before larger-scale rollout.
 
-When `ORNA_COMMERCIALIZATION_ENABLED=true`, the effective Plus plan
+When cloud entitlement enforcement is enabled (either `ORNA_CLOUD_ENTITLEMENTS_ENABLED=true` or `ORNA_COMMERCIALIZATION_ENABLED=true`), the effective Plus plan
 additionally limits the account to 1,000 active record rows (all sources;
 categories and tombstones are excluded). An insert or explicit resurrection
 consumes a slot, while edits, idempotent retries and deletes do not. A downgrade

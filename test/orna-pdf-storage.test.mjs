@@ -177,9 +177,10 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     assert.equal(deviceOpen.status,200);
     const deviceUrl=(await deviceOpen.json()).url;
     const lostAt=Date.now()-86400000;
-    await db.prepare('INSERT INTO orna_cloud_retention(user_id,lost_at,checked_at) VALUES (?,?,?)').bind('a',lostAt,lostAt).run();
     assert.equal(await (await request(path+'/content')).text(),pdf);
-    env.ORNA_COMMERCIALIZATION_ENABLED='true';
+    env.ORNA_COMMERCIALIZATION_ENABLED='false';
+    env.ORNA_CLOUD_ENTITLEMENTS_ENABLED='true';
+    assert.equal((await request('billing/entitlements')).status,404,'public billing remains closed');
     const denied=async()=>{
       for(const who of ['a','d']){
         assert.equal((await request(path+'/content','GET',undefined,who)).status,409);
@@ -189,13 +190,46 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
         assert.equal((await request('library/list','POST','{"after":0}',who,{'content-type':'application/json'})).status,409);
         assert.equal((await request('library/push','POST',JSON.stringify({changes:[mutation(null,9)]}),who,{'content-type':'application/json'})).status,409);
         assert.equal((await request('progress/pull','POST',JSON.stringify({keys:[key]}),who,{'content-type':'application/json'})).status,409);
-        assert.equal((await request('progress/push','POST','{}',who,{'content-type':'application/json'})).status,409);
+        assert.equal((await request('progress/push','POST',JSON.stringify({changes:[{key,page:99,base_revision:0,device_id:crypto.randomUUID(),mutation_id:crypto.randomUUID()}]}),who,{'content-type':'application/json'})).status,409);
+        assert.equal((await request('pdf-metadata/'+key,'POST',JSON.stringify({page_count:99}),who,{'content-type':'application/json'})).status,409);
+        assert.equal((await request(path,'PUT',pdf,who,{'content-type':'application/pdf'})).status,409);
       }
       assert.equal((await worker.fetch(new Request(deviceUrl),env,{})).status,409);
       assert.deepEqual((await bucket.list({prefix:'a/'})).objects.map(o=>o.key),retainedPdfKeys);
       assert.deepEqual((await bucket.list({prefix:'covers/a/'})).objects.map(o=>o.key),retainedCoverKeys);
       assert.deepEqual(await usage(),retainedUsage);
     };
+    // Never-entitled legacy Free accounts must be blocked too, even with
+    // persisted Cloud Sync enabled and no retention journal.
+    const freeSettings=await (await request('settings')).json();
+    assert.equal(freeSettings.sync_mode,'off');
+    assert.equal(freeSettings.sync_local_pdfs,false);
+    assert.equal(freeSettings.store_online_pdfs,false);
+    assert.equal(freeSettings.local_pdf_progress_sync,false);
+    assert.deepEqual(freeSettings.providers.filter(p=>p.available).map(p=>p.mode),['off']);
+    for(const who of ['a','b','d']){
+      const cfg=await (await request('settings','GET',undefined,who)).json();
+      const enable=await request('settings','POST',JSON.stringify({sync_mode:'orna_cloud',sync_local_pdfs:false,store_online_pdfs:false,expected_updated_at:cfg.updated_at}),who,{'content-type':'application/json'});
+      assert.equal(enable.status,403);
+      assert.equal((await enable.json()).error,'cloud_sync_not_entitled');
+      assert.equal((await request('library/consent','POST','{"version":1}',who,{'content-type':'application/json'})).status,409);
+    }
+    assert.equal((await db.prepare("SELECT sync_mode FROM orna_settings WHERE user_id='a'").first()).sync_mode,'orna_cloud','do not erase stored preference');
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM orna_cloud_retention WHERE user_id='a'").first()).n,0,'do not invent a retention deadline');
+    await denied();
+    // Direct service calls must also reject stale entitlement state inside
+    // the D1 transaction, not just in the router.
+    const {libraryRequest}=await import('../src/products/orna/library.mjs');
+    const {progressRequest}=await import('../src/products/orna/progress.mjs');
+    const {setSettings}=await import('../src/products/orna/settings.mjs');
+    assert.equal((await libraryRequest(db,'a','list',{after:0},Date.now(),true)).status,409);
+    assert.equal((await libraryRequest(db,'a','push',{changes:[mutation(null,9)]},Date.now(),true)).status,409);
+    assert.equal((await progressRequest(db,'a','pull',{keys:[key]},Date.now(),true)).status,409);
+    const freeChange={key,page:99,base_revision:0,device_id:crypto.randomUUID(),mutation_id:crypto.randomUUID()};
+    assert.equal((await progressRequest(db,'a','push',{changes:[freeChange]},Date.now(),true)).status,409);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM orna_progress WHERE user_id='a'").first()).n,0);
+    assert.equal(await setSettings(db,'a',{sync_mode:'orna_cloud'},Date.now(),true),null);
+    await db.prepare('INSERT INTO orna_cloud_retention(user_id,lost_at,checked_at) VALUES (?,?,?)').bind('a',lostAt,lostAt).run();
     await denied();
     const renewedAt=Date.now();
     await db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES (?,'plus','active',?,?,0,?)").bind('a',renewedAt-1000,renewedAt+86400000,renewedAt).run();
@@ -249,7 +283,7 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     await retentionStatement(db,'a',Date.now()).run();
     const expiry=await db.prepare("SELECT expired_at FROM orna_cloud_retention WHERE user_id='a'").first();
     assert.equal(expiry.expired_at,past+CLOUD_RETENTION_MS);
-    assert.equal((await request(path+'/content','GET',undefined,'b')).status,403);
+    assert.equal((await request(path+'/content','GET',undefined,'b')).status,409);
 
   }finally{await mf.dispose();}
 });
