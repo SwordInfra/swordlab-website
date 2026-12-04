@@ -18,8 +18,11 @@ test('plan catalog is authoritative, immutable and explicit about decimal GB', (
   }
   assert.equal(plans.free.capabilities.cloud_sync, false);
   assert.equal(plans.plus.capabilities.online_pdf_storage, true);
-  assert.equal(plans.plus.capabilities.local_pdf_sync, false);
-  assert.equal(plans.pro.capabilities.local_pdf_sync, true);
+  for(const [id,plan] of Object.entries(plans)){
+    assert.equal(plan.capabilities.local_pdf_progress_sync,id!=='free');
+    assert.equal(plan.capabilities.local_pdf_storage,id==='pro');
+    assert.equal(plan.capabilities.local_pdf_sync,id==='pro','legacy file storage alias');
+  }
 });
 
 test('strict opt-in gate and guarded path families, including direct HTML routes', () => {

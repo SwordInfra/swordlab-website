@@ -11,7 +11,9 @@ const plan=(id,price,records,bytes,devices,local)=>Object.freeze({
     library_sync:id!=='free',
     online_pdf_progress_sync:id!=='free',
     online_pdf_storage:id!=='free',
-    local_pdf_sync:local
+    local_pdf_progress_sync:id!=='free',
+    local_pdf_storage:local,
+    local_pdf_sync:local // legacy alias for file storage
   })
 });
 export const plans=Object.freeze({

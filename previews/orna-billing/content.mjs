@@ -19,7 +19,7 @@ export const pricing=`<main id="main" class="shell billing-page">
       <p class="billing-price"><strong>$5</strong><span>/ mo</span></p>
       <button class="primary billing-cta" disabled>Get Plus</button>
       <div class="billing-entitlements"><h3>Everything in Free, plus</h3><ul>
-        <li>20 GB cloud storage</li><li>1,000 synced records</li><li>3 connected devices</li><li>Library and online PDF progress sync</li><li>Online PDF storage</li>
+        <li>20 GB cloud storage</li><li>1,000 synced records</li><li>3 connected devices</li><li>Library and PDF progress sync</li><li>Online PDF storage</li>
       </ul></div>
     </article>
     <article class="billing-plan">
@@ -27,7 +27,7 @@ export const pricing=`<main id="main" class="shell billing-page">
       <p class="billing-price"><strong>$10</strong><span>/ mo</span></p>
       <button class="secondary billing-cta" disabled>Get Pro</button>
       <div class="billing-entitlements"><h3>Everything in Plus, plus</h3><ul>
-        <li>100 GB cloud storage</li><li>Unlimited synced records</li><li>10 connected devices</li><li>Local PDF cloud storage</li><li>Local PDF progress sync</li>
+        <li>100 GB cloud storage</li><li>Unlimited synced records</li><li>10 connected devices</li><li>Local PDF cloud storage</li>
       </ul></div>
     </article>
   </section>
