@@ -59,7 +59,7 @@ export function retentionDeadline(row){
   return row.lost_at+CLOUD_RETENTION_MS;
 }
 
-// A missing journal means legacy/unclassified, not a proven downgrade.
+// A missing journal is not a proven downgrade, but grants no cloud access.
 // Read current grants and the retained dataset lock from one DB snapshot.
 // The deadline applies even if the hourly scan has not run yet.
 export async function cloudAccess(db,userId,now=Date.now()){
@@ -74,5 +74,19 @@ export async function cloudAccess(db,userId,now=Date.now()){
     return {allowed:false,state:'expired'};
   if(row.until_at!=null)return {allowed:true,state:'eligible',until:row.until_at};
   if(row.user_id!=null)return {allowed:false,state:'retained'};
-  return {allowed:true,state:'legacy'};
+  return {allowed:false,state:'unentitled'};
+}
+
+
+// Use this predicate inside cloud mutation transactions and gated read
+// batches. With an active grant, only a recorded loss or expiry can lock
+// the dataset; a never-entitled account has no grant and cannot pass.
+// All placeholders are bound to the same user and server time.
+export function cloudAccessCondition(userId,now,commercial){
+  if(!commercial)return {sql:'1',args:[]};
+  if(!validTime(now))throw Error('invalid_server_time');
+  return {sql:`EXISTS (SELECT 1 FROM (${grants}) g WHERE g.user_id=?)
+    AND NOT EXISTS (SELECT 1 FROM orna_cloud_retention r WHERE r.user_id=?
+      AND (r.expired_at IS NOT NULL OR r.lost_at<=?-${CLOUD_RETENTION_MS}))`,
+    args:[now,now,now,now,now,now,userId,userId,now]};
 }

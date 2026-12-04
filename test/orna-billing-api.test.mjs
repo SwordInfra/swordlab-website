@@ -64,6 +64,7 @@ test('authenticated billing API isolates accounts, validates migration and prese
     const plusSettings=await (await fetch('/api/orna/v1/settings')).json();
     assert.equal(plusSettings.local_pdf_progress_sync,true);
     assert.equal(plusSettings.sync_local_pdfs,false);
+    assert.deepEqual(plusSettings.providers.filter(p=>p.available).map(p=>p.mode),['off','orna_cloud']);
     assert.equal((await (await fetch('/api/orna/v1/settings','b')).json()).local_pdf_progress_sync,false,'sync Off');
     await db.prepare("INSERT INTO orna_settings(user_id,sync_mode,updated_at) VALUES ('b','orna_cloud',?)").bind(now).run();
     const trialSettings=await (await fetch('/api/orna/v1/settings','b')).json();
