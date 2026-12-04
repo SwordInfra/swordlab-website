@@ -63,10 +63,11 @@ means no plan-defined limit, not unlimited infrastructure resources.
 All plans have unrestricted local record counts. Plus and Pro include
 cloud library sync, online PDF progress sync and online PDF storage. Only
 Pro includes local PDF file and page-progress synchronization. Active records
-exclude tombstones; category and exact storage accounting/enforcement are
-defined in phase 4. A device is a registered browser-profile installation;
-phase 5 implements counting. This catalog expresses proposed entitlements, but
-does not impose new quotas in this phase.
+exclude categories and tombstones. Phase 4 implements the gated, atomic
+Plus active-record quota in the [library protocol](orna-library.md).
+Storage accounting and capability enforcement remain separate work. A device
+is a registered browser-profile installation; phase 5 implements counting.
+The commercial release gate remains off.
 
 ## D1 migration 0013
 
