@@ -77,6 +77,7 @@ function render(){
   visible('details',true);visible('retry',false);
   copy('plan','Orna {0}',planName(view.effective_plan));
   if(view.source==='trial'){copy('price','7-day Pro trial');copy('period','Trial ends {0}',date(view.trial.ends_at));}
+  else if(view.source==='admin_grant'){copy('price','Complimentary access');copy('period','Access ends {0}',date(view.admin_grant.ends_at));}
   else if(active){
     copy('price','{0} / month',money((sub.plan==='pro'?1000:500)));
     if(sub.cancel_at_period_end)copy('period','Cancels on {0}',date(sub.period_end_at));

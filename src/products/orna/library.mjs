@@ -1,6 +1,6 @@
 import {publicMetadata} from './pdf-metadata.mjs';
 import {modeStatement} from './settings.mjs';
-import {plans} from './billing.mjs';
+import {plans,effectivePlanSql} from './billing.mjs';
 
 const MAX_ROWS=5000, BATCH_SIZE=20, MAX_PAYLOAD=8192;
 const MAX_REVISION=Number.MAX_SAFE_INTEGER;
@@ -67,20 +67,19 @@ const stateStatement=(db,userId)=>db.prepare('SELECT consent_version,sequence FR
 const columns='record_key AS key,payload,revision,sequence,mutation_id,updated_at,field_times';
 const metadataColumns=',(SELECT page_count FROM orna_pdf_metadata m WHERE m.user_id=orna_library.user_id AND m.record_key=orna_library.record_key) AS page_count,(SELECT cover_key FROM orna_pdf_metadata m WHERE m.user_id=orna_library.user_id AND m.record_key=orna_library.record_key) AS cover_key';
 // Only a new or resurrected active record consumes a Plus record slot.
-// Evaluate against the subscription and existing rows inside the same D1
+// Evaluate against all entitlement sources and existing rows inside the same D1
 // transaction as the CAS write; concurrent requests cannot both take the last
 // slot. An active paid Plus period takes precedence over an overlapping trial.
-// Pending Pro-to-Plus downgrade keeps Pro until its effective time.
+// Pending Pro-to-Plus downgrade keeps Pro until its effective time; an
+// active complimentary Pro grant overrides Plus without touching billing.
 function activeRecordQuota(userId,change,now,commercial){
   if(!commercial||change.payload?.kind!=='record')return {sql:'1',args:[]};
   return {sql:`(
-    NOT EXISTS (SELECT 1 FROM orna_subscriptions WHERE user_id=? AND plan='plus'
-      AND status='active' AND period_start_at<=? AND period_end_at>?
-      AND (pending_downgrade_at IS NULL OR pending_downgrade_at<=?))
+    (${effectivePlanSql})<>'plus'
     OR EXISTS (SELECT 1 FROM orna_library WHERE user_id=? AND record_key=?
       AND json_extract(payload,'$.kind')='record')
     OR (SELECT COUNT(*) FROM orna_library WHERE user_id=? AND json_extract(payload,'$.kind')='record')<?
-  )`,args:[userId,now,now,now,userId,change.key,userId,plans.plus.limits.synced_records]};
+  )`,args:[userId,now,userId,change.key,userId,plans.plus.limits.synced_records]};
 }
 const select=(db,userId,key,quota)=>db.prepare('SELECT '+columns+metadataColumns+
   (quota?',NOT '+quota.sql+' AS plan_quota_blocked':'')+' FROM orna_library WHERE user_id=? AND record_key=?')

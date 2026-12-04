@@ -3,12 +3,13 @@
 export const CLOUD_RETENTION_MS=60*86400000;
 const validTime=now=>Number.isSafeInteger(now)&&now>=0;
 
-// The eligible interval is the union of currently active paid/trial grants,
+// The eligible interval is the union of currently active paid/trial/admin grants,
 // exactly matching resolveEntitlements' Cloud Sync capability. Overlapping
 // grants keep access until the last one ends.
 const grants=`SELECT user_id,period_end_at AS ends_at FROM orna_subscriptions
   WHERE status='active' AND period_start_at<=? AND period_end_at>?
-  UNION ALL SELECT user_id,ends_at FROM orna_trials WHERE started_at<=? AND ends_at>?`;
+  UNION ALL SELECT user_id,ends_at FROM orna_trials WHERE started_at<=? AND ends_at>?
+  UNION ALL SELECT user_id,ends_at FROM orna_admin_grants WHERE started_at<=? AND ends_at>?`;
 
 // Run in the same D1 transaction as production entitlement changes, before
 // and after a subscription replacement. Preserve the first continuous loss
@@ -30,7 +31,7 @@ export function retentionStatement(db,userId,now){
     ON CONFLICT(user_id) DO UPDATE SET eligible_until=excluded.eligible_until,
       lost_at=excluded.lost_at,expired_at=excluded.expired_at,checked_at=excluded.checked_at
     WHERE excluded.checked_at>=orna_cloud_retention.checked_at`)
-    .bind(now,now,now,now,userId,userId,now,now,now,now,userId,now);
+    .bind(now,now,now,now,now,now,userId,userId,now,now,now,now,userId,now);
 }
 
 // Hourly cron catches natural expiry and seeds existing active grants.
@@ -47,7 +48,7 @@ export async function reconcileCloudRetention(db,now=Date.now(),limit=100){
       LEFT JOIN active a ON a.user_id=r.user_id
       WHERE (r.eligible_until IS NOT NULL AND a.user_id IS NULL)
         OR (r.expired_at IS NULL AND r.lost_at<=?-${CLOUD_RETENTION_MS})
-    ORDER BY 1 LIMIT ?`).bind(now,now,now,now,now,limit).all();
+    ORDER BY 1 LIMIT ?`).bind(now,now,now,now,now,now,now,limit).all();
   if(candidates.results.length)await db.batch(candidates.results.map(r=>retentionStatement(db,r.user_id,now)));
   return {checked:candidates.results.length};
 }
@@ -67,7 +68,7 @@ export async function cloudAccess(db,userId,now=Date.now()){
     eligible AS (SELECT MAX(ends_at) AS until_at FROM grants WHERE user_id=?)
     SELECT e.until_at,r.user_id,r.eligible_until,r.lost_at,r.expired_at
     FROM eligible e LEFT JOIN orna_cloud_retention r ON r.user_id=?`)
-    .bind(now,now,now,now,userId,userId).first();
+    .bind(now,now,now,now,now,now,userId,userId).first();
   const loss=row.lost_at??(!row.until_at?row.eligible_until:null);
   if(row.expired_at!=null||(loss!=null&&loss+CLOUD_RETENTION_MS<=now))
     return {allowed:false,state:'expired'};

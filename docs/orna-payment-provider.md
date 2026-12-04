@@ -526,7 +526,7 @@ least-privilege runtime credentials (#148).
 
 ### Resume scheduled cancellation
 
-Migration `0025_orna_paddle_live_resume.sql` preserves existing mutation
+Migration `0026_orna_paddle_live_resume.sql` preserves existing mutation
 reservations and extends their operation constraint with `resume`.
 Apply after merge; no user or subscription data is deleted.
 

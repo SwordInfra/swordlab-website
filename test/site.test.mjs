@@ -293,7 +293,7 @@ test('admin shows cached PDF storage totals on list and detail without a query-t
   assert.match(html,/>Cloud storage<\/th>/);
   assert.match(js,/cell\(row,storage\(user\)\)/);
   assert.match(js,/\['Cloud storage',storage\(user\)\]/);
-  assert.match(js,/colSpan=7/);
+  assert.match(js,/colSpan=8/);
   const server=await readFile(new URL('../src/shared/admin/admin.mjs',import.meta.url),'utf8');
   assert.match(server,/u\.orna_storage_bytes AS cloud_storage_bytes/);
   assert.doesNotMatch(server,/orna_pdf_storage|orna_pdf_objects|orna_storage_usage/);

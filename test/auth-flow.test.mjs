@@ -25,7 +25,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     return oldFetch(input,init);
   };
   try{
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0015_orna_paddle_sandbox.sql','0016_orna_paddle_sandbox_management.sql','0017_orna_progress_operation_time.sql','0018_orna_paddle_sandbox_downgrade.sql','0019_orna_library_field_times.sql','0020_orna_paddle_sandbox_reconcile.sql','0021_orna_cloud_retention.sql','0022_orna_paddle_live_checkout.sql','0023_orna_paddle_live_management.sql','0024_orna_paddle_live_recovery.sql','0025_orna_paddle_live_resume.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0015_orna_paddle_sandbox.sql','0016_orna_paddle_sandbox_management.sql','0017_orna_progress_operation_time.sql','0018_orna_paddle_sandbox_downgrade.sql','0019_orna_library_field_times.sql','0020_orna_paddle_sandbox_reconcile.sql','0021_orna_cloud_retention.sql','0022_orna_paddle_live_checkout.sql','0023_orna_paddle_live_management.sql','0024_orna_paddle_live_recovery.sql','0025_orna_admin_grants.sql','0026_orna_paddle_live_resume.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -377,9 +377,19 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.deepEqual(detail.user,stats);
     assert.ok(!JSON.stringify(detail).includes('Private'));
     assert.ok(!JSON.stringify(detail).includes('https://example.test'));
-    assert.deepEqual(Object.keys(detail.user).sort(),['id','name','email','email_verified','created_at','sync_mode','cloud_record_count','web_record_count','online_pdf_record_count','local_pdf_record_count','progress_record_count','last_cloud_sync_at','cloud_storage_bytes'].sort());
+    assert.deepEqual(Object.keys(detail.user).sort(),['id','name','email','email_verified','created_at','sync_mode','cloud_record_count','web_record_count','online_pdf_record_count','local_pdf_record_count','progress_record_count','last_cloud_sync_at','cloud_storage_bytes','effective_plan','entitlement_source','admin_grant','subscription','trial'].sort());
     assert.equal((await request(adminPath+'/missing',undefined,access)).status,404);
     assert.equal((await request(adminPath+'/missing')).status,403);
+    const grantPath=adminPath+'/'+encodeURIComponent(otherUser)+'/entitlement';
+    const grantBody={plan:'pro',ends_at:Date.now()+86400000,reason:'integration test'};
+    const grantRequest=(headers,body=grantBody)=>worker.fetch(new Request('https://swordlab.dev'+grantPath,{method:'PUT',headers:{'content-type':'application/json',...headers},body:JSON.stringify(body)}),env,{});
+    assert.equal((await grantRequest({cookie,origin:'https://swordlab.dev'})).status,403);
+    assert.equal((await grantRequest({...access,origin:'https://evil.test'})).status,403);
+    const grantResult=await grantRequest({...access,origin:'https://swordlab.dev'});
+    assert.equal(grantResult.status,200,await grantResult.clone().text());
+    assert.equal((await grantResult.json()).entitlement.effective_plan,'pro');
+    assert.equal((await db.prepare('SELECT actor FROM orna_admin_grant_audit WHERE user_id=?').bind(otherUser).first()).actor,'access-user');
+    assert.equal((await grantRequest({...access,origin:'https://swordlab.dev'},{plan:'free',ends_at:null,reason:'revoke test'})).status,200);
     await db.prepare('DELETE FROM user WHERE id=?').bind(otherUser).run();
     const stored=await db.prepare('SELECT token_hash FROM extension_session').first();
     assert.equal(stored.token_hash,await digest(token));
@@ -418,7 +428,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.notEqual((await request('/api/auth/sign-in/email',{email:credentials.email,password:newPassword})).status,200);
     assert.equal((await request('/api/auth/sign-in/email',{email:credentials.email,password:finalPassword})).status,200);
     const secondRegistration=await request('/api/auth/sign-up/email',{name:'Second Reader',email:'second@example.test',password:credentials.password,turnstileToken:'valid'});
-    assert.equal(secondRegistration.status,200);
+    assert.equal(secondRegistration.status,200,await secondRegistration.clone().text());
     assert.equal(messages.at(-1).to,'second@example.test');
 
   }finally{globalThis.fetch=oldFetch;await mf.dispose();}
