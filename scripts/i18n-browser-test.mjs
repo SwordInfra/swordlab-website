@@ -11,7 +11,7 @@ export async function testSiteLocales(browser,url) {
     // Scan the original markup of every localized public page, including
     // hidden dialogs and installation states, not merely the landing page.
     const missing=await page.evaluate(async()=>{
-      const paths=['/','/products/orna/','/products/orna/download/','/products/orna/documentation/','/account/','/console/','/console/orna/','/privacy/'];
+      const paths=['/','/products/orna/','/products/orna/download/','/products/orna/documentation/','/account/','/console/','/console/orna/','/privacy/','/products/orna/pricing/','/console/orna/subscription/','/console/orna/devices/'];
       const catalog=globalThis.SwordLabTranslations['zh-CN'];
       const uncovered=[];
       for(const path of paths){
@@ -129,9 +129,11 @@ export async function testSiteLocales(browser,url) {
       assert.equal(await page.locator('main h1').count(),1);
       assert.equal(await page.locator('main h1').textContent(),heading);
       assert.ok((await page.locator('.privacy-language-notice').textContent()).startsWith(notice));
-      assert.equal(await page.locator('#privacy-policy h2').count(),4);
-      assert.equal(await page.locator('#privacy-policy p').count(),8);
-      assert.equal(await page.locator('#privacy-policy a').getAttribute('href'),'mailto:dj@swordlab.dev');
+      assert.equal(await page.locator('#privacy-policy h2').count(),5);
+      assert.equal(await page.locator('#privacy-policy p').count(),9);
+      assert.deepEqual(await page.locator('#privacy-policy a').evaluateAll(links=>links.map(link=>link.getAttribute('href'))),['https://www.paddle.com/legal/privacy','mailto:dj@swordlab.dev']);
+      assert.match(await page.locator('#privacy-policy').textContent(),/60/);
+      assert.match(await page.locator('#privacy-policy').textContent(),/Paddle/);
       if(lang!=='en')assert.doesNotMatch(await page.locator('#privacy-policy').textContent(),/Orna does not upload progress by default/);
       else assert.match(await page.locator('#privacy-policy').textContent(),/Orna does not upload progress by default/);
       const original=page.getByRole('link',{name:link,exact:true});

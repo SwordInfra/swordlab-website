@@ -28,7 +28,7 @@ test('four locale catalogs and browser fallback use stable preferences and inter
   assert.equal(i.locale,'ja');
 });
 test('all public product and account pages use the shared locale bootstrap',async()=>{
-  for(const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','account/index.html','console/index.html','console/orna/index.html','privacy/index.html']){
+  for(const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','products/orna/pricing/index.html','console/orna/subscription/index.html','console/orna/devices/index.html','account/index.html','console/index.html','console/orna/index.html','privacy/index.html']){
     const html=await readFile(new URL('../public/'+page,import.meta.url),'utf8');
     assert.match(html,/<script src="\/assets\/site-i18n-catalog.js"><\/script>/);
     assert.match(html,/<script src="\/assets\/site-i18n.js"><\/script>/);
@@ -80,7 +80,7 @@ test('every canonical privacy paragraph has complete translations',async()=>{
   const html=await readFile(new URL('../public/privacy/index.html',import.meta.url),'utf8');
   const section=html.match(/<section id="privacy-policy">([\s\S]*?)<\/section>/)[1];
   const keys=[...section.matchAll(/<(?:h2|p)>([^<>]+)<\/(?:h2|p)>/g)].map(m=>m[1].trim());
-  assert.equal(keys.length,11);
+  assert.equal(keys.length,12);
   for(const locale of ['zh-CN','zh-TW','ja']){
     const catalog=context.SwordLabTranslations[locale];
     for(const key of keys)assert.ok(catalog[key]&&catalog[key]!==key,locale+': '+key);

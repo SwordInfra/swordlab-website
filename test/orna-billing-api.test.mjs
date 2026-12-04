@@ -11,7 +11,7 @@ const web='/api/products/orna/billing/v1/entitlements';
 const request=(path,token,method='GET',host=origin)=>new Request(host+path,{method,headers:token?{authorization:'Bearer '+token}:{}});
 test('disabled gate blocks direct commercial routes before auth, assets or DB; existing routes still pass through',async()=>{
   const env={ASSETS:{fetch:async()=>new Response('existing page')},AUTH_DB:{prepare(){throw Error('must not read DB');}}};
-  for (const p of [plugin,web,'/api/orna/v1/billing/trial','/products/orna/pricing/','/products/orna/pricing/index.html','/console/orna/subscription/','/console/orna/devices/','/products/orna/%70ricing/']) {
+  for (const p of [plugin,web,'/api/orna/v1/billing/trial','/products/orna/pricing/activate','/console/orna/subscription/manage','/console/orna/devices/revoke','/products/orna/%70ricing/']) {
     const response=await worker.fetch(request(p,'a'.repeat(43)),env,{});
     assert.equal(response.status,404,p);
     assert.equal(response.headers.get('cache-control'),'no-store');

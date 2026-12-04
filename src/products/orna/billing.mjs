@@ -39,6 +39,11 @@ export function isCommercialRoute(path){
   return commercialRoots.some(root=>normalized===root||normalized.startsWith(root+'/'));
 }
 
+// Only exact, read-only informational HTML entry points bypass the release gate.
+const prelaunchPages=new Set(['/products/orna/pricing','/console/orna/subscription','/console/orna/devices']
+  .flatMap(root=>[root,root+'/',root+'/index.html']));
+export const isPrelaunchPage=(path,method)=>['GET','HEAD'].includes(method)&&prelaunchPages.has(path);
+
 const isTime=value=>Number.isSafeInteger(value)&&value>=0;
 const statuses=new Set(['pending','active','past_due','canceled']);
 function subscriptionView(row,now){

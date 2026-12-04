@@ -21,9 +21,9 @@ async function template(env,request,path){
   return r.text();
 }
 const stripInstaller=html=>html.replace(/<script src="\/assets\/orna-crx-install[^"]*" type="module"><\/script>/,'');
-const insertPricingNav=html=>html.replace('<a class="nav-download"',`<a class="nav-pricing" href="${prefix}pricing/">Pricing</a><a class="nav-download"`);
+const insertPricingNav=html=>html.includes('class="nav-pricing"')?html:html.replace('<a class="nav-download"',`<a class="nav-pricing" href="${prefix}pricing/">Pricing</a><a class="nav-download"`);
 function installPreview(html){
-  return stripInstaller(insertPricingNav(html))
+  return stripInstaller(insertPricingNav(html)).replace(/<aside class="billing-install-trial" data-prelaunch-trial[\s\S]*?<\/aside>/,'')
     .replace('data-state="loading"','data-state="install" data-platform="macos"')
     .replace('id="crx-browser-logo" width="38" height="38" alt="" hidden','id="crx-browser-logo" src="/assets/browser-edge.svg" width="38" height="38" alt=""')
     .replace('id="crx-browser-name">Your browser','id="crx-browser-name">Microsoft Edge')
@@ -36,7 +36,7 @@ function installPreview(html){
     .replace('data-crx-go="install-back"','data-crx-go="install-back" disabled')
     .replace(/(<\/section>)(\s*<\/main>)/,'$1'+trial+'$2');
 }
-const hub=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Orna commercialization preview</title><script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css"></head><body><main class="shell billing-page"><header class="billing-intro"><div class="product-brand"><img src="/assets/orna.png" width="46" height="46" alt=""><span>Orna</span></div><h1>Commercialization <em>preview.</em></h1><p>Internal review only. Public pricing and billing remain disabled.</p></header><div class="billing-grid"><article class="billing-plan"><h2>Pricing</h2><p>Free, Plus and Pro plans.</p><a class="secondary" href="${prefix}pricing/">Open preview</a></article><article class="billing-plan"><h2>Install</h2><p>Seven-day Pro trial offer.</p><a class="secondary" href="${prefix}install/">Open preview</a></article><article class="billing-plan"><h2>Subscription</h2><p>Plan layout and read-only production usage.</p><a class="secondary" href="${prefix}subscription/">Open preview</a></article></div></main></body></html>`;
+const hub=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Orna commercialization preview</title><script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css"></head><body><main class="shell billing-page"><header class="billing-intro"><div class="product-brand"><img src="/assets/orna.png" width="46" height="46" alt=""><span>Orna</span></div><h1>Commercialization <em>preview.</em></h1><p>Internal review only. Public purchases and trial activation remain disabled.</p></header><div class="billing-grid"><article class="billing-plan"><h2>Pricing</h2><p>Free, Plus and Pro plans.</p><a class="secondary" href="${prefix}pricing/">Open preview</a></article><article class="billing-plan"><h2>Install</h2><p>Seven-day Pro trial offer.</p><a class="secondary" href="${prefix}install/">Open preview</a></article><article class="billing-plan"><h2>Subscription</h2><p>Plan layout and read-only production usage.</p><a class="secondary" href="${prefix}subscription/">Open preview</a></article></div></main></body></html>`;
 async function actualUsage(env,userId){
   if(!userId)return null;
   const row=await env.AUTH_DB.prepare(`SELECT u.orna_storage_bytes AS storage_bytes,
@@ -58,7 +58,7 @@ function subscriptionPreview(html,usage){
     .replace('Illustrative usage · Not connected to an account or billing service.',usage?'Live production usage for your signed-in account. Plan and limits are illustrative; no billing or entitlement changes.':'Sign in to your SwordLab account to view your actual cloud usage. Plan and limits are illustrative.')
     .replace('class="settings-card billing-subscription"','class="settings-card billing-subscription" data-preview-usage');
   if(!usage)fragment=fragment.replace('</section>','<p class="billing-preview-note"><a href="/account/">Sign in to SwordLab</a>, then return to this preview.</p></section>');
-  return html.replace(/<main\b[\s\S]*?<\/main>/,fragment)
+  return html.replace(/<a class="settings-nav-item" href="\/console\/orna\/(?:subscription|devices)\/">[^<]*<\/a>/g,'').replace(/<main\b[\s\S]*?<\/main>/,fragment)
     .replace(/<dialog\b[\s\S]*?<\/dialog>/,'')
     .replace(/<script type="module" src="\/assets\/orna-settings.js"><\/script>/,'')
     .replace(/<title>[^<]*<\/title>/,'<title>Orna Subscription — Private preview</title>')
