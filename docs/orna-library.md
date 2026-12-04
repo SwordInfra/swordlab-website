@@ -70,12 +70,21 @@ cursor for future incremental sync. Do not advance the pull cursor based on a
 push response (it could skip unseen changes from another device).
 
 `change` contains key, payload, base_revision, mutation_id (UUID v4),
-and optional field_times. For a record the allowed timestamp keys are title,
+and optional field_times or deleted_at (for a tombstone only). For a record the allowed timestamp keys are title,
 category_id and reading_status; for a category only name. Each timestamp is a
 positive safe-integer Unix UTC millisecond value. Missing values are unknown;
 never substitute server receipt time. The map is persisted with the CAS row
 and returned on pulls. Legacy writes without the map retain the old CAS policy
-and clear unknown timestamps. Tombstones have no field_times. Clients merge
+and clear unknown timestamps. Tombstones have no public field_times. A timed delete carries a positive
+UTC millisecond deleted_at, stored internally in the existing field_times JSON
+column and returned separately. Its exact retry includes that timestamp.
+Ordinary edits cannot recreate a timed tombstone: re-enrollment of an online
+record requires a strictly later created_at and the confirmed tombstone CAS
+revision. Equal times favor deletion. Categories are recreated with a new UUID.
+An older delete cannot remove a genuinely later re-enrollment, and an older
+or untimed delete cannot erase an existing timed tombstone's ordering fence.
+Legacy untimed requests retain the existing CAS behavior for untimed rows.
+No additional database migration is needed. Clients merge
 individual fields before rebasing on a confirmed revision. No clock calibration
 or additional generation mechanism is used.
 base_revision 0 creates a new row; nonzero compares the existing revision in
