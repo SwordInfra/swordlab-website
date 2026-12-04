@@ -33,8 +33,7 @@ and account lifecycle coordination.
 Composite primary key (user_id, record_key), WITHOUT ROWID. One current row
 per PDF per user, no append-only history. Maximum 5,000 records per user;
 max 20 distinct records per request. No cross-user lookups. Account deletion
-removes rows; local record removal does not erase cloud copies. Confirmed Cloud Sync disable purges the account’s cloud data.
-PDF byte storage is not implemented yet. Its eventual rollout must extend the confirmed disable purge to private object storage.
+removes rows; local record removal does not erase cloud copies. Turning Cloud Sync off pauses synchronization; existing account catalog, progress, consent, PDF archives and thumbnails remain stored.
 
 ## Wire protocol
 
@@ -79,7 +78,7 @@ Origin). POST accepts a supported `sync_mode` plus both boolean fields
 `sync_local_pdfs` and `store_online_pdfs`. Legacy mode-only enable requests preserve
 existing PDF preferences. Disabling requires `confirm_disable: true` and the
 last observed `expected_updated_at`. A stale or unconfirmed disable returns 409;
-mode change and account-scoped D1 purge are atomic. The current web UI also
+the settings CAS changes the mode without deleting account data. The current web UI also
 includes the last observed version on other writes to reject stale tabs. An authenticated extension bearer token can read and update
 `GET/POST /api/orna/v1/settings`. Both return authenticated user ID, sync mode,
 PDF storage preferences, update time and provider availability. Responses are not cached.
@@ -100,9 +99,9 @@ For example, to enable online PDF storage:
 
 The bearer token determines the owner; supplying a user ID or unknown fields
 is rejected. Invalid settings return 400, unauthenticated requests 401, and
-a stale version 409. Read again after a conflict before retrying. A destructive
+a stale version 409. Read again after a conflict before retrying. A confirmed
 disable still requires `confirm_disable: true` and the observed version;
-the same D1 purge and R2 cleanup rules apply. Test clients should preserve
+no D1 or R2 data is removed as a result of disabling. Test clients should preserve
 unrelated settings and never disable sync merely to configure PDF storage.
 
 

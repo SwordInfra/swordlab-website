@@ -33,7 +33,6 @@ async function settingsRequest(request,env,userId,requireVersion=false){
   let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
   if(!(requireVersion?validVersionedSettings(input):validSettings(input)))return error(400,'invalid_sync_mode');
   const saved=await setSettings(env.AUTH_DB,userId,input);
-  if(saved?.sync_mode==='off'&&env.ORNA_STORAGE)await Promise.all([collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE,userId),collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE,userId)]).catch(()=>{});
   return saved?json(saved):error(409,'sync_mode_confirmation_required');
 }
 // A successful browser challenge is not sufficient: fail closed on any
