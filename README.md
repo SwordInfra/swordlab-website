@@ -175,6 +175,7 @@ the CRX link; query strings are removed before navigation.
 - [SwordLab administration and administrator setup](docs/admin.md)
 - [Orna billing and entitlement contracts](docs/orna-billing.md)
 - [Payment provider evaluation and reconciliation](docs/orna-payment-provider.md)
+- [Paddle live migration foundation](docs/orna-payment-provider.md#live-migration-isolated-provider-foundation)
 - [Public Pricing](https://swordlab.dev/products/orna/pricing/) · [Terms](https://swordlab.dev/terms/) · [Privacy](https://swordlab.dev/privacy/en/) · [Refund Policy](https://swordlab.dev/refund-policy/)
 
 

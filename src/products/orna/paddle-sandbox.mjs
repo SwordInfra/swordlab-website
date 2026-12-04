@@ -1,5 +1,7 @@
 // Paddle sandbox only; this module never writes real subscription or trial state.
 import {plans} from './billing.mjs';
+import {verifyPaddleSignature} from './paddle-signature.mjs';
+export {verifyPaddleSignature} from './paddle-signature.mjs';
 
 export const paddleSandboxBase='/admin/orna/preview/paddle/';
 export const paddleSandboxWebhook='/api/orna/sandbox/paddle/webhook';
@@ -15,7 +17,6 @@ const priceIds=env=>({plus:env.PADDLE_SANDBOX_PLUS_PRICE_ID,pro:env.PADDLE_SANDB
 const validPrices=env=>{const p=priceIds(env);return id(p.plus,'pri')&&id(p.pro,'pri')&&p.plus!==p.pro;};
 const validSecret=env=>typeof env.PADDLE_SANDBOX_WEBHOOK_SECRET==='string'&&env.PADDLE_SANDBOX_WEBHOOK_SECRET.length>=16;
 const configured=env=>validKey(env)&&validToken(env)&&validPrices(env)&&validSecret(env);
-const encoder=new TextEncoder();
 
 // Report only stable, locally-defined error codes. Provider error details,
 // request IDs, URLs, keys and payloads must not reach the browser or logs.
@@ -154,24 +155,6 @@ export async function recoverSandboxCheckout(env,userId,transport=fetch){
   const removed=await env.AUTH_DB.prepare("DELETE FROM orna_paddle_sandbox_checkout WHERE user_id=? AND attempt_id=? AND status='creating' AND transaction_id IS NULL").bind(userId,row.attempt_id).run();
   if(removed.meta.changes!==1)throw Error('sandbox_recovery_unresolved');
   return {result:'cleared'};
-}
-export async function verifyPaddleSignature(raw,header,secret,now=Date.now()){
-  if(!header||header.length>4096||!secret)return false;
-  const parts=header.split(';').map(p=>p.trim());
-  const timestamps=parts.filter(p=>p.startsWith('ts=')).map(p=>p.slice(3));
-  if(timestamps.length!==1||!/^\d{1,12}$/.test(timestamps[0]))return false;
-  const ts=timestamps[0],seconds=Number(ts);
-  if(Math.abs(Math.floor(now/1000)-seconds)>300)return false;
-  const sigs=parts.filter(p=>p.startsWith('h1=')).map(p=>p.slice(3)).filter(p=>/^[0-9a-f]{64}$/i.test(p));
-  if(!sigs.length||sigs.length>8)return false;
-  const prefix=encoder.encode(ts+':'),message=new Uint8Array(prefix.length+raw.length);
-  message.set(prefix);message.set(raw,prefix.length);
-  const key=await crypto.subtle.importKey('raw',encoder.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);
-  for(const sig of sigs){
-    const bytes=Uint8Array.from(sig.match(/../g),x=>parseInt(x,16));
-    if(await crypto.subtle.verify('HMAC',key,bytes,message))return true;
-  }
-  return false;
 }
 async function boundedBody(request,max){
   const reader=request.body?.getReader();
