@@ -4,7 +4,6 @@ export const pricing=`<main id="main" class="shell billing-page">
   <header class="billing-intro">
     <div class="product-brand"><img src="/assets/orna.png" width="46" height="46" alt=""><span>Orna</span></div>
     <h1>Your reading. <em>Your choice.</em></h1>
-    <p>Start free. Take your reading library further with Orna Cloud.</p>
   </header>
   <section class="billing-grid" aria-label="Orna plans">
     <article class="billing-plan">
@@ -32,7 +31,6 @@ export const pricing=`<main id="main" class="shell billing-page">
       </ul></div>
     </article>
   </section>
-  <aside class="billing-privacy"><strong>Privacy comes first.</strong><p>Your library stays local by default. Cloud sync is always your choice.</p></aside>
   <p class="billing-preview-note">Design preview · Purchases and trials are not available.</p>
 </main>
 `;
@@ -66,7 +64,7 @@ export const css=`/* Preview-only; use SwordLab's existing dark/light design tok
 .billing-intro .product-brand { justify-content:center; }
 .billing-intro h1 { margin:18px 0 12px; font-size:clamp(34px,5vw,58px); line-height:1.12; letter-spacing:-.055em; }
 .billing-intro h1 em { color:var(--accent); font-style:normal; }
-.billing-intro p,.billing-tagline,.billing-privacy p { color:var(--muted); }
+.billing-intro p,.billing-tagline { color:var(--muted); }
 .billing-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px; }
 .billing-plan { display:flex; flex-direction:column; background:var(--surface); border:1px solid var(--line-strong); border-radius:20px; padding:28px; }
 .billing-featured { border:2px solid var(--accent); padding:27px; background:color-mix(in srgb,var(--surface) 89%,var(--violet-500)); box-shadow:0 14px 40px var(--glow); }
@@ -83,9 +81,6 @@ export const css=`/* Preview-only; use SwordLab's existing dark/light design tok
 .billing-entitlements ul { list-style:none; margin:0; padding:0; display:grid; gap:13px; }
 .billing-entitlements li { display:flex; align-items:baseline; gap:10px; font-size:14px; }
 .billing-entitlements li::before { content:"✓"; font-weight:700; color:var(--accent); flex:none; }
-.billing-privacy { text-align:center; margin:40px 0 20px; }
-.billing-privacy strong { color:var(--accent); }
-.billing-privacy p { margin:5px 0; font-size:14px; }
 .billing-preview-note { font-size:12px; color:var(--muted); text-align:center; }
 .billing-install-trial { max-width:620px; margin:16px auto 0; }
 .billing-install-free { text-align:center; font-size:13px; color:var(--muted); }

@@ -9,6 +9,19 @@ export async function testPublicBilling(browser,url){
       if(path==='/api/auth/get-session')return route.fulfill({json:signedIn?{user:{name:'Reader',emailVerified:true}}:null});
       unexpected.push(path);return route.fulfill({status:404,json:{}});
     });
+    // Verify the active destination is the only filled navigation item in both themes.
+    for(const theme of ['dark','light']){
+      await page.emulateMedia({colorScheme:theme});
+      for(const [path,active] of [['/',null],['/products/orna/','menu-toggle'],['/products/orna/documentation/','nav-docs'],['/products/orna/pricing/','nav-pricing'],['/products/orna/download/','nav-download']]){
+        await page.goto(url+path);
+        assert.equal(await page.locator('html').getAttribute('data-theme'),theme);
+        const entries=await page.locator('.site-header :is(.menu-toggle,.nav-docs,.nav-pricing,.nav-download,.nav-console)').evaluateAll(nodes=>nodes.map(el=>({name:el.className,current:el.getAttribute('aria-current'),background:getComputedStyle(el).backgroundColor})));
+        for(const entry of entries){
+          assert.equal(entry.current,entry.name===active?'page':null,path+' '+entry.name);
+          assert.equal(entry.background==='rgba(0, 0, 0, 0)',entry.name!==active,path+' '+entry.name+' '+theme);
+        }
+      }
+    }
     await page.goto(url+'/products/orna/pricing/');
     assert.deepEqual(await page.locator('.billing-price strong').allTextContents(),['$0','$5','$10']);
     assert.equal(await page.locator('.billing-cta:disabled').count(),2);
@@ -21,6 +34,7 @@ export async function testPublicBilling(browser,url){
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Pricing overflow: '+width+' / '+locale);
         assert.equal(await page.locator('.billing-cta:disabled').count(),2);
         assert.equal(await page.locator('.billing-plan').count(),3);
+        assert.equal(await page.locator('.billing-intro p,.billing-privacy,.billing-preview-note').count(),0);
       }
     }
     await language.selectOption('en');

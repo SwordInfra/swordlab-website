@@ -366,8 +366,14 @@ html:lang(ja) .benefit-copy h3 { white-space: normal; text-wrap: balance; overfl
 
 
 /* Orna product navigation and dedicated download page. */
-.nav nav > .nav-download { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border: 1px solid transparent; border-radius: 8px; background: var(--button); color: white; white-space: nowrap; }
-.nav nav > .nav-download:hover, .nav nav > .nav-download[aria-current="page"] { background: var(--button-hover); color: white; }
+.nav nav[data-account-nav] > :is(.nav-docs,.nav-pricing,.nav-download,.nav-console),
+.nav:has(.nav-download) nav[data-account-nav] .menu-toggle { padding: 7px 10px; border-radius: 8px; white-space: nowrap; }
+.nav nav[data-account-nav] > a[aria-current="page"],
+.nav nav[data-account-nav] .menu-toggle[aria-current="page"] { background: var(--button); color: white; }
+.nav nav[data-account-nav] > a[aria-current="page"]:hover,
+.nav nav[data-account-nav] .menu-toggle[aria-current="page"]:hover { background: var(--button-hover); color: white; }
+.nav nav > .nav-download { display: inline-flex; align-items: center; gap: 7px; }
+.nav:has(.nav-download) > nav { gap: 12px; }
 .nav-download svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .download-page { max-width: 960px; padding-block: 48px 72px; }
 .download-back { margin-top: 0; }
@@ -382,7 +388,9 @@ html:lang(ja) .benefit-copy h3 { white-space: normal; text-wrap: balance; overfl
 }
 @media (max-width: 440px) {
   .nav:has(.nav-download) > nav { gap: 5px; font-size: 12px; }
-  .nav nav > .nav-download { gap: 4px; padding: 7px 8px; }
+  .nav nav > .nav-download { gap: 4px; }
+  .nav nav[data-account-nav] > :is(.nav-docs,.nav-pricing,.nav-download,.nav-console),
+  .nav:has(.nav-download) nav[data-account-nav] .menu-toggle { padding: 7px 5px; }
   .nav-download svg { display: none; }
   .nav:has(.nav-download) .theme-toggle { width: 32px; height: 32px; }
   .download-platform { gap: 12px; }
@@ -390,7 +398,7 @@ html:lang(ja) .benefit-copy h3 { white-space: normal; text-wrap: balance; overfl
 }
 @media (max-width: 360px) {
   .nav:has(.nav-download) > nav { gap: 3px; }
-  .nav nav > .nav-download, .nav:has(.nav-download) .nav-signup { padding-inline: 6px; }
+  .nav:has(.nav-download) .nav-signup { padding-inline: 6px; }
 }
 /* Keep all four product/account links on one row on the smallest screens.
    Place the theme control beside the studio mark rather than compressing it. */
@@ -413,7 +421,6 @@ html:lang(ja) .benefit-copy h3 { white-space: normal; text-wrap: balance; overfl
 
 /* Documentation belongs to Orna product navigation, not studio navigation. */
 .nav-docs { white-space:nowrap; }
-.nav-docs[aria-current="page"] { color:var(--accent); }
 @media(max-width:800px) {
   .nav:has(.nav-docs) > nav { gap:12px; flex-wrap:wrap; }
 }
