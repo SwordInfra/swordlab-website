@@ -40,6 +40,11 @@ export async function syncLiveSubscription(env,user,transport=fetch,now=Date.now
     await db.prepare("DELETE FROM orna_paddle_live_mutations WHERE user_id=? AND (operation='cancel' OR ?='canceled') AND created_at<=? AND EXISTS(SELECT 1 FROM orna_payment_identities WHERE user_id=? AND provider=? AND subscription_id=? AND customer_id=?)")
       .bind(user,observed.current.status,now-120000,user,provider,link.subscription_id,link.customer_id).run();
   }
+  if(result==='applied'&&observed.current.status==='active'&&observed.raw.scheduled_change===null){
+    const version=Date.parse(observed.raw.updated_at);
+    if(Number.isSafeInteger(version))await db.prepare("DELETE FROM orna_paddle_live_mutations WHERE user_id=? AND operation='resume' AND created_at<=? AND source_version<? AND EXISTS(SELECT 1 FROM orna_payment_identities WHERE user_id=? AND provider=? AND subscription_id=? AND customer_id=?)")
+      .bind(user,now-120000,version,user,provider,link.subscription_id,link.customer_id).run();
+  }
   if(result==='applied'){
     const pending=await db.prepare("SELECT * FROM orna_paddle_live_mutations WHERE user_id=? AND operation='change' AND created_at<=?").bind(user,now-120000).first();
     if(pending&&observed.current.plan===pending.target_plan&&Date.parse(observed.raw.updated_at)>pending.source_version){
@@ -68,6 +73,36 @@ export async function cancelLiveSubscription(env,user,transport=fetch){
     if(confirmed.status!=='active'||confirmed.cancel_at_period_end!==1)throw Error('live_cancel_unresolved');
     const view=await syncLiveSubscription(env,user,transport);
     if(!view.subscription?.cancel_at_period_end&&view.subscription?.status!=='canceled')throw Error('live_cancel_unresolved');
+    await release();return view;
+  }catch(e){if(!sent||(!accepted&&[400,401,403,404,422,429].includes(e.providerStatus)))await release();throw e;}
+}
+export async function resumeLiveSubscription(env,user,transport=fetch){
+  enabled(env);const link=await bound(env,user),db=env.AUTH_DB,attempt=crypto.randomUUID();
+  const lock=await db.prepare("INSERT INTO orna_paddle_live_mutations(user_id,attempt_id,operation,created_at) VALUES (?,?,'resume',?) ON CONFLICT(user_id) DO NOTHING").bind(user,attempt,Date.now()).run();
+  if(lock.meta.changes!==1)throw Error('live_mutation_pending');
+  const release=()=>db.prepare('DELETE FROM orna_paddle_live_mutations WHERE user_id=? AND attempt_id=?').bind(user,attempt).run();
+  let sent=false,accepted=false;
+  try{
+    const {raw,current}=await readCurrent(env,user,link,transport);
+    const now=Date.now(),version=Date.parse(raw.updated_at);
+    if(raw.status!=='active'||current.period_start_at>now||current.period_end_at<=now)throw Error('live_resume_unavailable');
+    if(raw.scheduled_change===null){
+      const view=await syncLiveSubscription(env,user,transport);
+      if(!view.subscription?.active||view.subscription.cancel_at_period_end)throw Error('live_resume_unresolved');
+      await release();return view;
+    }
+    if(raw.scheduled_change?.action!=='cancel'||current.period_end_at-now<=30*60000||Date.parse(raw.scheduled_change.effective_at)!==current.period_end_at||!Number.isSafeInteger(version))throw Error('live_resume_unavailable');
+    const stamped=await db.prepare("UPDATE orna_paddle_live_mutations SET source_version=? WHERE user_id=? AND attempt_id=?").bind(version,user,attempt).run();
+    if(stamped.meta.changes!==1)throw Error('live_mutation_pending');
+    sent=true;
+    // Clear only the scheduled cancellation. No proration, new items or
+    // new transaction; Paddle restores renewal of the existing subscription.
+    const response=await liveProviderRequest(env,'/subscriptions/'+link.subscription_id,transport,{scheduled_change:null},'PATCH');
+    accepted=true;
+    const confirmed=normalizeLiveSubscription(response,env,link,current);
+    if(confirmed.status!=='active'||response.scheduled_change!==null||confirmed.plan!==current.plan||confirmed.period_start_at!==current.period_start_at||confirmed.period_end_at!==current.period_end_at||!(Date.parse(response.updated_at)>version))throw Error('live_resume_unresolved');
+    const view=await syncLiveSubscription(env,user,transport);
+    if(!view.subscription?.active||view.subscription.cancel_at_period_end||view.subscription.period_start_at!==current.period_start_at||view.subscription.period_end_at!==current.period_end_at)throw Error('live_resume_unresolved');
     await release();return view;
   }catch(e){if(!sent||(!accepted&&[400,401,403,404,422,429].includes(e.providerStatus)))await release();throw e;}
 }
