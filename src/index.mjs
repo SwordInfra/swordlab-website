@@ -9,6 +9,7 @@ import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna
 import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
 import {commercializationEnabled,isCommercialRoute,isPrelaunchPage,getEntitlements,getTrialStatus,activateTrial} from './products/orna/billing.mjs';
+import {reconcileCloudRetention,cloudAccess} from './products/orna/cloud-retention.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice } from './shared/auth/extension.mjs';
 import {profilePatch,passwordPatch,PROFILE_BODY_LIMIT} from './shared/auth/profile.mjs';
@@ -236,7 +237,8 @@ async function handle(request,env,ctx) {
   const metadataPath=/^\/api\/orna\/v1\/pdf-metadata\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(metadataPath){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
-    try{return await metadataRequest(env,request,user,metadataPath[1],metadataPath[2]);}catch{return error(503,'pdf_metadata_unavailable');}
+    try{if(user&&commercializationEnabled(env)&&!(await cloudAccess(env.AUTH_DB,user.id)).allowed)return error(409,'sync_mode_inactive');
+      return await metadataRequest(env,request,user,metadataPath[1],metadataPath[2]);}catch{return error(503,'pdf_metadata_unavailable');}
   }
   const pdfPath=/^\/api\/orna\/v1\/pdf\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(pdfPath){
@@ -251,6 +253,7 @@ async function handle(request,env,ctx) {
     if(!user)return error(401,'sign_in_required');
     let input;try{input=await readBody(request,op==='push'?192*1024:16384);}catch{return error(400,'invalid_request');}
     try{
+      if(commercializationEnabled(env)&&!(await cloudAccess(env.AUTH_DB,user.id)).allowed)return error(409,'sync_mode_inactive');
       const response=await libraryRequest(env.AUTH_DB,user.id,op,input);
       if(op==='push'&&response.ok&&env.ORNA_STORAGE){
         const {results}=await response.clone().json();
@@ -267,7 +270,8 @@ async function handle(request,env,ctx) {
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
     if(!user)return error(401,'sign_in_required');
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-    try{return await progressRequest(env.AUTH_DB,user.id,op,input);}catch{return error(503,'progress_unavailable');}
+    try{if(commercializationEnabled(env)&&!(await cloudAccess(env.AUTH_DB,user.id)).allowed)return error(409,'sync_mode_inactive');
+      return await progressRequest(env.AUTH_DB,user.id,op,input);}catch{return error(503,'progress_unavailable');}
   }
   if(path==='/api/orna/v1/account/logout'&&request.method==='POST'){
     let input;try{input=await readBody(request);}catch{if(!bearer(request))return error(400,'invalid_request');}
@@ -277,6 +281,8 @@ async function handle(request,env,ctx) {
 }
 export default {async scheduled(_event,env,ctx){
   if(env.ORNA_STORAGE)ctx.waitUntil(Promise.all([collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE),collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE)]));
+  // Production only: track entitlement loss, never remove account data here.
+  if(commercializationEnabled(env))ctx.waitUntil(reconcileCloudRetention(env.AUTH_DB).catch(()=>console.warn('cloud_retention_reconciliation_failed')));
   // Independent of storage cleanup and the production billing release gate.
   ctx.waitUntil(reconcileSandboxSubscriptions(env).then(result=>{
     if(result.checked)console.log('sandbox_subscription_reconciliation',result);

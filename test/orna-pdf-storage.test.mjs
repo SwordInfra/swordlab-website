@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import worker from '../src/index.mjs';
+import {retentionStatement,CLOUD_RETENTION_MS} from '../src/products/orna/cloud-retention.mjs';
 import {digest} from '../src/shared/auth/extension.mjs';
 
 for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive: consent, ownership, original bytes, rename, range, delete',async()=>{
@@ -11,7 +12,7 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},r2Buckets:['ORNA_STORAGE'],compatibilityDate:'2026-10-26'}));
   try{
     const db=await mf.getD1Database('AUTH_DB'),bucket=await mf.getR2Bucket('ORNA_STORAGE');
-    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0011_orna_pdf_metadata','0012_orna_device_sessions','0019_orna_library_field_times']){
+    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0019_orna_library_field_times','0021_orna_cloud_retention']){
       const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -167,6 +168,53 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     assert.equal(await (await request(path+'/content')).text(),pdf);
     assert.deepEqual(Buffer.from(await (await request(coverPath)).arrayBuffer()),jpeg);
     assert.deepEqual(await usage(),retainedUsage);
+
+    // Two authenticated devices, including a pre-issued native reader ticket.
+    // The rollout gate protects existing cloud users before commercialization.
+    const deviceToken='d'.repeat(43);
+    await db.prepare('INSERT INTO extension_session VALUES (?,?,?,?)').bind(await digest(deviceToken),'a'.repeat(32),'a',now+3600000).run();
+    const deviceOpen=await request(path+'/open','POST',undefined,'d');
+    assert.equal(deviceOpen.status,200);
+    const deviceUrl=(await deviceOpen.json()).url;
+    const lostAt=Date.now()-86400000;
+    await db.prepare('INSERT INTO orna_cloud_retention(user_id,lost_at,checked_at) VALUES (?,?,?)').bind('a',lostAt,lostAt).run();
+    assert.equal(await (await request(path+'/content')).text(),pdf);
+    env.ORNA_COMMERCIALIZATION_ENABLED='true';
+    const denied=async()=>{
+      for(const who of ['a','d']){
+        assert.equal((await request(path+'/content','GET',undefined,who)).status,409);
+        assert.equal((await request(path+'/open-direct','POST',undefined,who)).status,409);
+        assert.equal((await request(path+'/upload-start','POST','{}',who,{'content-type':'application/json'})).status,409);
+        assert.equal((await request(coverPath,'GET',undefined,who)).status,409);
+        assert.equal((await request('library/list','POST','{"after":0}',who,{'content-type':'application/json'})).status,409);
+        assert.equal((await request('library/push','POST',JSON.stringify({changes:[mutation(null,9)]}),who,{'content-type':'application/json'})).status,409);
+        assert.equal((await request('progress/pull','POST',JSON.stringify({keys:[key]}),who,{'content-type':'application/json'})).status,409);
+        assert.equal((await request('progress/push','POST','{}',who,{'content-type':'application/json'})).status,409);
+      }
+      assert.equal((await worker.fetch(new Request(deviceUrl),env,{})).status,409);
+      assert.deepEqual((await bucket.list({prefix:'a/'})).objects.map(o=>o.key),retainedPdfKeys);
+      assert.deepEqual((await bucket.list({prefix:'covers/a/'})).objects.map(o=>o.key),retainedCoverKeys);
+      assert.deepEqual(await usage(),retainedUsage);
+    };
+    await denied();
+    const renewedAt=Date.now();
+    await db.prepare("INSERT INTO orna_subscriptions VALUES (?,'plus','active',?,?,0,?)").bind('a',renewedAt-1000,renewedAt+86400000,renewedAt).run();
+    await retentionStatement(db,'a',renewedAt).run();
+    assert.deepEqual(await (await lib('list',{after:0})).json(),retainedCatalog);
+    assert.equal(await (await request(path+'/content','GET',undefined,'d')).text(),pdf);
+    assert.equal((await worker.fetch(new Request(deviceUrl),env,{})).status,200);
+    assert.deepEqual(Buffer.from(await (await request(coverPath)).arrayBuffer()),jpeg);
+    const past=Date.now()-CLOUD_RETENTION_MS-1000;
+    await db.batch([
+      db.prepare("DELETE FROM orna_subscriptions WHERE user_id='a'"),
+      db.prepare("UPDATE orna_cloud_retention SET eligible_until=NULL,lost_at=?,checked_at=? WHERE user_id='a'").bind(past,past)
+    ]);
+    // Exact deadline enforcement does not depend on cron.
+    await denied();
+    await retentionStatement(db,'a',Date.now()).run();
+    const expiry=await db.prepare("SELECT expired_at FROM orna_cloud_retention WHERE user_id='a'").first();
+    assert.equal(expiry.expired_at,past+CLOUD_RETENTION_MS);
+    assert.equal((await request(path+'/content','GET',undefined,'b')).status,403);
 
   }finally{await mf.dispose();}
 });

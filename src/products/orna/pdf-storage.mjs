@@ -1,4 +1,5 @@
 import {SignJWT,jwtVerify} from 'jose';
+import {cloudAccess} from './cloud-retention.mjs';
 import {AwsClient} from 'aws4fetch';
 import {extensionSessionScope,extensionPrincipalByScope} from '../../shared/auth/extension.mjs';
 
@@ -249,6 +250,7 @@ export async function pdfRequest(env,request,key,op,user,token){
   if(op==='content'&&!user)user=await ticketUser(env,request,key);
   if(!user)return error(401,'sign_in_required');
   const db=env.AUTH_DB,bucket=env.ORNA_STORAGE;
+  if(env.ORNA_COMMERCIALIZATION_ENABLED==='true'&&!(await cloudAccess(db,user.id)).allowed)return error(409,'sync_mode_inactive');
   if(!bucket)return error(503,'pdf_storage_unavailable');
   if(['upload-start','upload-part','upload-complete','upload-abort'].includes(op))return directUpload(env,request,user.id,key,token,op);
   if(op==='content'){

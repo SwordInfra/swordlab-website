@@ -89,9 +89,10 @@ period. Intervals are half-open (start inclusive, end exclusive). Cancellation
 scheduled at period end keeps the subscription active through the paid period.
 Pending, canceled or past_due snapshots do not independently grant paid access.
 Absent/expired state resolves Free. Malformed state returns an error, never a
-paid grant. Grace periods, existing-user transition and retention are unresolved
-policy in phase 6; do not apply this resolver to existing production cloud
-enforcement before the complete release.
+paid grant. The approved retention policy is 60 days after continuous loss
+of Cloud Sync entitlement. Existing-user transition and enforcement remain
+separate release requirements; do not apply this resolver to legacy production
+cloud enforcement before the complete release.
 
 ## Read-only API v1
 
@@ -132,8 +133,8 @@ including after expiry, and cannot extend it. Active paid subscriptions take
 precedence. Expiry is evaluated at read time: absent active paid entitlement,
 the account resolves Free at the exact end timestamp. No payment method,
 checkout, automatic billing, cloud deletion or quota enforcement occurs here.
-The retention and existing-account transition policy belongs to phase 6.
-No new migration beyond 0013 is required.
+The entitlement journal requires migration 0021 in addition to 0013.
+The existing-account transition and destructive cleanup belong to phase 6.
 
 HTTP errors: 400 invalid consent/body, 401 unauthenticated, 403 invalid
 origin/ineligible account, 405 unsupported method, 409 existing subscription,
@@ -162,3 +163,36 @@ this PR.
 See [payment provider evaluation and reconciliation](orna-payment-provider.md)
 for the provider decision, migration 0014, trusted adapter contract and
 remaining sandbox acceptance. No public payment route is registered yet.
+
+
+## Cloud retention journal (phase 6)
+
+Turning Cloud Sync Off never starts a retention deadline. An effective paid
+Plus/Pro period or active trial retains cloud data regardless of settings.
+Migration 0021 adds an account-scoped journal of the last known eligible
+interval or its continuous loss time. Production trial activation and payment
+reconciliation update it atomically with entitlement state; the hourly
+commercialization-gated cron reconciles natural expiries and seeds currently
+eligible accounts. A scheduled cancellation retains the active paid interval.
+An overlapping trial delays loss until the last grant ends. Repeated inactive
+snapshots preserve the original loss timestamp; renewal before the deadline clears it.
+The deadline is lost_at + 60 UTC days (5,184,000,000 ms). Delayed expiry scans
+use the recorded grant end, not the scan time.
+
+The journal is non-destructive. It never infers a downgrade from absent
+billing history, a Cloud Sync toggle or sandbox payments. The migration
+does not backfill pre-commercial accounts. With commercialization enabled,
+a previously eligible account that loses its entitlement cannot access
+cloud synchronization, catalog, progress, archived PDFs or covers. All
+devices are subject to the same server-side check, including existing
+Worker PDF tickets. Previously issued direct R2 URLs have a finite
+lifetime (at most two hours) and are not remotely revocable; no new
+URLs are issued after loss of entitlement. Local copies remain readable.
+
+Renewal before the 60-day deadline restores access without deleting data
+or changing the saved Cloud Sync setting. At the deadline, the retained
+dataset is logically expired; the request-time check does not rely on
+cron. The journal preserves expiry even if a later paid grant arrives.
+A fresh cloud dataset after expiry requires a separate lifecycle decision.
+Physical D1/R2 deletion is deferred. Existing-user rollout and user-facing
+retention notifications remain separate work.
