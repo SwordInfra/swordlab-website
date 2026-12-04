@@ -24,7 +24,7 @@ test('per-user storage counter migrates existing pointers and tracks insert, rep
     await db.prepare('INSERT INTO orna_pdf_storage(user_id,record_key,object_key,filename) VALUES (?,?,?,?)').bind('a',key(1),'old-a','a.pdf').run();
     await object('b',1,'missing-b');await db.prepare('INSERT INTO orna_pdf_storage(user_id,record_key,object_key,filename) VALUES (?,?,?,?)').bind('b',key(1),'missing-b','b.pdf').run();
     await apply('0010_orna_pdf_storage_usage.sql');
-    await apply('0011_orna_pdf_metadata.sql');
+    await apply('0011_orna_pdf_metadata.sql');await apply('0013_orna_billing.sql');await apply('0025_orna_admin_grants.sql');
     const usage=async user=>{const response=await adminRequest(new Request('https://swordlab.dev/admin/api/orna/users/'+user),db);const {user:u}=await response.json();return u.cloud_storage_bytes;};
     const options={query:async(sql,params)=>(await db.prepare(sql).bind(...params).all()).results,head:async k=>(await bucket.head(k))?.size};
     assert.equal(await usage('a'),0);assert.equal(await usage('b'),0);assert.equal(await usage('c'),0);

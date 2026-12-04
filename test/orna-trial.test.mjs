@@ -14,7 +14,7 @@ test('trial activation is explicit, atomic, single use, server-clock based and n
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'trial'},compatibilityDate:'2026-10-26'}));
   try {
     const db=await mf.getD1Database('AUTH_DB');
-    for(const file of ['0001_auth.sql','0002_extension.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0021_orna_cloud_retention.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0021_orna_cloud_retention.sql','0025_orna_admin_grants.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }

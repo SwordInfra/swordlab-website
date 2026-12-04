@@ -52,14 +52,14 @@ request, 8,192 UTF-8 bytes per payload, 192 KiB maximum push body. A new row at
 quota is rejected, but existing rows can still be modified/deleted. Quota
 and tombstone retention policy may be revisited before larger-scale rollout.
 
-When `ORNA_COMMERCIALIZATION_ENABLED=true`, the active paid Plus plan
+When `ORNA_COMMERCIALIZATION_ENABLED=true`, the effective Plus plan
 additionally limits the account to 1,000 active record rows (all sources;
 categories and tombstones are excluded). An insert or explicit resurrection
 consumes a slot, while edits, idempotent retries and deletes do not. A downgrade
 above quota does not delete records or block their edits or deletions. The
 record count and CAS mutation execute in the same D1 transaction, so simultaneous
 devices or changes within a batch cannot oversubscribe the last slot. Paid Plus
-takes precedence over an overlapping trial; a scheduled Pro-to-Plus downgrade
+takes precedence over an overlapping trial; an active complimentary Pro grant raises Plus to Pro, and a complimentary Plus grant is subject to the same quota as paid Plus. A scheduled Pro-to-Plus downgrade
 retains Pro until its effective time. Pro and active Pro trials have no
 plan-specific record limit; the existing 5,000 total-row operational safeguard
 still applies. The deployment gate defaults off, leaving legacy behavior
