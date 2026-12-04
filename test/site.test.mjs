@@ -5,7 +5,7 @@ const read = path => readFile(new URL('../public/'+path, import.meta.url), 'utf8
 test('home and permanent product route share the current landing design', async () => {
   const home = await read('index.html');
   const product = await read('products/orna/index.html');
-  assert.equal(product.replace(/^.*class="nav-(?:download|docs|pricing)".*\n/gm, ''), home.replace('class="primary" href="/products/orna/">Explore Orna', 'class="primary" href="#features">Explore Orna').replace('https://swordlab.dev/"', 'https://swordlab.dev/products/orna/"').replace('SwordLab - Software, designed with humanity', 'Orna - SwordLab').replace('SwordLab creates software designed with humanity. Discover our products, starting with Orna.', 'Orna by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
+  assert.equal(product.replace('class="menu-toggle" aria-current="page"','class="menu-toggle"').replace(/^.*class="nav-(?:download|docs|pricing)".*\n/gm, ''), home.replace('class="primary" href="/products/orna/">Explore Orna', 'class="primary" href="#features">Explore Orna').replace('https://swordlab.dev/"', 'https://swordlab.dev/products/orna/"').replace('SwordLab - Software, designed with humanity', 'Orna - SwordLab').replace('SwordLab creates software designed with humanity. Discover our products, starting with Orna.', 'Orna by SwordLab. Collect webpages and PDFs, organize your reading, and return to the ideas that matter.'));
   assert.match(home, /<title>SwordLab - Software, designed with humanity<\/title>/);
   assert.match(product, /<title>Orna - SwordLab<\/title>/);
   await assert.rejects(access(new URL('../public/products/weblibrary/', import.meta.url)), {code:'ENOENT'});
@@ -361,4 +361,18 @@ test('Orna Cloud brand is one canonical SVG across landing, console and admin',a
   assert.match(settings,/value="orna_cloud"><img src="\/assets\/orna-cloud\.svg"/);
   assert.match(settings,/class="settings-nav-item"[^>]*><img src="\/assets\/orna-cloud\.svg"/);
   assert.match(await read('admin/orna/index.html'),/<h3[^>]*><img src="\/assets\/orna-cloud\.svg"[^>]*>Orna Cloud<\/h3>/);
+});
+
+test('public navigation marks only the current destination', async () => {
+  for(const [path,active] of [['index.html',null],['products/orna/index.html','menu-toggle'],['products/orna/documentation/index.html','nav-docs'],['products/orna/pricing/index.html','nav-pricing'],['products/orna/download/index.html','nav-download']]){
+    const header=(await read(path)).split('</header>')[0];
+    const marked=[...header.matchAll(/<(?:a|button)\b[^>]*aria-current="page"[^>]*>/g)].map(m=>m[0].match(/class="([^"]+)"/)?.[1]);
+    assert.deepEqual(marked,active?[active]:[],path);
+  }
+});
+test('pricing keeps only its headline and plans', async () => {
+  const html=await read('products/orna/pricing/index.html');
+  assert.doesNotMatch(html,/billing-privacy|billing-preview-note|Start free\. Take your reading library further/);
+  assert.match(html,/Your reading\. <em>Your choice\.<\/em>/);
+  assert.equal((html.match(/class="billing-plan\b/g)||[]).length,3);
 });
