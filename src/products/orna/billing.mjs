@@ -83,6 +83,22 @@ export function resolveEntitlements(subscriptionRow,trialRow,now=Date.now(),gran
   }
   return {schema_version:1,server_time_ms:now,effective_plan,source,entitlements:plans[effective_plan],trial,subscription,admin_grant};
 }
+// Transactional counterpart to resolveEntitlements for quota checks that
+// must observe the same D1 snapshot as the write. Bind userId, then server time.
+// The paid period takes precedence over trial; a grant can only raise the plan.
+export const effectivePlanSql=`SELECT CASE
+  WHEN g.plan='pro' THEN 'pro'
+  WHEN s.plan='pro' OR (s.plan='plus' AND s.pending_downgrade_at>p.now) THEN 'pro'
+  WHEN s.plan='plus' THEN 'plus'
+  WHEN t.user_id IS NOT NULL THEN 'pro'
+  WHEN g.plan='plus' THEN 'plus'
+  ELSE 'free' END
+  FROM (SELECT ? AS user_id,? AS now) p
+  LEFT JOIN orna_subscriptions s ON s.user_id=p.user_id AND s.status='active'
+    AND s.period_start_at<=p.now AND s.period_end_at>p.now
+  LEFT JOIN orna_trials t ON t.user_id=p.user_id AND t.started_at<=p.now AND t.ends_at>p.now
+  LEFT JOIN orna_admin_grants g ON g.user_id=p.user_id AND g.started_at<=p.now AND g.ends_at>p.now`;
+
 // Bulk lookup keeps the admin list bounded to three queries per page.
 export async function getEntitlementsMany(db,userIds,now=Date.now()){
   if(!userIds.length)return new Map();

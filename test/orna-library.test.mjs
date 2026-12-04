@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import worker from '../src/index.mjs';
 import {digest} from '../src/shared/auth/extension.mjs';
+import {setAccountGrant,getEntitlements} from '../src/products/orna/billing.mjs';
 
 const keyFor=(user,p)=>createHash('sha256').update(JSON.stringify(['orna-library-v1',user,p.kind==='category'?'category':p.source,p.kind==='category'?p.id:p.source==='local_pdf'?p.local_id:p.url])).digest('base64url');
 const record=(url='https://example.test/book.pdf',source='online_pdf')=>({kind:'record',source,url,local_id:null,content_hash:null,title:'A book',category_id:null,reading_status:'reading',created_at:100});
@@ -154,7 +155,7 @@ test('commercial Plus active record quota is atomic and excludes categories/tomb
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'quota'},compatibilityDate:'2026-10-26'}));
   try{
     const db=await mf.getD1Database('AUTH_DB');
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0019_orna_library_field_times.sql','0021_orna_cloud_retention.sql','0023_orna_paddle_live_management.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0019_orna_library_field_times.sql','0021_orna_cloud_retention.sql','0023_orna_paddle_live_management.sql','0025_orna_admin_grants.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -209,6 +210,21 @@ test('commercial Plus active record quota is atomic and excludes categories/tomb
     assert.equal((await push([mutation(record('https://example.test/pending.pdf'))]))[0].status,'applied','scheduled downgrade retains Pro until effective time');
     await db.prepare("UPDATE orna_subscriptions SET pending_downgrade_at=? WHERE user_id='a'").bind(now-1).run();
     assert.equal((await push([mutation(record('https://example.test/after.pdf'))]))[0].status,'quota');
+    // Complimentary Pro raises a paid Plus entitlement and bypasses its quota.
+    assert.equal(await setAccountGrant(db,'a',{plan:'pro',ends_at:now+1800000,reason:'quota test'},'admin'),true);
+    assert.equal((await getEntitlements(db,'a')).effective_plan,'pro');
+    assert.equal((await push([mutation(record('https://example.test/grant-pro.pdf'))]))[0].status,'applied');
+    // Natural expiry returns to the still-active paid Plus quota.
+    await db.prepare("UPDATE orna_admin_grants SET started_at=?,ends_at=? WHERE user_id='a'").bind(now-10000,now-1).run();
+    assert.equal((await getEntitlements(db,'a')).effective_plan,'plus');
+    assert.equal((await push([mutation(record('https://example.test/grant-expired.pdf'))]))[0].status,'quota');
+    // A gifted Plus plan has exactly the same record limit as paid Plus.
+    await db.prepare("UPDATE orna_subscriptions SET status='canceled' WHERE user_id='a'").run();
+    assert.equal(await setAccountGrant(db,'a',{plan:'plus',ends_at:now+1800000,reason:'quota test'},'admin'),true);
+    assert.equal((await getEntitlements(db,'a')).effective_plan,'plus');
+    assert.equal((await push([mutation(record('https://example.test/grant-plus.pdf'))]))[0].status,'quota');
+    await setAccountGrant(db,'a',{plan:'free',ends_at:null,reason:'reset fixture'},'admin');
+    await db.prepare("UPDATE orna_subscriptions SET status='active' WHERE user_id='a'").run();
     await db.prepare("INSERT INTO orna_trials(user_id,started_at,ends_at) VALUES ('a',?,?)").bind(now-1000,now-1000+7*86400000).run();
     assert.equal((await push([mutation(record('https://example.test/overlap.pdf'))]))[0].status,'quota','paid Plus takes precedence over trial');
     await db.prepare("UPDATE orna_subscriptions SET status='canceled' WHERE user_id='a'").run();
