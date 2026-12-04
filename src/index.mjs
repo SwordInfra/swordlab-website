@@ -326,7 +326,7 @@ async function handle(request,env,ctx) {
     let input;try{input=await readBody(request,op==='push'?192*1024:16384);}catch{return error(400,'invalid_request');}
     try{
       if(commercializationEnabled(env)&&!(await cloudAccess(env.AUTH_DB,user.id)).allowed)return error(409,'sync_mode_inactive');
-      const response=await libraryRequest(env.AUTH_DB,user.id,op,input);
+      const response=await libraryRequest(env.AUTH_DB,user.id,op,input,Date.now(),commercializationEnabled(env));
       if(op==='push'&&response.ok&&env.ORNA_STORAGE){
         const {results}=await response.clone().json();
         await onPdfLibraryMutation(env.AUTH_DB,env.ORNA_STORAGE,user.id,results).catch(()=>{});
