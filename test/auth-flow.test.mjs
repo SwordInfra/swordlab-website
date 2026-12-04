@@ -210,10 +210,10 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await request(pluginSettings,{sync_mode:'orna_cloud',sync_local_pdfs:false,store_online_pdfs:true,online_pdf_preference:'cloud',expected_updated_at:prefs.updated_at},header)).status,200);
     assert.equal((await (await request(pluginSettings,undefined,header)).json()).online_pdf_preference,'cloud');
 
-    const purgeUser=(await db.prepare('SELECT id FROM user WHERE email=?').bind(credentials.email).first()).id;
-    const isolated='purge-isolation-user';
+    const pauseUser=(await db.prepare('SELECT id FROM user WHERE email=?').bind(credentials.email).first()).id;
+    const isolated='pause-isolation-user';
     await db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,?,?,?)').bind(isolated,'Isolation','isolation@example.test',1,1,1).run();
-    for(const id of [purgeUser,isolated]){
+    for(const id of [pauseUser,isolated]){
       await db.prepare('INSERT INTO orna_progress(user_id,record_key,page,revision,device_id,mutation_id,updated_at) VALUES (?,?,?,?,?,?,?)').bind(id,'b'.repeat(43),7,1,crypto.randomUUID(),crypto.randomUUID(),123456).run();
       await db.prepare('INSERT INTO orna_library_state(user_id,consent_version,consented_at,sequence) VALUES (?,1,1,1)').bind(id).run();
       await db.prepare('INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at) VALUES (?,?,?,?,?,?,?)').bind(id,'b'.repeat(43),'{}',1,1,crypto.randomUUID(),123456).run();
@@ -222,23 +222,34 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const before=await (await request(webSettings,undefined,{cookie})).json();
     assert.equal((await request(webSettings,{sync_mode:'off'},{cookie})).status,409);
     assert.equal((await request(webSettings,{sync_mode:'off',confirm_disable:true,expected_updated_at:before.updated_at-1},{cookie})).status,409);
-    for(const table of ['orna_progress','orna_library','orna_library_state'])assert.equal(await countRows(purgeUser,table),1);
+    for(const table of ['orna_progress','orna_library','orna_library_state'])assert.equal(await countRows(pauseUser,table),1);
     assert.equal((await request(pluginSettings,{sync_mode:'off',expected_updated_at:before.updated_at},header)).status,400);
     assert.equal((await request(pluginSettings,{sync_mode:'off',confirm_disable:true,expected_updated_at:before.updated_at-1},header)).status,409);
-    for(const table of ['orna_progress','orna_library','orna_library_state'])assert.equal(await countRows(purgeUser,table),1);
+    for(const table of ['orna_progress','orna_library','orna_library_state'])assert.equal(await countRows(pauseUser,table),1);
+    const pauseTables=['orna_progress','orna_library','orna_library_state'];
+    const snapshot=async()=>Promise.all(pauseTables.map(async table=>(await db.prepare('SELECT * FROM '+table+' WHERE user_id=?').bind(pauseUser).all()).results));
+    const retained=await snapshot();
     const disable={sync_mode:'off',confirm_disable:true,expected_updated_at:before.updated_at};
     assert.equal((await request(webSettings,disable,{cookie})).status,200);
-    // Another open settings tab must not silently re-enable sync after purge.
+    // Another open settings tab must not silently re-enable sync after pause.
     assert.equal((await request(webSettings,{sync_mode:'orna_cloud',sync_local_pdfs:false,store_online_pdfs:true,expected_updated_at:before.updated_at},{cookie})).status,409);
     for(const table of ['orna_progress','orna_library','orna_library_state']){
-      assert.equal(await countRows(purgeUser,table),0);
+      assert.equal(await countRows(pauseUser,table),1);
       assert.equal(await countRows(isolated,table),1);
     }
     assert.equal((await request(webSettings,{sync_mode:'orna_cloud'},{cookie})).status,200);
     assert.equal((await request(webSettings,disable,{cookie})).status,409);
     assert.equal((await (await request(pluginSettings,undefined,header)).json()).sync_mode,'orna_cloud');
+    assert.deepEqual(await snapshot(),retained);
+    const progress=await request('/api/orna/v1/progress/pull',{keys:['b'.repeat(43)]},header);
+    assert.equal(progress.status,200);assert.equal((await progress.json()).records[0].page,7);
     const enabledAgain=await (await request(webSettings,undefined,{cookie})).json();
     assert.equal((await request(pluginSettings,{...disable,expected_updated_at:enabledAgain.updated_at},header)).status,200);
+    assert.deepEqual(await snapshot(),retained);
+    assert.equal((await request('/api/orna/v1/progress/pull',{keys:['b'.repeat(43)]},header)).status,409);
+    assert.equal((await request('/api/orna/v1/library/list',{after:0},header)).status,409);
+    // Remove only this test's synthetic fixtures before the independent admin fixture below.
+    for(const table of pauseTables)await db.prepare('DELETE FROM '+table+' WHERE user_id=?').bind(pauseUser).run();
     await db.prepare('DELETE FROM user WHERE id=?').bind(isolated).run();
     const disabled=await (await request(pluginSettings,undefined,header)).json();
     assert.equal(disabled.sync_mode,'off');

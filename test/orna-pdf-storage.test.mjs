@@ -148,11 +148,25 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     assert.equal((await worker.fetch(new Request(revokedUrl),env,{})).status,200);
     assert.equal((await worker.fetch(new Request('https://swordlab.dev/api/orna/v1/account/logout',{method:'POST',headers:{authorization:'Bearer '+revokeToken,'content-type':'application/json'},body:'{}'}),env,{})).status,200);
     assert.equal((await worker.fetch(new Request(revokedUrl),env,{})).status,401);
+    const retainedCatalog=await (await lib('list',{after:0})).json();
+    const retainedPdfKeys=(await bucket.list({prefix:'a/'})).objects.map(o=>o.key);
+    const retainedCoverKeys=(await bucket.list({prefix:'covers/a/'})).objects.map(o=>o.key);
+    const retainedUsage=await usage();
+    assert.ok(retainedPdfKeys.length>0&&retainedCoverKeys.length>0);
     const settings=await (await request('settings')).json();
     assert.equal((await request('settings','POST',JSON.stringify({sync_mode:'off',confirm_disable:true,expected_updated_at:settings.updated_at}),'a',{'content-type':'application/json'})).status,200);
     assert.equal((await request(coverPath)).status,403);
-    assert.equal((await bucket.list({prefix:'covers/a/'})).objects.length,0);
-    assert.deepEqual(await usage(),{storage_bytes:0});
+    assert.equal((await request(path+'/content')).status,409);
+    assert.equal((await lib('list',{after:0})).status,409);
+    assert.deepEqual((await bucket.list({prefix:'a/'})).objects.map(o=>o.key),retainedPdfKeys);
+    assert.deepEqual((await bucket.list({prefix:'covers/a/'})).objects.map(o=>o.key),retainedCoverKeys);
+    assert.deepEqual(await usage(),retainedUsage);
+    const paused=await (await request('settings')).json();
+    assert.equal((await request('settings','POST',JSON.stringify({sync_mode:'orna_cloud',sync_local_pdfs:paused.sync_local_pdfs,store_online_pdfs:paused.store_online_pdfs,expected_updated_at:paused.updated_at}),'a',{'content-type':'application/json'})).status,200);
+    assert.deepEqual(await (await lib('list',{after:0})).json(),retainedCatalog);
+    assert.equal(await (await request(path+'/content')).text(),pdf);
+    assert.deepEqual(Buffer.from(await (await request(coverPath)).arrayBuffer()),jpeg);
+    assert.deepEqual(await usage(),retainedUsage);
 
   }finally{await mf.dispose();}
 });

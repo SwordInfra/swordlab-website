@@ -595,7 +595,7 @@ try {
       await page.locator('input[value=off]').click();
       const disableDialog=page.getByRole('dialog',{name:'Disable Cloud Sync?'});
       await disableDialog.waitFor();
-      assert.match(await disableDialog.innerText(),/permanently deleted/);
+      assert.match(await disableDialog.innerText(),/cloud and local data will be retained/i);
       await disableDialog.getByRole('button',{name:'Cancel'}).click();
       assert.ok(await page.locator('input[value=orna_cloud]').isChecked());
       await page.locator('input[value=off]').click();

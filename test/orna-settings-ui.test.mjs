@@ -67,7 +67,7 @@ test('settings autosave serializes rapid edits and retries failed writes without
   assert.equal(ui.nodes['sync-message'].textContent,'Changes saved.');
   ui.select('off');
   assert.equal(ui.posts.length,4);
-  assert.match(ui.nodes['sync-confirm-warning'].textContent,/permanently deleted/);
+  assert.match(ui.nodes['sync-confirm-warning'].textContent,/cloud and local data will be retained/i);
   ui.nodes['sync-confirm-cancel'].onclick();
   assert.equal(ui.posts.length,4);
   ui.select('off');

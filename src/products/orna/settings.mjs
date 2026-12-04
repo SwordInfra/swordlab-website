@@ -38,20 +38,17 @@ export async function getSettings(db,userId){return response(userId,await settin
 export async function setSettings(db,userId,input,now=Date.now()){
   if(!validSettings(input))throw Error('Unsupported settings');
   const {sync_mode:mode,sync_local_pdfs:local,store_online_pdfs:online,online_pdf_preference:preference}=input;
-  // A destructive transition requires explicit confirmation of the observed
-  // settings version. All deletes and the mode change commit together in D1.
+  // Pausing synchronization retains all account data. Keep the existing
+  // confirmation and settings CAS so a stale tab cannot change the mode.
   if(mode==='off'){
     if(input.confirm_disable!==true)return null;
     const version=input.expected_updated_at;
-    const active="EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud' AND updated_at=?)";
-    const deletes=['orna_progress','orna_library','orna_library_state'].map(table=>
-      db.prepare('DELETE FROM '+table+' WHERE user_id=? AND '+active).bind(userId,userId,version));
     const update=db.prepare(`UPDATE orna_settings SET sync_mode='off',updated_at=MAX(updated_at+1,?),
       sync_local_pdfs=COALESCE(?,sync_local_pdfs),store_online_pdfs=COALESCE(?,store_online_pdfs),online_pdf_preference=COALESCE(?,online_pdf_preference)
       WHERE user_id=? AND sync_mode='orna_cloud' AND updated_at=?`)
       .bind(now,local===undefined?null:Number(local),online===undefined?null:Number(online),preference??null,userId,version);
-    const results=await db.batch([...deletes,update,settingsStatement(db,userId)]);
-    return results[3].meta.changes===1?response(userId,results[4].results[0]):null;
+    const [saved,row]=await db.batch([update,settingsStatement(db,userId)]);
+    return saved.meta.changes===1?response(userId,row.results[0]):null;
   }
 
   // The current web UI uses optimistic concurrency for every settings write.

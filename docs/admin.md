@@ -16,7 +16,7 @@ added to the library total. The last cloud update includes catalog mutations
 not represent a device heartbeat.
 
 Cloud counts do **not** measure the local library, third-party providers or
-the number of devices. Confirmed Cloud Sync disable permanently deletes that account’s cloud records.
+the number of devices. Turning Cloud Sync off pauses synchronization; retained records and storage still count in the dashboard.
 No reading content, record keys, passwords, session tokens, IP addresses or
 device identifiers are exposed. The dashboard cannot modify or delete accounts.
 
