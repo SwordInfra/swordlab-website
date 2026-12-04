@@ -4,14 +4,16 @@ const $=id=>document.getElementById('billing-'+id);
 const root='/api/products/orna/billing/v1/';
 const plans=['plus','pro'];
 const planName=plan=>({free:'Free',plus:'Plus',pro:'Pro'}[plan]||'Free');
-const requested=new URLSearchParams(location.search).get('plan');
+const params=new URLSearchParams(location.search),requested=params.get('plan');
+const payment=params.getAll('_ptxn');
+let paymentLink=payment.length===1&&/^txn_[A-Za-z0-9_]{1,96}$/.test(payment[0])?payment[0]:null;
 const preferredPlan=plans.includes(requested)?requested:null;
-const signIn='/account/?product=orna&billing=subscription'+(preferredPlan?'&plan='+preferredPlan:'');
+const signIn='/account/?product=orna&billing=subscription'+(paymentLink?'&payment='+encodeURIComponent(paymentLink):preferredPlan?'&plan='+preferredPlan:'');
 // Paddle.js may interpret _ptxn in the page URL. Never allow a URL to open
 // an unverified transaction; only a transaction returned to this session
 // by our authenticated API may be passed to Checkout.open.
 history.replaceState(null,'',location.pathname);
-let view=null,checkout=null,usage=null,accountId=null,busy=false,checkoutOpen=false,processing=false,confirmAction=null,sdkLoad=null,sdkIdentity=null,sdkInit=null;
+let view=null,checkout=null,usage=null,accountId=null,busy=false,checkoutOpen=false,processing=false,confirmAction=null,sdkLoad=null,sdkIdentity=null,sdkInit=null,checkoutMode=null;
 const dialog=$('confirmation'),actions=[...document.querySelectorAll('[data-live-billing] button')];
 const copy=(id,source,...args)=>setCopy($(id),source,...args);
 const visible=(id,value)=>{$(id).hidden=!value;};
@@ -23,6 +25,7 @@ function syncDisabled(){for(const b of actions)b.disabled=busy||checkoutOpen||pr
 function failure(error){
   if(error?.status===401||error?.code==='session_changed'){location.replace(signIn);return;}
   const messages={
+    live_payment_link_unavailable:'This payment link is unavailable for your account. Manage billing or contact support.',
     live_recovery_too_early:'Please wait two minutes before recovering this checkout.',
     live_checkout_unresolved:'We could not verify the previous checkout. Do not pay again. Recover it or contact support.',
     live_mutation_pending:'A previous subscription change is still being verified. Refresh the status before trying again.',
@@ -58,7 +61,7 @@ async function refresh(){
   // Retain needs the verified bound customer on the subscription page,
   // not a client-supplied email, URL or account ID. A provider load failure
   // must not prevent read-only account and subscription management.
-  if(checkout.initialize?.pwCustomer?.id&&!checkoutOpen)void initializeSdk(checkout.initialize).catch(()=>{});
+  if(checkout.initialize?.pwCustomer?.id&&!checkoutOpen&&!paymentLink)void initializeSdk(checkout.initialize).catch(()=>{});
   return true;
 }
 function meter(id,value,limit,divisor=1,unit=''){
@@ -128,10 +131,16 @@ async function loadSdk(){
 }
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function verifyPayment(){
+  const mode=checkoutMode;checkoutMode=null;
   checkoutOpen=false;processing=true;syncDisabled();message('Payment submitted. Verifying your subscription…');
   try{
     // Never accept a client event as entitlement proof. Ask our server to
     // independently recover the pending transaction and poll its paid state.
+    if(mode==='subscription'){
+      await api('subscription/sync',{});
+      if(await refresh())message('Subscription status refreshed.');
+      return;
+    }
     try{await api('checkout/recover',{});}catch(error){if(error.status===401)throw error;}
     for(let attempt=0;attempt<8;attempt++){
       if(!await refresh())return;
@@ -174,7 +183,7 @@ async function openCheckout(result){
   if(result.result==='canceled'){message('The previous checkout was canceled. Choose a plan to continue.');return;}
   if(!/^txn_[A-Za-z0-9_]{1,96}$/.test(result.transaction_id||''))throw Error('invalid checkout');
   const paddle=await initializeSdk(result.initialize);
-  checkoutOpen=true;syncDisabled();
+  checkoutMode=result.mode==='subscription'?'subscription':'checkout';checkoutOpen=true;syncDisabled();
   try{paddle.Checkout.open({transactionId:result.transaction_id,settings:{displayMode:'overlay',variant:'one-page',allowLogout:false,theme:document.documentElement.dataset.theme==='dark'?'dark':'light'}});}
   catch(error){checkoutOpen=false;syncDisabled();throw error;}
 }
@@ -199,7 +208,15 @@ $('change').onclick=()=>void (async()=>{
   const description=quote.to==='plus'?'Your Pro access continues until {0}. No charge today.':quote.action==='none'?'Keep Pro. No additional charge.':'You will be charged {0} today, then renew at the Pro price.';
   ask('Confirm plan change',description,[quote.to==='plus'?date(quote.effective_at):money(quote.amount_cents)],async()=>{await api('subscription/change',{quote,confirm:true});message('Plan change confirmed.');});
 })();
-async function load(){if(busy)return;busy=true;syncDisabled();message('Loading subscription…');try{if(await refresh())message();}catch(error){visible('details',false);visible('retry',true);failure(error);}finally{busy=false;syncDisabled();}}
+async function load(){if(busy)return;busy=true;syncDisabled();message('Loading subscription…');try{
+    if(await refresh()){
+      message();
+      if(paymentLink){
+        const transaction_id=paymentLink;paymentLink=null;
+        try{await openCheckout(await api('checkout/link',{transaction_id}));}catch(error){failure(error);}
+      }else if(payment.length&&paymentLink===null)message('This payment link is unavailable for your account. Manage billing or contact support.','error');
+    }
+  }catch(error){visible('details',false);visible('retry',true);failure(error);}finally{busy=false;syncDisabled();}}
 $('retry').onclick=load;
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
 await load();

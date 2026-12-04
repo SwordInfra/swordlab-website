@@ -90,8 +90,9 @@ function profile(user){
   if(returnToOrna){
     // Only fixed, first-party destinations are allowed. A plan is an intent,
     // not authorization to create or pay a transaction.
-    const billing=params.get('billing')==='subscription',plan=params.get('plan');
-    location.replace(billing?'/console/orna/subscription/'+(['plus','pro'].includes(plan)?'?plan='+plan:''):'/console/orna/');return;
+    const billing=params.get('billing')==='subscription',plan=params.get('plan'),payment=params.get('payment');
+    const query=/^txn_[A-Za-z0-9_]{1,96}$/.test(payment||'')?'?_ptxn='+encodeURIComponent(payment):['plus','pro'].includes(plan)?'?plan='+plan:'';
+    location.replace(billing?'/console/orna/subscription/'+query:'/console/orna/');return;
   }
   if(!hasAuthorization&&!showProfile){location.replace('/console/');return;}
   document.body.classList.toggle('profile-page',!hasAuthorization);
