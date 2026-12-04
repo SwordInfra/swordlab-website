@@ -34,7 +34,11 @@ export async function syncLiveSubscription(env,user,transport=fetch,now=Date.now
   });
   if(!['applied','duplicate'].includes(result))throw Error('live_reconciliation_retry');
   if(result==='applied'&&(observed.current.cancel_at_period_end===1||observed.current.status==='canceled')){
-    await db.prepare("DELETE FROM orna_paddle_live_mutations WHERE user_id=? AND operation='cancel' AND created_at<=?").bind(user,now-120000).run();
+    // A terminal subscription cannot be changed again. Clear even an
+    // unresolved plan-change lock after the safety interval so resubscription
+    // is not blocked indefinitely; never clear another subscription's lock.
+    await db.prepare("DELETE FROM orna_paddle_live_mutations WHERE user_id=? AND (operation='cancel' OR ?='canceled') AND created_at<=? AND EXISTS(SELECT 1 FROM orna_payment_identities WHERE user_id=? AND provider=? AND subscription_id=? AND customer_id=?)")
+      .bind(user,observed.current.status,now-120000,user,provider,link.subscription_id,link.customer_id).run();
   }
   if(result==='applied'){
     const pending=await db.prepare("SELECT * FROM orna_paddle_live_mutations WHERE user_id=? AND operation='change' AND created_at<=?").bind(user,now-120000).first();
@@ -74,7 +78,7 @@ export async function reconcileLiveSubscriptions(env,transport=fetch,now=Date.no
   const db=env.AUTH_DB;
   const {results:rows}=await db.prepare(`SELECT i.user_id,i.subscription_id,i.reconcile_after_at FROM orna_payment_identities i
     LEFT JOIN orna_subscriptions s ON s.user_id=i.user_id
-    WHERE i.provider=? AND i.reconcile_after_at<=? AND (s.status IS NULL OR s.status<>'canceled')
+    WHERE i.provider=? AND i.reconcile_after_at<=? AND (s.status IS NULL OR s.status<>'canceled' OR EXISTS(SELECT 1 FROM orna_paddle_live_mutations m WHERE m.user_id=i.user_id))
     ORDER BY i.reconcile_after_at,i.user_id LIMIT 12`).bind(provider,now).all();
   for(let i=0;i<rows.length;i+=3)await Promise.all(rows.slice(i,i+3).map(async row=>{
     const lease=now+600000;

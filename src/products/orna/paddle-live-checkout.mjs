@@ -11,46 +11,151 @@ const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control
 const error=(status,code)=>json({error:code},status);
 const row=(db,user)=>db.prepare('SELECT * FROM orna_paddle_live_checkout WHERE user_id=?').bind(user).first();
 const identity=(db,user)=>db.prepare('SELECT provider,customer_id,subscription_id FROM orna_payment_identities WHERE user_id=?').bind(user).first();
-export async function liveProviderRequest(env,path,transport=fetch,body,method=body===undefined?'GET':'POST'){
+export async function liveProviderRequest(env,path,transport=fetch,body,method=body===undefined?'GET':'POST',withMeta=false){
   if(!ready(env))throw Error('live_configuration');
   let response;try{response=await transport(api+path,{method,redirect:'manual',headers:{Authorization:'Bearer '+env.PADDLE_LIVE_API_KEY,'Paddle-Version':'1','Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(method==='PATCH'&&!path.endsWith('/preview')?60000:10000)});}catch{throw Error('live_provider_unavailable');}
   if(!response.ok){const e=Error('live_provider_unavailable');e.providerStatus=response.status;throw e;}
-  let data;try{data=(await response.json()).data;}catch{throw Error('live_provider_response');}
+  let result;try{result=await response.json();}catch{throw Error('live_provider_response');}
+  if(withMeta)return result;
+  const data=result?.data;
   if(!data||typeof data!=='object'||Array.isArray(data))throw Error('live_provider_response');return data;
+}
+const pendingCheckout=(checkout,linked)=>!!checkout&&(!linked||(linked.provider===provider&&checkout.replaces_subscription_id===linked.subscription_id&&checkout.bound_customer_id===linked.customer_id));
+const checkoutResult=(env,transactionId,customer)=>({transaction_id:transactionId,initialize:liveCheckoutOptions(env,customer??null)});
+async function checkoutState(db,user){
+  const [reservations,identities,subscriptions]=await db.batch([
+    db.prepare('SELECT * FROM orna_paddle_live_checkout WHERE user_id=?').bind(user),
+    db.prepare('SELECT provider,customer_id,subscription_id FROM orna_payment_identities WHERE user_id=?').bind(user),
+    db.prepare('SELECT * FROM orna_subscriptions WHERE user_id=?').bind(user)
+  ]);
+  return {checkout:reservations.results[0]??null,linked:identities.results[0]??null,subscription:subscriptions.results[0]??null};
 }
 export async function liveCheckoutStatus(env,user){
   if(!ready(env))return {ready:false,checkout:null};
-  const [checkout,linked]=await Promise.all([row(env.AUTH_DB,user),identity(env.AUTH_DB,user)]);
-  // Never disclose another provider's customer ID, nor credentials other than Paddle.js token.
-  return {ready:true,checkout:checkout?{plan:checkout.requested_plan,status:linked?'linked':checkout.transaction_id?'awaiting_payment':'creating'}:null,initialize:liveCheckoutOptions(env,linked?.provider===provider?linked.customer_id:null)};
+  const {checkout,linked,subscription}=await checkoutState(env.AUTH_DB,user),pending=pendingCheckout(checkout,linked);
+  return {ready:true,checkout:checkout?{plan:checkout.requested_plan,status:pending?(checkout.transaction_id?'awaiting_payment':'creating'):'linked'}:null,
+    can_resubscribe:!pending&&linked?.provider===provider&&subscription?.status==='canceled',
+    initialize:liveCheckoutOptions(env,linked?.provider===provider?linked.customer_id:null)};
 }
-export async function createLiveCheckout(env,user,plan,transport=fetch){
+const assertCheckoutEnabled=env=>{
   if(!commercializationEnabled(env))throw Error('live_checkout_disabled');
   if(!ready(env))throw Error('live_configuration');
+};
+const sameAttempt=(tx,checkout,env)=>id(tx?.id,'txn')&&tx.collection_mode==='automatic'&&tx.currency_code==='USD'&&tx.custom_data?.orna_live_attempt===checkout.attempt_id&&Array.isArray(tx.items)&&tx.items.length===1&&tx.items[0].price?.id===priceId(env,checkout.requested_plan)&&tx.items[0].quantity===1&&(!checkout.bound_customer_id||tx.customer_id===checkout.bound_customer_id);
+const attachTransaction=async(db,checkout,txn)=>{
+  const saved=await db.prepare('UPDATE orna_paddle_live_checkout SET transaction_id=? WHERE user_id=? AND attempt_id=? AND transaction_id IS NULL').bind(txn,checkout.user_id,checkout.attempt_id).run();
+  if(saved.meta.changes===1)return;
+  const current=await row(db,checkout.user_id);
+  if(current?.attempt_id!==checkout.attempt_id||current.transaction_id!==txn)throw Error('live_checkout_unresolved');
+};
+const deletePending=async(db,checkout)=>db.prepare(`DELETE FROM orna_paddle_live_checkout WHERE user_id=? AND attempt_id=? AND transaction_id IS ?
+  AND (NOT EXISTS(SELECT 1 FROM orna_payment_identities WHERE user_id=?) OR EXISTS(
+    SELECT 1 FROM orna_payment_identities WHERE user_id=? AND provider=? AND subscription_id=? AND customer_id=?))`)
+  .bind(checkout.user_id,checkout.attempt_id,checkout.transaction_id,checkout.user_id,checkout.user_id,provider,checkout.replaces_subscription_id??null,checkout.bound_customer_id??null).run();
+export async function createLiveCheckout(env,user,plan,transport=fetch){
+  assertCheckoutEnabled(env);
   if(!['plus','pro'].includes(plan))throw Error('invalid_plan');
   const db=env.AUTH_DB;
   if((await db.prepare('SELECT emailVerified FROM user WHERE id=?').bind(user).first())?.emailVerified!==1)throw Error('live_account_ineligible');
-  if(await identity(db,user)||await db.prepare('SELECT 1 FROM orna_subscriptions WHERE user_id=?').bind(user).first())throw Error('live_existing_subscription');
-  const existing=await row(db,user);
-  if(existing){
+  const {checkout:existing,linked,subscription}=await checkoutState(db,user);
+  if(linked&&(linked.provider!==provider||!id(linked.customer_id,'ctm')||!id(linked.subscription_id,'sub')||subscription?.status!=='canceled'))throw Error('live_existing_subscription');
+  if(!linked&&subscription)throw Error('live_existing_subscription');
+  if(pendingCheckout(existing,linked)){
     if(existing.requested_plan!==plan)throw Error('live_existing_checkout');
     if(!existing.transaction_id)throw Error('live_checkout_unresolved');
-    return {transaction_id:existing.transaction_id,initialize:liveCheckoutOptions(env,null)};
+    const result=await recoverLiveCheckout(env,user,transport);
+    return result.result==='recovered'?checkoutResult(env,result.transaction_id,existing.bound_customer_id):result;
   }
-  const price=await readLivePrice(env,plan,transport),attempt=crypto.randomUUID();
-  const reservation=await db.prepare(`INSERT INTO orna_paddle_live_checkout(user_id,attempt_id,requested_plan,created_at)
-    SELECT id,?,?,? FROM user WHERE id=? AND emailVerified=1
-    AND NOT EXISTS (SELECT 1 FROM orna_payment_identities WHERE user_id=user.id)
-    AND NOT EXISTS (SELECT 1 FROM orna_subscriptions WHERE user_id=user.id)
-    ON CONFLICT(user_id) DO NOTHING`).bind(attempt,plan,Date.now(),user).run();
+  // A canceled subscription is terminal at Paddle; do not trust local expiry
+  // or a scheduled cancellation. Reuse the existing customer for resubscription.
+  if(linked){
+    const {current}=await readLiveCurrent(env,user,linked,transport);
+    if(current.status!=='canceled')throw Error('live_existing_subscription');
+  }
+  const price=await readLivePrice(env,plan,transport),attempt=crypto.randomUUID(),created=Date.now();
+  const reservation=linked?await db.prepare(`INSERT INTO orna_paddle_live_checkout(user_id,attempt_id,requested_plan,created_at,replaces_subscription_id,bound_customer_id)
+    SELECT id,?,?,?,?,? FROM user WHERE id=? AND emailVerified=1
+    AND EXISTS (SELECT 1 FROM orna_payment_identities i JOIN orna_subscriptions s ON s.user_id=i.user_id WHERE i.user_id=user.id AND i.provider=? AND i.customer_id=? AND i.subscription_id=? AND s.status='canceled')
+    AND NOT EXISTS (SELECT 1 FROM orna_paddle_live_mutations WHERE user_id=user.id)
+    ON CONFLICT(user_id) DO UPDATE SET attempt_id=excluded.attempt_id,requested_plan=excluded.requested_plan,created_at=excluded.created_at,transaction_id=NULL,replaces_subscription_id=excluded.replaces_subscription_id,bound_customer_id=excluded.bound_customer_id
+    WHERE orna_paddle_live_checkout.attempt_id=? AND (orna_paddle_live_checkout.replaces_subscription_id IS NULL OR orna_paddle_live_checkout.replaces_subscription_id<>excluded.replaces_subscription_id)`)
+    .bind(attempt,plan,created,linked.subscription_id,linked.customer_id,user,provider,linked.customer_id,linked.subscription_id,existing?.attempt_id??null).run():
+    await db.prepare(`INSERT INTO orna_paddle_live_checkout(user_id,attempt_id,requested_plan,created_at)
+      SELECT id,?,?,? FROM user WHERE id=? AND emailVerified=1
+      AND NOT EXISTS (SELECT 1 FROM orna_payment_identities WHERE user_id=user.id)
+      AND NOT EXISTS (SELECT 1 FROM orna_subscriptions WHERE user_id=user.id)
+      ON CONFLICT(user_id) DO NOTHING`).bind(attempt,plan,created,user).run();
   if(reservation.meta.changes!==1)throw Error('live_existing_checkout');
-  // No automatic second write after an ambiguous response. Reconciliation of
-  // unresolved reservations requires an explicit, separately reviewed operator flow.
-  const tx=await liveProviderRequest(env,'/transactions',transport,{items:[{price_id:price,quantity:1}],collection_mode:'automatic',currency_code:'USD',custom_data:{orna_live_attempt:attempt}});
-  if(!id(tx.id,'txn'))throw Error('live_provider_response');
-  const saved=await db.prepare('UPDATE orna_paddle_live_checkout SET transaction_id=? WHERE user_id=? AND attempt_id=? AND transaction_id IS NULL').bind(tx.id,user,attempt).run();
-  if(saved.meta.changes!==1)throw Error('live_checkout_unresolved');
-  return {transaction_id:tx.id,initialize:liveCheckoutOptions(env,null)};
+  const checkout={user_id:user,attempt_id:attempt,requested_plan:plan,transaction_id:null,replaces_subscription_id:linked?.subscription_id??null,bound_customer_id:linked?.customer_id??null};
+  let tx;
+  try{
+    tx=await liveProviderRequest(env,'/transactions',transport,{items:[{price_id:price,quantity:1}],collection_mode:'automatic',currency_code:'USD',custom_data:{orna_live_attempt:attempt},...(linked?{customer_id:linked.customer_id}:{})});
+  }catch(e){
+    // Only explicit rejection is safe to release. Ambiguous failures stay locked.
+    if([400,401,403,404,422,429].includes(e.providerStatus))await deletePending(db,checkout);
+    throw e;
+  }
+  if(!sameAttempt(tx,checkout,env)||!['draft','ready'].includes(tx.status)||tx.subscription_id!==null)throw Error('live_provider_response');
+  await attachTransaction(db,checkout,tx.id);
+  return checkoutResult(env,tx.id,checkout.bound_customer_id);
+}
+// A complete bounded search may recover an exact opaque attempt. No match
+// does NOT prove that creation never happened; retain the reservation.
+export async function recoverLiveCheckout(env,user,transport=fetch){
+  assertCheckoutEnabled(env);const db=env.AUTH_DB,{checkout,linked}=await checkoutState(db,user);
+  if(!pendingCheckout(checkout,linked))throw Error('live_checkout_unresolved');
+  let transactionId=checkout.transaction_id;
+  if(!transactionId){
+    if(Date.now()-checkout.created_at<120000)throw Error('live_recovery_too_early');
+    const params=new URLSearchParams({'created_at[GTE]':new Date(checkout.created_at-60000).toISOString(),origin:'api',order_by:'id[ASC]',per_page:'30'});
+    let match=null,complete=false;const seen=new Set();
+    for(let page=0;page<5;page++){
+      const result=await liveProviderRequest(env,'/transactions?'+params,transport,undefined,'GET',true);
+      if(!Array.isArray(result?.data)||typeof result.meta?.pagination?.has_more!=='boolean')throw Error('live_checkout_unresolved');
+      for(const tx of result.data){
+        if(tx.custom_data?.orna_live_attempt!==checkout.attempt_id)continue;
+        if(match||tx.origin!=='api'||!sameAttempt(tx,checkout,env))throw Error('live_checkout_unresolved');
+        match=tx;
+      }
+      if(!result.meta.pagination.has_more){complete=true;break;}
+      const last=result.data.at(-1)?.id;
+      if(!id(last,'txn')||seen.has(last))throw Error('live_checkout_unresolved');
+      seen.add(last);params.set('after',last);
+    }
+    if(!complete||!match)throw Error('live_checkout_unresolved');
+    transactionId=match.id;
+  }
+  // Independently GET the specific transaction; do not use list projection
+  // or browser-supplied IDs as proof of payment.
+  const tx=await liveProviderRequest(env,'/transactions/'+transactionId,transport);
+  if(tx.id!==transactionId||(!checkout.transaction_id&&tx.origin!=='api')||!sameAttempt(tx,checkout,env)||!['draft','ready','paid','completed','canceled'].includes(tx.status))throw Error('live_checkout_unresolved');
+  await attachTransaction(db,checkout,tx.id);
+  if(tx.status==='completed'){
+    await enqueueLiveEvent(env,{event_id:'evt_recover_'+tx.id,event_type:'transaction.completed',data:{id:tx.id}});
+    return {result:'processing'};
+  }
+  if(tx.status==='paid')return {result:'processing'};
+  if(tx.status==='canceled'){
+    if(tx.subscription_id!==null||(await deletePending(db,{...checkout,transaction_id:tx.id})).meta.changes!==1)throw Error('live_checkout_unresolved');
+    return {result:'canceled'};
+  }
+  if(tx.subscription_id!==null)throw Error('live_checkout_unresolved');
+  return {result:'recovered',...checkoutResult(env,tx.id,checkout.bound_customer_id)};
+}
+export async function abandonLiveCheckout(env,user,transport=fetch){
+  assertCheckoutEnabled(env);const db=env.AUTH_DB,{checkout,linked}=await checkoutState(db,user);
+  if(!pendingCheckout(checkout,linked)||!id(checkout.transaction_id,'txn'))throw Error('live_checkout_unresolved');
+  const path='/transactions/'+checkout.transaction_id;
+  const verify=tx=>{if(tx.id!==checkout.transaction_id||!sameAttempt(tx,checkout,env)||tx.subscription_id!==null)throw Error('live_checkout_unresolved');};
+  let tx=await liveProviderRequest(env,path,transport);verify(tx);
+  if(tx.status!=='canceled'){
+    if(!['draft','ready'].includes(tx.status))throw Error('live_checkout_unresolved');
+    await liveProviderRequest(env,path,transport,{status:'canceled'},'PATCH');
+    tx=await liveProviderRequest(env,path,transport);verify(tx);
+    if(tx.status!=='canceled')throw Error('live_checkout_unresolved');
+  }
+  if((await deletePending(db,checkout)).meta.changes!==1)throw Error('live_checkout_unresolved');
+  return {result:'canceled'};
 }
 const eventTypes=new Set(['transaction.completed','subscription.created','subscription.activated','subscription.updated','subscription.past_due','subscription.canceled','subscription.paused','subscription.resumed','subscription.trialing']);
 export async function enqueueLiveEvent(env,event){
@@ -94,18 +199,39 @@ export async function readLiveCurrent(env,user,link,transport=fetch){
 async function applyEvent(env,event,transport){
   const db=env.AUTH_DB;let link,user;
   if(event.event_type==='transaction.completed'){
-    const reservation=await db.prepare('SELECT * FROM orna_paddle_live_checkout WHERE transaction_id=?').bind(event.resource_id).first();
-    // Renewal and unrelated transactions cannot bind a new identity. Their
-    // subscription lifecycle events independently reconcile known identities.
-    if(!reservation)return;
-    user=reservation.user_id;
+    let reservation=await db.prepare('SELECT * FROM orna_paddle_live_checkout WHERE transaction_id=?').bind(event.resource_id).first();
+    // A provider response can be lost before the transaction ID is saved.
+    // Only inspect unknown transactions while a creation is unresolved.
+    if(!reservation&&!await db.prepare('SELECT 1 FROM orna_paddle_live_checkout WHERE transaction_id IS NULL LIMIT 1').first())return;
     const tx=await liveProviderRequest(env,'/transactions/'+event.resource_id,transport);
-    if(tx.id!==reservation.transaction_id||tx.status!=='completed'||tx.collection_mode!=='automatic'||tx.currency_code!=='USD'||tx.custom_data?.orna_live_attempt!==reservation.attempt_id||!Array.isArray(tx.items)||tx.items.length!==1||tx.items[0].price?.id!==priceId(env,reservation.requested_plan)||tx.items[0].quantity!==1||!id(tx.customer_id,'ctm')||!id(tx.subscription_id,'sub'))throw Error('live_transaction_mismatch');
-    link={provider,customer_id:tx.customer_id,subscription_id:tx.subscription_id};
-    // Validate provider subscription before binding. Binding is idempotent and
-    // never grants entitlement on its own. A crash can retry safely.
+    if(!reservation){
+      if(tx.origin!=='api'||typeof tx.custom_data?.orna_live_attempt!=='string')return;
+      reservation=await db.prepare('SELECT * FROM orna_paddle_live_checkout WHERE attempt_id=? AND transaction_id IS NULL').bind(tx.custom_data.orna_live_attempt).first();
+      if(!reservation)return;
+    }
+    if(tx.id!==event.resource_id||!sameAttempt(tx,reservation,env)||tx.status!=='completed'||!id(tx.customer_id,'ctm')||!id(tx.subscription_id,'sub')||tx.subscription_id===reservation.replaces_subscription_id)throw Error('live_transaction_mismatch');
+    await attachTransaction(db,reservation,tx.id);
+    user=reservation.user_id;link={provider,customer_id:tx.customer_id,subscription_id:tx.subscription_id};
     normalizeLiveSubscription(await liveProviderRequest(env,'/subscriptions/'+link.subscription_id,transport),env,link,await db.prepare('SELECT * FROM orna_subscriptions WHERE user_id=?').bind(user).first());
-    if(!await bindPaymentIdentity(db,user,link))throw Error('live_identity_conflict');
+    if(reservation.replaces_subscription_id){
+      const existing=await identity(db,user);
+      if(existing?.provider!==provider||existing.customer_id!==link.customer_id)throw Error('live_identity_conflict');
+      if(existing.subscription_id!==link.subscription_id){
+        if(existing.subscription_id!==reservation.replaces_subscription_id)throw Error('live_identity_conflict');
+        const {current}=await readLiveCurrent(env,user,existing,transport);
+        if(current.status!=='canceled')throw Error('live_identity_conflict');
+        // Atomically replace only the terminal identity; increment generation
+        // to fence older in-flight reads. Keep the canceled snapshot until
+        // reconciliation verifies and publishes the new paid state.
+        const replaced=await db.prepare(`UPDATE orna_payment_identities SET subscription_id=?,generation=generation+1,pending_event_id=NULL,reconcile_after_at=0,downgrade_effective_at=NULL
+          WHERE user_id=? AND provider=? AND customer_id=? AND subscription_id=?
+          AND EXISTS(SELECT 1 FROM orna_subscriptions WHERE user_id=? AND status='canceled')
+          AND EXISTS(SELECT 1 FROM orna_paddle_live_checkout WHERE user_id=? AND attempt_id=? AND transaction_id=?)
+          AND NOT EXISTS(SELECT 1 FROM orna_paddle_live_mutations WHERE user_id=?)`)
+          .bind(link.subscription_id,user,provider,link.customer_id,reservation.replaces_subscription_id,user,user,reservation.attempt_id,tx.id,user).run();
+        if(replaced.meta.changes!==1)throw Error('live_identity_conflict');
+      }
+    }else if(!await bindPaymentIdentity(db,user,link))throw Error('live_identity_conflict');
   }else{
     const found=await db.prepare('SELECT user_id,provider,customer_id,subscription_id FROM orna_payment_identities WHERE provider=? AND subscription_id=?').bind(provider,event.resource_id).first();
     // An early subscription event cannot bind an identity. The completed
