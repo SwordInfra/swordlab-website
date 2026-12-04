@@ -1,3 +1,4 @@
+import {pdfUsageSql} from './storage-quota.mjs';
 import {commercializationEnabled} from './billing.mjs';
 import {liveConfiguration} from './paddle-live.mjs';
 
@@ -74,7 +75,7 @@ export async function liveBillingAsset(request,env){
   return new Response(html??original,{status:200,headers:resultHeaders});
 }
 export async function getBillingUsage(db,userId){
-  const row=await db.prepare(`SELECT u.orna_storage_bytes AS storage_bytes,
+  const row=await db.prepare(`SELECT ${pdfUsageSql('u.id')} AS storage_bytes,
     (SELECT COUNT(*) FROM orna_library l WHERE l.user_id=u.id AND json_extract(l.payload,'$.kind')='record') AS synced_records,
     (SELECT COUNT(*) FROM orna_device_session d WHERE d.user_id=u.id) AS devices
     FROM user u WHERE u.id=?`).bind(userId).first();

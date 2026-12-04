@@ -1,3 +1,4 @@
+import {pdfUsageSql} from './storage-quota.mjs';
 // Internal design-review surface. The caller MUST verify the existing admin
 // Access JWT before invoking this module. No preview assets live in public/.
 import {pricing,trial,subscription,css} from '../../../previews/orna-billing/content.mjs';
@@ -39,7 +40,7 @@ function installPreview(html){
 const hub=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Orna commercialization preview</title><script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css"></head><body><main class="shell billing-page"><header class="billing-intro"><div class="product-brand"><img src="/assets/orna.png" width="46" height="46" alt=""><span>Orna</span></div><h1>Commercialization <em>preview.</em></h1><p>Internal review only. Public purchases and trial activation remain disabled.</p></header><div class="billing-grid"><article class="billing-plan"><h2>Pricing</h2><p>Free, Plus and Pro plans.</p><a class="secondary" href="${prefix}pricing/">Open preview</a></article><article class="billing-plan"><h2>Install</h2><p>Seven-day Pro trial offer.</p><a class="secondary" href="${prefix}install/">Open preview</a></article><article class="billing-plan"><h2>Subscription</h2><p>Plan layout and read-only production usage.</p><a class="secondary" href="${prefix}subscription/">Open preview</a></article></div></main></body></html>`;
 async function actualUsage(env,userId){
   if(!userId)return null;
-  const row=await env.AUTH_DB.prepare(`SELECT u.orna_storage_bytes AS storage_bytes,
+  const row=await env.AUTH_DB.prepare(`SELECT ${pdfUsageSql('u.id')} AS storage_bytes,
     (SELECT COUNT(*) FROM orna_library l WHERE l.user_id=u.id AND json_extract(l.payload,'$.kind')='record') AS records
     FROM user u WHERE u.id=? AND u.emailVerified=1`).bind(userId).first();
   if(!row)return null;
