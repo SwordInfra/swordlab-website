@@ -73,8 +73,8 @@ See [Cloudflare JWT validation](https://developers.cloudflare.com/cloudflare-one
 
 ## Complimentary account access
 
-Select a user, then use Plan & access to create, extend, change or revoke a
-complimentary Plus or Pro grant. Existing paid subscription and trial precedence
+The user management page defaults to Simplified Chinese. Select a user, then use 套餐与权益 (Plan & access) to create, extend, change or revoke a
+complimentary Plus or Pro grant. Select a calendar date; a new expiry is the next local midnight (valid throughout the selected date). An unchanged existing date preserves its exact expiry timestamp. Existing paid subscription and trial precedence
 is unchanged; a complimentary grant can only raise the resulting effective
 plan, never reduce an existing entitlement. Expiry is evaluated against
 server time and automatically falls back to any active subscription/trial or
