@@ -4,7 +4,7 @@ import {liveBillingPage} from '../src/products/orna/live-billing-ui.mjs';
 const root='/api/products/orna/billing/v1/',pricing='/products/orna/pricing/',subscription='/console/orna/subscription/';
 export async function testLiveBilling(browser,url){
   const page=await browser.newPage({locale:'en-US',viewport:{width:1440,height:900}});
-  let signedIn=false,plan='free',status=null,pending=null,trial=false,checkoutCalls=0,providerLoads=0,previewCalls=0,changeCalls=0,cancelCalls=0,recoverCalls=0,abandonCalls=0,linkCalls=0;
+  let signedIn=false,plan='free',status=null,pending=null,trial=false,checkoutCalls=0,providerLoads=0,previewCalls=0,changeCalls=0,cancelCalls=0,resumeCalls=0,recoverCalls=0,abandonCalls=0,linkCalls=0;
   const end=Date.now()+86400000,errors=[],writes=[];
   page.on('pageerror',e=>errors.push(e.message));
   const data=()=>({effective_plan:trial&&plan==='free'?'pro':plan,source:plan!=='free'?'subscription':trial?'trial':'free',eligible:plan==='free'&&!trial,trial:{status:trial?'active':'not_started',ends_at:end},subscription:status?{plan:plan==='free'?'plus':plan,status:status==='canceling'?'active':status,active:status==='active'||status==='canceling',cancel_at_period_end:status==='canceling',period_end_at:end}:null,entitlements:{limits:{storage_bytes:plan==='free'&&!trial?0:20e9,synced_records:1000,devices:3}}});
@@ -35,6 +35,7 @@ export async function testLiveBilling(browser,url){
       if(op==='subscription/preview'){previewCalls++;assert.deepEqual(body,{to:'pro'});return route.fulfill({json:{from:'plus',to:'pro',version:7,action:'charge',amount_cents:250,currency:'USD',effective_at:null}});}
       if(op==='subscription/change'){changeCalls++;assert.deepEqual(body,{confirm:true,quote:{from:'plus',to:'pro',version:7,action:'charge',amount_cents:250,currency:'USD',effective_at:null}});plan='pro';return route.fulfill({json:data()});}
       if(op==='subscription/cancel'){cancelCalls++;assert.deepEqual(body,{confirm:true});status='canceling';return route.fulfill({json:data()});}
+      if(op==='subscription/resume'){resumeCalls++;assert.deepEqual(body,{confirm:true});status='active';return route.fulfill({json:data()});}
       if(op==='subscription/sync')return route.fulfill({json:data()});
       if(op==='subscription/portal')return route.fulfill({json:{url:'https://customer-portal.paddle.com/cpl_owner?token=fixture'}});
       return route.fulfill({status:500,json:{error:'unexpected_route'}});
@@ -90,6 +91,9 @@ export async function testLiveBilling(browser,url){
     await page.getByRole('button',{name:'Cancel subscription'}).click();assert.equal(cancelCalls,0);
     await page.getByRole('button',{name:'Confirm',exact:true}).click();await page.getByText('Cancellation scheduled.',{exact:true}).waitFor();assert.equal(cancelCalls,1);
     await page.waitForFunction(()=>document.querySelector('#billing-cancel').hidden);
+    await page.getByRole('button',{name:'Resume subscription'}).click();assert.equal(resumeCalls,0);
+    await page.getByRole('button',{name:'Confirm',exact:true}).click();await page.getByText('Automatic renewal restored.',{exact:true}).waitFor();assert.equal(resumeCalls,1);
+    await page.getByRole('button',{name:'Cancel subscription'}).waitFor();
     for(const width of [1440,375,320]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'live billing overflow '+width);}
     assert.deepEqual(errors,[]);
   }finally{await page.close();}

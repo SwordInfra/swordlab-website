@@ -523,3 +523,24 @@ See [Paddle default payment links](https://developer.paddle.com/build/transactio
 and [updating payment details](https://developer.paddle.com/build/subscriptions/update-payment-details/).
 Do not enable the public commerce gate until final acceptance, including
 least-privilege runtime credentials (#148).
+
+### Resume scheduled cancellation
+
+Migration `0025_orna_paddle_live_resume.sql` preserves existing mutation
+reservations and extends their operation constraint with `resume`.
+Apply after merge; no user or subscription data is deleted.
+
+The owner-bound, same-origin POST
+`/api/products/orna/billing/v1/subscription/resume` accepts only
+`{"confirm":true}`. It clears an active subscription's scheduled
+cancellation by PATCHing `scheduled_change:null`; no items, billing
+date or proration settings are changed, and no new payment is created.
+The current paid period must still be active and the requested mutation
+must be outside Paddle's 30-minute renewal lock. Terminal subscriptions
+continue to use the separate resubscription flow. A confirmed already
+renewing subscription returns its current state without another write.
+The mutation reservation is shared with cancellation and plan changes.
+An ambiguous result retains the lock; authoritative newer state with
+no scheduled change or terminal cancellation can recover it after the
+safety interval. The Console requires confirmation and exposes Resume
+subscription only for a currently active scheduled cancellation.
