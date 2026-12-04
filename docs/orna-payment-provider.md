@@ -374,3 +374,46 @@ state. Production Worker configuration still keeps commercialization off.
   staging validation are still required before launch. Do not enable payment
   entry points or set the default payment link prematurely. No actual live
   transaction or notification destination is created during local testing.
+
+### Live subscription management
+
+Migration `0023_orna_paddle_live_management.sql` adds a per-account mutation
+reservation, provider reconciliation schedule, and durable deferred-downgrade
+boundary. It is additive and must be applied after merge, before enabling
+live runtime configuration. Commercialization remains disabled in production.
+
+The authenticated, same-origin POST endpoints under
+`/api/products/orna/billing/v1/subscription/` accept:
+
+- `portal`, `sync`: `{}`. Portal sessions are freshly minted for the bound
+  customer and subscription; only the HTTPS live Paddle portal origin is
+  accepted. Links are not persisted. Sync fetches authoritative live state.
+- `cancel`: `{ "confirm": true }`. Active subscriptions are canceled at the
+  next billing boundary, not immediately. Existing scheduled cancellation is
+  idempotent; the paid period is retained.
+- `preview`: `{ "to": "pro" }` (or `plus`). Returns a provider-backed quote
+  including source version, amount in USD cents and effective boundary.
+- `change`: `{ "quote": <returned quote>, "confirm": true }`. Revalidates
+  the complete quote and subscription identity while holding a mutation lock.
+  Upgrades prorate immediately with `prevent_change` on payment failure;
+  downgrades switch the recurring item with `do_not_bill`, preserve paid Pro
+  access until the current period expires, then use Plus after verified renewal.
+  Undoing a pending downgrade within that paid period is also `do_not_bill`.
+
+Cancellation and plan changes share the same per-account lock. Explicit
+provider rejection releases the reservation; a timeout, unknown response or
+failure after an accepted write keeps it. Only subsequent authoritative
+provider state confirming the intended result may recover a pending mutation
+(after a safety interval). No automatic second provider write is attempted.
+The hourly cron repairs missed subscription events using bounded batches and
+leases even while new purchases are disabled. All snapshots use the existing
+generation-fenced reconciliation and entitlement/retention transaction. At
+expiry, a stale paid period does not grant access without a verified renewal.
+
+Portal is for payments, invoices and cancellation. Do not enable provider-side
+product collections or independent plan switching before confirming they
+preserve Orna's deferred-downgrade policy. See Paddle's [portal integration
+reference](https://developer.paddle.com/build/customers/integrate-customer-portal/).
+Recovery of unresolved initial checkout reservations and resubscription after
+terminal cancellation remain separate release-blocking flows. No live charge
+or actual provider mutation was performed by this change's tests.

@@ -50,6 +50,8 @@ export async function reconcilePaymentEvent(db,event,fetchCurrent){
   const now=Date.now();
   const row={plan:current.plan,status:current.status,period_start_at:current.period_start_at,
     period_end_at:current.period_end_at,cancel_at_period_end:current.cancel_at_period_end,updated_at:now};
+  const hasDowngrade=Object.hasOwn(current,'pending_downgrade_at');
+  if(hasDowngrade)row.pending_downgrade_at=current.pending_downgrade_at;
   resolveEntitlements(row,null,now); // strict shared schema validation
 
   // A single D1 batch atomically publishes the subscription and receipt. The
@@ -60,12 +62,12 @@ export async function reconcilePaymentEvent(db,event,fetchCurrent){
   const params=[claim.user_id,...ids,claim.generation,key,ids[0],key];
   const [,write]=await db.batch([
     retentionStatement(db,claim.user_id,now),
-    db.prepare(`INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at)
-      SELECT user_id,?,?,?,?,?,? FROM orna_payment_identities WHERE ${guard}
+    db.prepare(`INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at${hasDowngrade?',pending_downgrade_at':''})
+      SELECT user_id,?,?,?,?,?,?${hasDowngrade?',?':''} FROM orna_payment_identities WHERE ${guard}
       ON CONFLICT(user_id) DO UPDATE SET plan=excluded.plan,status=excluded.status,
         period_start_at=excluded.period_start_at,period_end_at=excluded.period_end_at,
-        cancel_at_period_end=excluded.cancel_at_period_end,updated_at=excluded.updated_at`)
-      .bind(row.plan,row.status,row.period_start_at,row.period_end_at,row.cancel_at_period_end,row.updated_at,...params),
+        cancel_at_period_end=excluded.cancel_at_period_end,updated_at=excluded.updated_at${hasDowngrade?',pending_downgrade_at=excluded.pending_downgrade_at':''}`)
+      .bind(row.plan,row.status,row.period_start_at,row.period_end_at,row.cancel_at_period_end,row.updated_at,...(hasDowngrade?[row.pending_downgrade_at]:[]),...params),
     retentionStatement(db,claim.user_id,now),
     db.prepare(`INSERT INTO orna_payment_receipts(provider,event_id,processed_at)
       SELECT provider,?,? FROM orna_payment_identities WHERE ${guard}`).bind(key,now,...params)

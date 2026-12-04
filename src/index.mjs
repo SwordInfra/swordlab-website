@@ -4,6 +4,7 @@ import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.
 import {privatePreviewRequest,previewBase} from './products/orna/private-preview.mjs';
 import {paddleSandboxBase,paddleSandboxWebhook,sandboxPageRequest,processSandboxWebhook,reconcileSandboxSubscriptions} from './products/orna/paddle-sandbox.mjs';
 import {liveWebhookPath,liveCheckoutPath,liveWebhookRequest,liveCheckoutStatus,createLiveCheckout,processLiveEvents} from './products/orna/paddle-live-checkout.mjs';
+import {liveManagementPath,createLivePortal,cancelLiveSubscription,syncLiveSubscription,reconcileLiveSubscriptions,previewLivePlanChange,applyLivePlanChange} from './products/orna/paddle-live-management.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
@@ -213,6 +214,18 @@ async function handle(request,env,ctx) {
       return conflicts.includes(e.message)?error(409,e.message):error(503,'live_checkout_unavailable');
     }
   }
+  if(path.startsWith(liveManagementPath)){
+    const op=path.slice(liveManagementPath.length);
+    if(!['portal','cancel','sync','preview','change'].includes(op))return error(404,'not_found');
+    if(request.method!=='POST')return error(405,'method_not_allowed');
+    if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+    const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+    if(!user?.emailVerified)return error(401,'sign_in_required');
+    let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
+    if(op==='preview'?(Object.keys(input).length!==1||!['plus','pro'].includes(input.to)):op==='change'?(Object.keys(input).length!==2||input.confirm!==true||!input.quote||typeof input.quote!=='object'):op==='cancel'?(Object.keys(input).length!==1||input.confirm!==true):Object.keys(input).length!==0)return error(400,'invalid_request');
+    try{return json(await ({portal:createLivePortal,cancel:cancelLiveSubscription,sync:syncLiveSubscription,preview:previewLivePlanChange,change:applyLivePlanChange}[op])(env,user.id,...(op==='preview'?[input.to]:op==='change'?[input.quote]:[])));}
+    catch(e){const conflicts=['live_identity_required','live_mutation_pending','live_cancel_unavailable','live_cancel_unresolved','live_change_unavailable','live_quote_changed','live_change_unresolved'];return conflicts.includes(e.message)?error(409,e.message):error(503,'live_management_unavailable');}
+  }
   // Read-only, versioned entitlement contracts for each existing auth path.
   // All future billing mutation and UI routes must share the release gate.
   if(path==='/api/products/orna/billing/v1/entitlements'||path==='/api/orna/v1/billing/entitlements'){
@@ -304,6 +317,7 @@ export default {async scheduled(_event,env,ctx){
   // Production only: track entitlement loss, never remove account data here.
   if(commercializationEnabled(env))ctx.waitUntil(reconcileCloudRetention(env.AUTH_DB).catch(()=>console.warn('cloud_retention_reconciliation_failed')));
   ctx.waitUntil(processLiveEvents(env).then(result=>{if(result.failed)console.warn('live_event_retry_pending',result.failed);}).catch(()=>console.warn('live_event_processing_failed')));
+  ctx.waitUntil(reconcileLiveSubscriptions(env).then(result=>{if(result.failed)console.warn('live_subscription_reconciliation_failed',result.failed);}).catch(()=>console.warn('live_subscription_reconciliation_failed')));
   // Independent of storage cleanup and the production billing release gate.
   ctx.waitUntil(reconcileSandboxSubscriptions(env).then(result=>{
     if(result.checked)console.log('sandbox_subscription_reconciliation',result);
