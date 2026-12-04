@@ -49,3 +49,12 @@
 
 .billing-cta:disabled { opacity:.65; }
 .billing-preview-note { line-height:1.65; }
+
+/* The narrow Console keeps its sidebar; let plan headings fit the remaining column. */
+.orna-settings-main > h1 { font-size:30px; line-height:1.2; letter-spacing:-.03em; margin:0 0 8px; overflow-wrap:anywhere; }
+.billing-subscription-head > div { min-width:0; overflow-wrap:anywhere; }
+@media(max-width:600px) {
+  .orna-settings-main > h1 { font-size:clamp(20px,6vw,25px); }
+  .billing-subscription-head h2 { font-size:20px; }
+  .billing-subscription-head > a { max-width:100%; text-align:center; overflow-wrap:anywhere; }
+}
