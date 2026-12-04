@@ -24,7 +24,7 @@ test('public pricing, install and console explicitly announce coming soon withou
   assert.equal((html.match(/<button[^>]*disabled[^>]*>Coming soon<\/button>/g)||[]).length,2);
   assert.match(html,/href="\/products\/orna\/download\/">Get started/);
   assert.doesNotMatch(html,/noindex|Private preview|Design preview|paddle\.js|\/api\/.*billing/);
-  assert.match(html,/USD/);
+  assert.doesNotMatch(html,/billing-privacy|billing-preview-note|Start free\. Take your reading library further/);
   for(const path of ['products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html'])assert.match(await read(path),/href="\/products\/orna\/pricing\/"/);
   assert.doesNotMatch(await read('index.html'),/\/orna\/pricing\//);
   const install=await read('products/orna/download/index.html');
