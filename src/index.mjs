@@ -4,7 +4,7 @@ import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.
 import {privatePreviewRequest,previewBase} from './products/orna/private-preview.mjs';
 import {paddleSandboxBase,paddleSandboxWebhook,sandboxPageRequest,processSandboxWebhook,reconcileSandboxSubscriptions} from './products/orna/paddle-sandbox.mjs';
 import {liveWebhookPath,liveCheckoutPath,liveWebhookRequest,liveCheckoutStatus,createLiveCheckout,processLiveEvents,recoverLiveCheckout,abandonLiveCheckout,resolveLivePaymentLink} from './products/orna/paddle-live-checkout.mjs';
-import {liveManagementPath,createLivePortal,cancelLiveSubscription,syncLiveSubscription,reconcileLiveSubscriptions,previewLivePlanChange,applyLivePlanChange} from './products/orna/paddle-live-management.mjs';
+import {liveManagementPath,createLivePortal,cancelLiveSubscription,resumeLiveSubscription,syncLiveSubscription,reconcileLiveSubscriptions,previewLivePlanChange,applyLivePlanChange} from './products/orna/paddle-live-management.mjs';
 import {liveBillingAsset,getBillingUsage} from './products/orna/live-billing-ui.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
@@ -262,15 +262,15 @@ async function handle(request,env,ctx) {
   }
   if(path.startsWith(liveManagementPath)){
     const op=path.slice(liveManagementPath.length);
-    if(!['portal','cancel','sync','preview','change'].includes(op))return error(404,'not_found');
+    if(!['portal','cancel','resume','sync','preview','change'].includes(op))return error(404,'not_found');
     if(request.method!=='POST')return error(405,'method_not_allowed');
     if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
     let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
-    if(op==='preview'?(Object.keys(input).length!==1||!['plus','pro'].includes(input.to)):op==='change'?(Object.keys(input).length!==2||input.confirm!==true||!input.quote||typeof input.quote!=='object'):op==='cancel'?(Object.keys(input).length!==1||input.confirm!==true):Object.keys(input).length!==0)return error(400,'invalid_request');
-    try{return json(await ({portal:createLivePortal,cancel:cancelLiveSubscription,sync:syncLiveSubscription,preview:previewLivePlanChange,change:applyLivePlanChange}[op])(env,user.id,...(op==='preview'?[input.to]:op==='change'?[input.quote]:[])));}
-    catch(e){const conflicts=['live_identity_required','live_mutation_pending','live_cancel_unavailable','live_cancel_unresolved','live_change_unavailable','live_quote_changed','live_change_unresolved'];return conflicts.includes(e.message)?error(409,e.message):error(503,'live_management_unavailable');}
+    if(op==='preview'?(Object.keys(input).length!==1||!['plus','pro'].includes(input.to)):op==='change'?(Object.keys(input).length!==2||input.confirm!==true||!input.quote||typeof input.quote!=='object'):['cancel','resume'].includes(op)?(Object.keys(input).length!==1||input.confirm!==true):Object.keys(input).length!==0)return error(400,'invalid_request');
+    try{return json(await ({portal:createLivePortal,cancel:cancelLiveSubscription,resume:resumeLiveSubscription,sync:syncLiveSubscription,preview:previewLivePlanChange,change:applyLivePlanChange}[op])(env,user.id,...(op==='preview'?[input.to]:op==='change'?[input.quote]:[])));}
+    catch(e){const conflicts=['live_identity_required','live_mutation_pending','live_cancel_unavailable','live_cancel_unresolved','live_resume_unavailable','live_resume_unresolved','live_change_unavailable','live_quote_changed','live_change_unresolved'];return conflicts.includes(e.message)?error(409,e.message):error(503,'live_management_unavailable');}
   }
   // Read-only, versioned entitlement contracts for each existing auth path.
   // All future billing mutation and UI routes must share the release gate.
