@@ -1,6 +1,6 @@
 import {SignJWT,jwtVerify} from 'jose';
 import {cloudAccess} from './cloud-retention.mjs';
-import {commercializationEnabled,getEntitlements} from './billing.mjs';
+import {commercializationEnabled,effectivePlanSql,getEntitlements} from './billing.mjs';
 import {AwsClient} from 'aws4fetch';
 import {extensionSessionScope,extensionPrincipalByScope} from '../../shared/auth/extension.mjs';
 
@@ -81,16 +81,12 @@ async function commitObject(db,bucket,user,key,row,candidate,size,generation=nul
   // Both compare the prior pointer and current storage settings.
   // A stale upload or rename cannot replace a newer file or resurrect a deletion.
   const now=Date.now();
-  const entitlement=row.commercial?`AND (
-    EXISTS (SELECT 1 FROM orna_subscriptions b WHERE b.user_id=l.user_id AND b.status='active'
-      AND b.period_start_at<=? AND b.period_end_at>?
-      AND (json_extract(l.payload,'$.source')='online_pdf' OR b.plan='pro' OR
-        (b.plan='plus' AND b.pending_downgrade_at>?)))
-    OR (NOT EXISTS (SELECT 1 FROM orna_subscriptions b WHERE b.user_id=l.user_id AND b.status='active'
-      AND b.period_start_at<=? AND b.period_end_at>?)
-      AND EXISTS (SELECT 1 FROM orna_trials t WHERE t.user_id=l.user_id AND t.started_at<=? AND t.ends_at>?))
+  // Use the shared transactional plan resolver so complimentary grants,
+  // paid periods, pending downgrades and trials match the request-time check.
+  const entitlement=row.commercial?`AND (${effectivePlanSql}) IN (
+    'pro', CASE WHEN json_extract(l.payload,'$.source')='online_pdf' THEN 'plus' ELSE 'pro' END
   )`:'';
-  const entitlementArgs=row.commercial?Array(7).fill(now):[];
+  const entitlementArgs=row.commercial?[user,now]:[];
   const [write]=await db.batch([
     db.prepare(`INSERT INTO orna_pdf_storage(user_id,record_key,object_key,filename)
       SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM orna_library l JOIN orna_settings s ON s.user_id=l.user_id

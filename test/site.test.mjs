@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, access } from 'node:fs/promises';
+import { readFile, access, readdir } from 'node:fs/promises';
 const read = path => readFile(new URL('../public/'+path, import.meta.url), 'utf8');
 test('home and permanent product route share the current landing design', async () => {
   const home = await read('index.html');
@@ -23,6 +23,23 @@ test('home and permanent product route share the current landing design', async 
   assert.doesNotMatch(product, /class="roadmap-note"/);
   assert.doesNotMatch(product, /WebLibrary|WebReader/);
 });
+test('public pages use the official SwordLab contact address, never a personal mailbox', async () => {
+  const pages = ['index.html', 'products/orna/index.html', 'products/orna/download/index.html',
+    'products/orna/documentation/index.html', 'products/orna/pricing/index.html',
+    'privacy/index.html', 'privacy/en/index.html', 'terms/index.html', 'refund-policy/index.html'];
+  for (const page of pages) {
+    const html = await read(page);
+    assert.match(html, /href="mailto:contact@swordlab\.dev">Contact<\/a>/, page);
+  }
+  for (const path of await readdir(new URL('../public/', import.meta.url), {recursive: true})) {
+    if (!/\.(?:html|js|mjs|json|txt|xml)$/i.test(path)) continue;
+    assert.doesNotMatch(await read(path), new RegExp('dj' + '@swordlab\\.dev', 'i'), path);
+  }
+  for (const page of ['privacy/index.html', 'privacy/en/index.html', 'terms/index.html', 'refund-policy/index.html']) {
+    assert.match(await read(page), /href="mailto:contact@swordlab\.dev">contact@swordlab\.dev<\/a>/, page);
+  }
+  assert.match(await read('products/orna/documentation/index.html'), /href="mailto:contact@swordlab\.dev">Contact SwordLab<\/a>/);
+});
 test('internal links resolve and anchors exist', async () => {
   for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','privacy/index.html','privacy/en/index.html','products/orna/pricing/index.html','console/orna/subscription/index.html','console/orna/devices/index.html','terms/index.html','refund-policy/index.html']) {
     const html = await read(page);
@@ -42,7 +59,7 @@ test('published privacy content uses English as its canonical source and preserv
   assert.match(policy, /Orna does not upload progress by default/);
   assert.doesNotMatch(policy, /data-i18n-ignore|<hr>|lang="zh-CN"|Orna 默认不上传阅读进度/);
   assert.equal([...policy.matchAll(/<h1(?:\s|>)/g)].length,1);
-  assert.match(policy, /mailto:dj@swordlab.dev/);
+  assert.match(policy, /mailto:contact@swordlab.dev/);
   assert.match(policy, /An optional SwordLab account/);
   assert.match(policy, /English original shall prevail/);
   assert.match(policy, /href="\/privacy\/en\/">View the English original<\/a>/);
@@ -293,7 +310,7 @@ test('admin shows cached PDF storage totals on list and detail without a query-t
   assert.match(html,/>Cloud storage<\/th>/);
   assert.match(js,/cell\(row,storage\(user\)\)/);
   assert.match(js,/\['Cloud storage',storage\(user\)\]/);
-  assert.match(js,/colSpan=7/);
+  assert.match(js,/colSpan=8/);
   const server=await readFile(new URL('../src/shared/admin/admin.mjs',import.meta.url),'utf8');
   assert.match(server,/u\.orna_storage_bytes AS cloud_storage_bytes/);
   assert.doesNotMatch(server,/orna_pdf_storage|orna_pdf_objects|orna_storage_usage/);

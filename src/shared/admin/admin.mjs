@@ -1,3 +1,4 @@
+import {getEntitlementsMany,setAccountGrant} from '../../products/orna/billing.mjs';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
 // Bind verification to the intended Access application, not arbitrary JWT
@@ -13,8 +14,8 @@ export async function accessAllowed(request,config){
   if(!token||token.length>16384)return false;
   try{
     if(verifier?.issuer!==config.issuer)verifier={issuer:config.issuer,keys:createRemoteJWKSet(new URL(config.issuer+'/cdn-cgi/access/certs'))};
-    await jwtVerify(token,verifier.keys,{issuer:config.issuer,audience:config.audience,algorithms:['RS256'],requiredClaims:['exp','iat','sub']});
-    return true;
+    const {payload}=await jwtVerify(token,verifier.keys,{issuer:config.issuer,audience:config.audience,algorithms:['RS256'],requiredClaims:['exp','iat','sub']});
+    return typeof payload.sub==='string'&&payload.sub.length<=256?payload.sub:false;
   }catch{return false;}
 }
 
@@ -36,9 +37,32 @@ const from='FROM user u LEFT JOIN orna_settings s ON s.user_id=u.id';
 const normalize=row=>({...row,email_verified:!!row.email_verified});
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const error=(status,code)=>json({error:code},status);
-export async function adminRequest(request,db){
-  if(request.method!=='GET')return error(405,'method_not_allowed');
+export async function adminRequest(request,db,actor){
   const url=new URL(request.url), path=url.pathname, base='/admin/api/orna/users';
+  const mutation=/^\/admin\/api\/orna\/users\/([^/]+)\/entitlement$/.exec(path);
+  if(mutation&&request.method==='PUT'){
+    if(!actor||request.headers.get('origin')!==url.origin)return error(403,'access_required');
+    if(request.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return error(400,'invalid_request');
+    let id,body;
+    try{
+      id=decodeURIComponent(mutation[1]);const raw=await request.text();
+      if(raw.length>4096)throw Error('oversize');
+      body=JSON.parse(raw);
+      if(!id||id.length>256||id.includes('/')||!body||Array.isArray(body)||Object.keys(body).some(k=>!['plan','ends_at','reason'].includes(k)))throw Error('invalid_request');
+    }catch{return error(400,'invalid_request');}
+    try{
+      if(!await setAccountGrant(db,id,body,actor))return error(404,'not_found');
+      return json({entitlement:(await getEntitlementsMany(db,[id])).get(id)});
+    }catch(e){return e.message==='invalid_grant_request'?error(400,'invalid_request'):error(503,'entitlements_unavailable');}
+  }
+  if(request.method!=='GET')return error(405,'method_not_allowed');
+  const withPlan=async rows=>{
+    const views=await getEntitlementsMany(db,rows.map(row=>row.id));
+    return rows.map(row=>{
+      const view=views.get(row.id);
+      return {...normalize(row),effective_plan:view.effective_plan,entitlement_source:view.source,admin_grant:view.admin_grant,subscription:view.subscription,trial:view.trial};
+    });
+  };
   if(path===base){
     const q=(url.searchParams.get('q')||'').trim();
     const limit=Number(url.searchParams.get('limit')??25),page=Number(url.searchParams.get('page')??1);
@@ -49,13 +73,13 @@ export async function adminRequest(request,db){
     const count=db.prepare('SELECT COUNT(*) AS total FROM user u'+filter).bind(...args);
     const rows=db.prepare('SELECT '+columns+' '+from+filter+' ORDER BY u.createdAt DESC,u.id DESC LIMIT ? OFFSET ?').bind(...args,limit,(page-1)*limit);
     const [total,result]=await db.batch([count,rows]);
-    return json({users:result.results.map(normalize),total:total.results[0].total,page,limit});
+    return json({users:await withPlan(result.results),total:total.results[0].total,page,limit});
   }
   if(path.startsWith(base+'/')){
     let id;try{id=decodeURIComponent(path.slice(base.length+1));}catch{return error(400,'invalid_request');}
     if(!id||id.length>256||id.includes('/'))return error(400,'invalid_request');
     const row=await db.prepare('SELECT '+columns+' '+from+' WHERE u.id=?').bind(id).first();
-    return row?json({user:normalize(row)}):error(404,'not_found');
+    return row?json({user:(await withPlan([row]))[0]}):error(404,'not_found');
   }
   return error(404,'not_found');
 }

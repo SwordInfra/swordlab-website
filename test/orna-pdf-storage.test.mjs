@@ -12,7 +12,7 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},r2Buckets:['ORNA_STORAGE'],compatibilityDate:'2026-10-26'}));
   try{
     const db=await mf.getD1Database('AUTH_DB'),bucket=await mf.getR2Bucket('ORNA_STORAGE');
-    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0021_orna_cloud_retention','0023_orna_paddle_live_management']){
+    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0021_orna_cloud_retention','0023_orna_paddle_live_management','0025_orna_admin_grants']){
       const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -222,15 +222,15 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
       assert.equal((await worker.fetch(new Request(deviceUrl),env,{})).status,403);
       assert.deepEqual(Buffer.from(await (await request(coverPath)).arrayBuffer()),jpeg);
       assert.deepEqual(await usage(),retainedUsage);
-      await db.prepare("UPDATE orna_subscriptions SET plan='pro' WHERE user_id='a'").run();
+      await db.prepare("INSERT INTO orna_admin_grants(user_id,plan,started_at,ends_at,updated_by) VALUES ('a','pro',?,?,'test-admin')").bind(renewedAt-1000,renewedAt+86400000).run();
       const extra={...p,local_id:crypto.randomUUID(),title:'Extra file'};
       const extraKey=createHash('sha256').update(JSON.stringify(['orna-library-v1','a',extra.source,extra.local_id])).digest('base64url');
       const create={key:extraKey,payload:extra,base_revision:0,mutation_id:crypto.randomUUID()};
       assert.equal((await lib('push',{changes:[create]})).status,200);
       const extraPath='pdf/'+extraKey;
       const extraPut=()=>request(extraPath,'PUT',pdf,'a',{'content-type':'application/pdf'});
-      assert.equal((await extraPut()).status,200,'Pro can commit a local PDF while gate enabled');
-      await db.prepare("UPDATE orna_subscriptions SET plan='plus' WHERE user_id='a'").run();
+      assert.equal((await extraPut()).status,200,'admin Pro grant can commit a local PDF despite paid Plus');
+      await db.prepare("DELETE FROM orna_admin_grants WHERE user_id='a'").run();
       assert.equal((await extraPut()).status,403,'Plus cannot overwrite local archive');
       await db.prepare("UPDATE orna_subscriptions SET plan='pro' WHERE user_id='a'").run();
       assert.equal((await lib('push',{changes:[{...create,payload:null,base_revision:1,mutation_id:crypto.randomUUID()}]})).status,200);

@@ -39,7 +39,7 @@ test('authenticated billing API isolates accounts, validates migration and prese
     const legacy=await (await fetch('/api/orna/v1/settings')).json();
     assert.equal(legacy.sync_local_pdfs,true);
     assert.equal((await fetch(plugin)).status,404); // even before migration
-    await migrate('0013_orna_billing.sql');
+    await migrate('0013_orna_billing.sql');await migrate('0025_orna_admin_grants.sql');
     assert.deepEqual(await (await fetch('/api/orna/v1/settings')).json(),legacy);
     assert.equal((await fetch(plugin)).status,404);
     await db.prepare("INSERT INTO orna_subscriptions (user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES ('a','plus','active',?,?,0,?)").bind(now-1000,now+3600000,now).run();

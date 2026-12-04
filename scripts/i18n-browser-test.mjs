@@ -131,7 +131,7 @@ export async function testSiteLocales(browser,url) {
       assert.ok((await page.locator('.privacy-language-notice').textContent()).startsWith(notice));
       assert.equal(await page.locator('#privacy-policy h2').count(),5);
       assert.equal(await page.locator('#privacy-policy p').count(),9);
-      assert.deepEqual(await page.locator('#privacy-policy a').evaluateAll(links=>links.map(link=>link.getAttribute('href'))),['https://www.paddle.com/legal/privacy','mailto:dj@swordlab.dev']);
+      assert.deepEqual(await page.locator('#privacy-policy a').evaluateAll(links=>links.map(link=>link.getAttribute('href'))),['https://www.paddle.com/legal/privacy','mailto:contact@swordlab.dev']);
       assert.match(await page.locator('#privacy-policy').textContent(),/60/);
       assert.match(await page.locator('#privacy-policy').textContent(),/Paddle/);
       if(lang!=='en')assert.doesNotMatch(await page.locator('#privacy-policy').textContent(),/Orna does not upload progress by default/);

@@ -108,8 +108,9 @@ async function handle(request,env,ctx) {
     if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
     const config=accessConfig(env);
     if(!env.AUTH_DB||!config)return error(503,'admin_unavailable');
-    if(!await accessAllowed(request,config))return error(403,'access_required');
-    if(path==='/admin/api'||path.startsWith('/admin/api/'))return adminRequest(request,env.AUTH_DB);
+    const actor=await accessAllowed(request,config);
+    if(!actor)return error(403,'access_required');
+    if(path==='/admin/api'||path.startsWith('/admin/api/'))return adminRequest(request,env.AUTH_DB,actor);
     if(path.startsWith(paddleSandboxBase)){
       const session=env.BETTER_AUTH_SECRET?.length>=32?await createAuth(env,origin,ctx).api.getSession({headers:request.headers}):null;
       return sandboxPageRequest(request,env,session?.user.emailVerified?session.user.id:null);

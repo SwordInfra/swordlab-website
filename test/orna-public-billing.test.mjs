@@ -47,7 +47,7 @@ test('Paddle review documents are real public pages linked from pricing and prod
     assert.doesNotMatch(html,/noindex|Private preview|Illustrative usage/);
     assert.match(html,/SwordLab/);
     assert.doesNotMatch(html,/coming soon|planned (?:monthly subscriptions|refund|seven-day)|when subscriptions launch|after launch|not currently available|no purchases can be made|commercialization is disabled/i);
-    assert.match(html,/mailto:dj@swordlab\.dev/);
+    assert.match(html,/mailto:contact@swordlab\.dev/);
     assert.match(await read('products/orna/pricing/index.html'),new RegExp('href="/'+path+'"'));
     assert.match(await read('products/orna/index.html'),new RegExp('href="/'+path+'"'));
     assert.match(await read('index.html'),new RegExp('href="/'+path+'"'));
