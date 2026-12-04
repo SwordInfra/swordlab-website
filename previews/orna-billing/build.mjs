@@ -26,10 +26,10 @@ export async function buildBillingPreview() {
   const style = html => replaceOnce(html, /<\/head>/, css + '</head>');
   for (const path of ['products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html']) {
     const original = await read(path);
-    await write(path, noIndex(replaceOnce(original, /<a class="nav-download"/, nav + '<a class="nav-download"')));
+    await write(path, noIndex(original.includes('class="nav-pricing"') ? original : replaceOnce(original, /<a class="nav-download"/, nav + '<a class="nav-download"')));
   }
   const installPath = 'products/orna/download/index.html';
-  const install = await read(installPath);
+  const install = (await read(installPath)).replace(/<aside class="billing-install-trial" data-prelaunch-trial[\s\S]*?<\/aside>/,'');
   const trial = trialFragment;
   // Render a stable, inert example of the final install step for design review.
   // The original installer and its authorization logic are not changed.
@@ -54,7 +54,7 @@ export async function buildBillingPreview() {
   await write('products/orna/pricing/index.html', style(pricing));
   const consolePath = 'console/orna/index.html';
   const consolePage = await read(consolePath);
-  const sidebar = html => replaceOnce(html, /(<nav aria-label="Orna settings">[\s\S]*?)(<\/nav>)/, '$1' + navDevices + navSubscription + '$2');
+  const sidebar = html => replaceOnce(html.replace(/<a class="settings-nav-item" href="\/console\/orna\/(?:subscription|devices)\/">[^<]*<\/a>/g,''), /(<nav aria-label="Orna settings">[\s\S]*?)(<\/nav>)/, '$1' + navDevices + navSubscription + '$2');
   await write(consolePath, style(sidebar(consolePage)));
   let subscription = sidebar(consolePage).replace(/<main\b[\s\S]*?<\/main>/, subscriptionFragment)
     .replace(/<dialog\b[\s\S]*?<\/dialog>/, '')

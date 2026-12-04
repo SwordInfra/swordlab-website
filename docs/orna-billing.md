@@ -10,26 +10,43 @@ The single authoritative server configuration is
 commercialization. Missing or malformed values are disabled. The committed
 production configuration in wrangler.jsonc is explicitly `false`.
 
-While disabled, the Worker returns 404 with no-store for all reserved routes,
-including direct HTML/index paths, before touching auth, D1 or website assets:
+While disabled, commercial APIs and non-allowlisted commercial routes return
+404 with no-store before accessing auth, D1 or website assets:
 
-- `/products/orna/pricing[/...]`
-- `/console/orna/subscription[/...]` and `/console/orna/devices[/...]`
 - `/api/products/orna/billing[/...]` (web)
 - `/api/orna/v1/billing[/...]` (extension)
+- any non-allowlisted subroute or mutation under the pricing, subscription
+  and device namespaces.
 
-Existing install, account, settings, library, progress and PDF storage endpoints
-are unchanged. A disabled gate is **legacy mode**, not Free entitlement
-enforcement. No migration, trial or payment activation is required for users to
-continue reading. The preview PRs remain isolated from production assets/CRX.
+The owner-approved prelaunch UI is public at
+[Pricing](https://swordlab.dev/products/orna/pricing/).
+Only exact GET/HEAD HTML entries are allowed for pricing,
+`/console/orna/subscription/` and `/console/orna/devices/`. Console pages
+retain the verified-session check and expose no personal billing data.
+Paid plan buttons are disabled and marked Coming soon; the 7-day Pro
+trial offer is informational only. No checkout or activation code is
+shipped in these public pages. Existing install, account, settings,
+library, progress and PDF storage endpoints are unchanged. A disabled
+gate is **legacy mode**, not Free entitlement enforcement. No trial,
+payment or new quotas are activated. The private preview remains
+Access-protected and can show future illustrative designs separately.
 
-Future phases must share this single server gate: UI defaults hidden until an
-authoritative enabled response; cached, unavailable or invalid state must not
-surface purchase actions. Trial, checkout, webhook and enforcement entry points
-must validate their own auth/authorization in addition to the appropriate gate.
-Do not enable the gate just to preview the UI; use isolated local or sandbox
-configuration. Add direct-route, old-client and disabled legacy regressions
-for every new commercial surface. No provider-specific behavior exists yet.
+Future phases must keep activation and purchase controls disabled until
+an authoritative enabled response. UI visibility alone never enables
+commercialization. Trial, checkout, webhook and enforcement entry points
+must validate authorization and the server gate. Full live billing UI,
+device controls, retention and quota enforcement require separate release
+approval.
+
+Paddle domain review can use these public legal pages:
+[Terms and Conditions](https://swordlab.dev/terms/),
+[Privacy Policy (English)](https://swordlab.dev/privacy/en/), and
+[Refund Policy](https://swordlab.dev/refund-policy/). Terms and refund
+policy use English; privacy is available in all site locales. The operator
+brand is SwordLab. Confirm the seller identity and applicable consumer
+requirements before live checkout. See Paddle's
+[domain review](https://www.paddle.com/help/start/account-verification/what-is-domain-verification)
+and [refund policy](https://www.paddle.com/legal/refund-policy).
 
 ## Plan catalog (server owned)
 

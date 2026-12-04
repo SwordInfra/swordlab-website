@@ -8,7 +8,7 @@ import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
 import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
-import {commercializationEnabled,isCommercialRoute,getEntitlements,getTrialStatus,activateTrial} from './products/orna/billing.mjs';
+import {commercializationEnabled,isCommercialRoute,isPrelaunchPage,getEntitlements,getTrialStatus,activateTrial} from './products/orna/billing.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice } from './shared/auth/extension.mjs';
 import {profilePatch,passwordPatch,PROFILE_BODY_LIMIT} from './shared/auth/profile.mjs';
@@ -87,8 +87,8 @@ async function handle(request,env,ctx) {
   // Asset-origin requests must never enter the website/auth/admin router.
   if(url.hostname==='assets.swordlab.dev')return brandAssets.fetch(request,env);
   if(ambiguousProtectedPath(path)||path==='/api')return error(404,'not_found');
-  // A disabled release must not expose commercial APIs or direct HTML routes.
-  if(!commercializationEnabled(env)&&isCommercialRoute(path))return error(404,'not_found');
+  // Only exact, read-only prelaunch UI routes may be public while billing is off.
+  if(!commercializationEnabled(env)&&isCommercialRoute(path)&&!isPrelaunchPage(path,request.method))return error(404,'not_found');
   const fixture=/^\/products\/orna\/download\/ci\/([a-f0-9]{32})\/$/.exec(path);
   if(fixture&&url.origin==='https://swordlab.dev')return fixturePage(request,env,fixture[1]);
   const adminPage=path==='/admin'||path.startsWith('/admin/');
