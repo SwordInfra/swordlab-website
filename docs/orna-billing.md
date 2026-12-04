@@ -61,13 +61,25 @@ means no plan-defined limit, not unlimited infrastructure resources.
 | pro | 1000 | null | 100000000000 | 10 |
 
 All plans have unrestricted local record counts. Plus and Pro include
-cloud library sync, online PDF progress sync and online PDF storage. Only
-Pro includes local PDF file and page-progress synchronization. Active records
+cloud library sync, online and local PDF progress sync, and online PDF storage.
+Only Pro includes local PDF file storage and opening the cloud copy. Plus
+can synchronize page progress and metadata but requires the original file
+on the current device. Active records
 exclude categories and tombstones. Phase 4 implements the gated, atomic
 Plus active-record quota in the [library protocol](orna-library.md).
 Storage accounting and capability enforcement remain separate work. A device
 is a registered browser-profile installation; phase 5 implements counting.
 The commercial release gate remains off.
+
+The additive capability fields `local_pdf_progress_sync` and
+`local_pdf_storage` distinguish page synchronization from archive access.
+`local_pdf_sync` remains a legacy alias for file storage. Commercial settings
+responses expose `local_pdf_progress_sync` independently from the opt-in
+`sync_local_pdfs` archive flag. Older servers omit the new field and retain
+legacy behavior; current clients must support this contract before rollout.
+Downgrading to Plus retains existing local PDF archives but blocks new archive
+access; reading records, covers and page progress remain accessible. Previously
+issued direct R2 read URLs can remain usable until their signed expiry.
 
 ## D1 migration 0013
 

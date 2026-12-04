@@ -21,6 +21,8 @@ test('prelaunch commercial UI is public but all commercial APIs remain gated',as
 test('public pricing, install and console explicitly announce coming soon without pretending billing is enabled',async()=>{
   const html=await read('products/orna/pricing/index.html');
   for(const value of ['Free','$0','Plus','$5','Pro','$10','20 GB','100 GB','1,000','3 connected devices','10 connected devices','Local PDF cloud storage'])assert.ok(html.includes(value),value);
+  assert.match(html,/Library and PDF progress sync/);
+  assert.doesNotMatch(html,/Local PDF progress sync|Library and online PDF progress sync/);
   assert.equal((html.match(/<button[^>]*disabled[^>]*>Coming soon<\/button>/g)||[]).length,2);
   assert.match(html,/href="\/products\/orna\/download\/">Get started/);
   assert.doesNotMatch(html,/noindex|Private preview|Design preview|paddle\.js|\/api\/.*billing/);

@@ -12,7 +12,7 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},r2Buckets:['ORNA_STORAGE'],compatibilityDate:'2026-10-26'}));
   try{
     const db=await mf.getD1Database('AUTH_DB'),bucket=await mf.getR2Bucket('ORNA_STORAGE');
-    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0019_orna_library_field_times','0021_orna_cloud_retention']){
+    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0021_orna_cloud_retention','0023_orna_paddle_live_management']){
       const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -198,9 +198,44 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     };
     await denied();
     const renewedAt=Date.now();
-    await db.prepare("INSERT INTO orna_subscriptions VALUES (?,'plus','active',?,?,0,?)").bind('a',renewedAt-1000,renewedAt+86400000,renewedAt).run();
+    await db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES (?,'plus','active',?,?,0,?)").bind('a',renewedAt-1000,renewedAt+86400000,renewedAt).run();
     await retentionStatement(db,'a',renewedAt).run();
     assert.deepEqual(await (await lib('list',{after:0})).json(),retainedCatalog);
+    if(local){
+      for(const who of ['a','d']){
+        for(const [op,method,body] of [['content','GET'],['open','POST'],['open-direct','POST'],['upload-start','POST','{}']]){
+          const res=await request(path+'/'+op,method,body,who,{'content-type':'application/json'});
+          assert.equal(res.status,403,op);
+          assert.equal((await res.json()).error,'pdf_storage_not_entitled');
+        }
+        assert.equal((await request(path,'GET',undefined,who)).status,403);
+        assert.equal((await put(pdf,who)).status,403);
+        assert.equal((await request('progress/pull','POST',JSON.stringify({keys:[key]}),who,{'content-type':'application/json'})).status,200);
+      }
+      const progressKey=createHash('sha256').update(JSON.stringify(['orna-progress-v1','a','local:'+p.local_id])).digest('base64url');
+      const change={key:progressKey,page:86,base_revision:0,device_id:crypto.randomUUID(),mutation_id:crypto.randomUUID()};
+      const pushed=await request('progress/push','POST',JSON.stringify({changes:[change]}),'a',{'content-type':'application/json'});
+      assert.equal(pushed.status,200,await pushed.clone().text());
+      assert.equal((await pushed.json()).results[0].status,'applied');
+      const pulled=await request('progress/pull','POST',JSON.stringify({keys:[progressKey]}),'d',{'content-type':'application/json'});
+      assert.equal((await pulled.json()).records[0].page,86);
+      assert.equal((await worker.fetch(new Request(deviceUrl),env,{})).status,403);
+      assert.deepEqual(Buffer.from(await (await request(coverPath)).arrayBuffer()),jpeg);
+      assert.deepEqual(await usage(),retainedUsage);
+      await db.prepare("UPDATE orna_subscriptions SET plan='pro' WHERE user_id='a'").run();
+      const extra={...p,local_id:crypto.randomUUID(),title:'Extra file'};
+      const extraKey=createHash('sha256').update(JSON.stringify(['orna-library-v1','a',extra.source,extra.local_id])).digest('base64url');
+      const create={key:extraKey,payload:extra,base_revision:0,mutation_id:crypto.randomUUID()};
+      assert.equal((await lib('push',{changes:[create]})).status,200);
+      const extraPath='pdf/'+extraKey;
+      const extraPut=()=>request(extraPath,'PUT',pdf,'a',{'content-type':'application/pdf'});
+      assert.equal((await extraPut()).status,200,'Pro can commit a local PDF while gate enabled');
+      await db.prepare("UPDATE orna_subscriptions SET plan='plus' WHERE user_id='a'").run();
+      assert.equal((await extraPut()).status,403,'Plus cannot overwrite local archive');
+      await db.prepare("UPDATE orna_subscriptions SET plan='pro' WHERE user_id='a'").run();
+      assert.equal((await lib('push',{changes:[{...create,payload:null,base_revision:1,mutation_id:crypto.randomUUID()}]})).status,200);
+      assert.deepEqual(await usage(),retainedUsage);
+    }
     assert.equal(await (await request(path+'/content','GET',undefined,'d')).text(),pdf);
     assert.equal((await worker.fetch(new Request(deviceUrl),env,{})).status,200);
     assert.deepEqual(Buffer.from(await (await request(coverPath)).arrayBuffer()),jpeg);
