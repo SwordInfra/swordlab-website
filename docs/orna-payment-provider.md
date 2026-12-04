@@ -164,7 +164,7 @@ webhook delivery are required after configuration; local provider fixtures
 are not end-to-end payment proof.
 
 The sandbox event handler reads Paddle synchronously and returns an error
-on transient failures; a durable webhook queue, periodic reconciliation,
+on transient failures; a durable webhook queue,
 re-subscription/replacement and production lifecycle integration remain phase 3 follow-up work. A production adapter must reuse
 the phase 3a production reconciliation core, not these sandbox tables.
 Live credentials, webhook secret rotation, account deletion with active
@@ -259,3 +259,35 @@ and confirm the existing entitlement remains active until expiration.
 Test payment failure and renewal separately. This is not authorization
 to launch: production quota enforcement, excess-storage retention and live
 provider integration must still be approved and implemented.
+
+
+### Periodic Sandbox reconciliation and lifecycle acceptance
+
+Migration 0020 adds a due-time index and a per-subscription scheduling
+lease. The existing hourly Worker cron checks up to twelve eligible
+Sandbox subscriptions, three in parallel, oldest due first. It fetches
+the authoritative subscription using the Sandbox API only, never
+creates a transaction or mutates a subscription at Paddle. Bound active,
+past-due, paused and trialing subscriptions are eligible; canceled and
+unbound checkouts are excluded. A ten-minute lease avoids overlapping
+runs; each checked account becomes eligible again at the next hourly
+run (55-minute interval to allow cron jitter). Provider failures leave
+the last verified snapshot unchanged and retry on the next run. Expired
+entitlements still fail closed. Logs contain aggregate checked, succeeded
+and failed counts only. No production billing or entitlement tables
+are touched.
+
+CI exercises missed renewal, a scheduled downgrade crossing the original
+period boundary, past-due and recovered payments, actual and scheduled
+cancellation, duplicate and stale webhook delivery, partial provider
+failure, overlapping runs, bounded batches, and isolation from production.
+The tests use an isolated D1 database and authoritative provider fixtures;
+they do not change real Paddle Sandbox subscriptions.
+
+Paddle's Webhook Simulator sends hypothetical event payloads, not a real
+subscription state change. Do not treat those payloads as authority or
+extend access when the provider's actual billing period has not changed.
+For provider-level testing, use a dedicated test subscription (not the
+owner's completed acceptance subscription). See
+https://developer.paddle.com/webhooks/simulator/subscription-renewed/
+and https://developer.paddle.com/webhooks/simulator/test-webhooks/.
