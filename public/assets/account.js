@@ -87,7 +87,12 @@ function verify(email){
   setRichCopy($('verification-address'),'Check {0} for your verification link. It expires in one hour.',address);
 }
 function profile(user){
-  if(returnToOrna){location.replace('/console/orna/');return;}
+  if(returnToOrna){
+    // Only fixed, first-party destinations are allowed. A plan is an intent,
+    // not authorization to create or pay a transaction.
+    const billing=params.get('billing')==='subscription',plan=params.get('plan');
+    location.replace(billing?'/console/orna/subscription/'+(['plus','pro'].includes(plan)?'?plan='+plan:''):'/console/orna/');return;
+  }
   if(!hasAuthorization&&!showProfile){location.replace('/console/');return;}
   document.body.classList.toggle('profile-page',!hasAuthorization);
   $('profile-console').hidden=hasAuthorization;

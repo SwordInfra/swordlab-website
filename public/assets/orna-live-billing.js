@@ -1,0 +1,205 @@
+import {setCopy} from './site-copy.mjs';
+
+const $=id=>document.getElementById('billing-'+id);
+const root='/api/products/orna/billing/v1/';
+const plans=['plus','pro'];
+const planName=plan=>({free:'Free',plus:'Plus',pro:'Pro'}[plan]||'Free');
+const requested=new URLSearchParams(location.search).get('plan');
+const preferredPlan=plans.includes(requested)?requested:null;
+const signIn='/account/?product=orna&billing=subscription'+(preferredPlan?'&plan='+preferredPlan:'');
+// Paddle.js may interpret _ptxn in the page URL. Never allow a URL to open
+// an unverified transaction; only a transaction returned to this session
+// by our authenticated API may be passed to Checkout.open.
+history.replaceState(null,'',location.pathname);
+let view=null,checkout=null,usage=null,accountId=null,busy=false,checkoutOpen=false,processing=false,confirmAction=null,sdkLoad=null,sdkIdentity=null,sdkInit=null;
+const dialog=$('confirmation'),actions=[...document.querySelectorAll('[data-live-billing] button')];
+const copy=(id,source,...args)=>setCopy($(id),source,...args);
+const visible=(id,value)=>{$(id).hidden=!value;};
+const date=value=>new Intl.DateTimeFormat(document.documentElement.lang||'en',{dateStyle:'medium'}).format(value);
+const money=value=>new Intl.NumberFormat(document.documentElement.lang||'en',{style:'currency',currency:'USD',currencyDisplay:'code'}).format(value/100);
+const number=value=>new Intl.NumberFormat(document.documentElement.lang||'en',{maximumFractionDigits:2}).format(value);
+function message(source='',tone='',...args){copy('message',source,...args);$('message').dataset.tone=tone;}
+function syncDisabled(){for(const b of actions)b.disabled=busy||checkoutOpen||processing;$('confirm').disabled=busy;$('back').disabled=busy;}
+function failure(error){
+  if(error?.status===401||error?.code==='session_changed'){location.replace(signIn);return;}
+  const messages={
+    live_recovery_too_early:'Please wait two minutes before recovering this checkout.',
+    live_checkout_unresolved:'We could not verify the previous checkout. Do not pay again. Recover it or contact support.',
+    live_mutation_pending:'A previous subscription change is still being verified. Refresh the status before trying again.',
+    live_quote_changed:'The price or subscription has changed. Please review a new quote.',
+    live_existing_subscription:'You already have a subscription. Refresh the subscription status.',
+    live_existing_checkout:'Finish or cancel your previous checkout before choosing another plan.',
+    checkout_sdk_unavailable:'Checkout could not load. Please try again.',
+    checkout_identity_changed:'Your billing identity changed. Refresh this page before opening checkout again.',
+    live_cancel_unavailable:'This subscription cannot be canceled right now. Use Manage billing or try again later.',
+    live_change_unavailable:'This plan change is not available right now.',
+  };
+  message(messages[error?.code]||'Unable to complete the request. Please refresh the status or try again.','error');
+}
+async function request(path,body){
+  const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+  let data;try{data=await response.json();}catch{data=null;}
+  if(!response.ok||!data||typeof data!=='object'){const error=Error('billing_request_failed');error.status=response.status;error.code=data?.error;throw error;}
+  return data;
+}
+const api=(path,body)=>request(root+path,body);
+async function session(){
+  const result=await request('/api/auth/get-session').catch(error=>{if(error.status===200){location.replace(signIn);return null;}throw error;});
+  if(!result?.user?.emailVerified||!result.user.id){location.replace(signIn);return null;}
+  if(accountId&&accountId!==result.user.id){const e=Error('session changed');e.code='session_changed';throw e;}
+  accountId=result.user.id;return result.user;
+}
+async function refresh(){
+  if(!await session())return false;
+  const [nextView,nextCheckout,nextUsage]=await Promise.all([api('trial'),api('checkout'),api('usage').catch(()=>null)]);
+  if(!nextCheckout.ready||!['free','plus','pro'].includes(nextView.effective_plan)||!nextView.entitlements?.limits)throw Error('billing_unavailable');
+  view=nextView;checkout=nextCheckout;usage=nextUsage;
+  render();
+  // Retain needs the verified bound customer on the subscription page,
+  // not a client-supplied email, URL or account ID. A provider load failure
+  // must not prevent read-only account and subscription management.
+  if(checkout.initialize?.pwCustomer?.id&&!checkoutOpen)void initializeSdk(checkout.initialize).catch(()=>{});
+  return true;
+}
+function meter(id,value,limit,divisor=1,unit=''){
+  const text=number(value/divisor)+(unit?' '+unit:'');
+  copy(id+'-value',limit==null?'{0} / Unlimited': '{0} / {1}',text,number((limit??0)/divisor)+(unit?' '+unit:''));
+  const bar=$(id);bar.max=Math.max(1,limit==null?value:limit);bar.value=Math.min(value,bar.max);
+}
+function render(){
+  const sub=view.subscription,pending=checkout.checkout&&['creating','awaiting_payment'].includes(checkout.checkout.status)?checkout.checkout:null;
+  const active=sub?.active,linked=!!checkout.initialize?.pwCustomer?.id;
+  visible('details',true);visible('retry',false);
+  copy('plan','Orna {0}',planName(view.effective_plan));
+  if(view.source==='trial'){copy('price','7-day Pro trial');copy('period','Trial ends {0}',date(view.trial.ends_at));}
+  else if(active){
+    copy('price','{0} / month',money((sub.plan==='pro'?1000:500)));
+    if(sub.cancel_at_period_end)copy('period','Cancels on {0}',date(sub.period_end_at));
+    else if(sub.pending_plan==='plus')copy('period','Renews as Plus on {0}',date(sub.pending_effective_at));
+    else copy('period','Next renewal: {0}',date(sub.period_end_at));
+  }else{
+    copy('price',view.effective_plan==='free'?'Free forever':'');
+    copy('period',sub?.status==='past_due'?'Payment overdue. Update your payment method.':sub?.status==='canceled'?'Subscription ended.':sub?'Subscription inactive.':'');
+  }
+  const validUsage=usage&&['storage_bytes','synced_records','devices'].every(k=>Number.isSafeInteger(usage[k])&&usage[k]>=0);
+  visible('usage',validUsage);visible('usage-unavailable',!validUsage);
+  if(validUsage){const l=view.entitlements.limits;meter('storage',usage.storage_bytes,l.storage_bytes,1e9,'GB');meter('records',usage.synced_records,l.synced_records);meter('devices',usage.devices,l.devices);}
+  const canPurchase=!pending&&(!sub||checkout.can_resubscribe===true)&&(!linked||checkout.can_resubscribe===true);
+  visible('purchase',canPurchase);visible('trial',canPurchase&&view.eligible===true);
+  if(preferredPlan&&canPurchase){$('plus').className=preferredPlan==='plus'?'primary':'secondary';$('pro').className=preferredPlan==='pro'?'primary':'secondary';}
+  visible('pending',!!pending);
+  if(pending){
+    copy('pending-copy',pending.status==='creating'?'A previous checkout needs verification.':'A checkout for Orna {0} is pending.',planName(pending.plan));
+    visible('resume',pending.status==='awaiting_payment');
+    visible('recover',true);copy('recover',pending.status==='creating'?'Recover checkout':'Refresh status');
+    visible('abandon',pending.status==='awaiting_payment');
+  }
+  visible('manage',linked&&!pending);visible('change',linked&&active&&!sub.cancel_at_period_end);
+  visible('cancel',linked&&active&&!sub.cancel_at_period_end);
+  if(active)copy('change',sub.pending_plan==='plus'?'Keep Pro':sub.plan==='plus'?'Upgrade to Pro':'Downgrade to Plus');
+  syncDisabled();
+}
+async function run(fn,{refreshAfter=true}={}){
+  if(busy||checkoutOpen||processing)return;
+  busy=true;syncDisabled();message();
+  try{if(!await session())return;await fn();}
+  catch(error){failure(error);}
+  finally{
+    if(refreshAfter&&!checkoutOpen&&!processing){try{await refresh();}catch(error){failure(error);visible('details',false);visible('retry',true);}}
+    busy=false;syncDisabled();
+  }
+}
+function ask(title,description,args,fn){
+  if(busy||checkoutOpen||processing||dialog.open)return;
+  copy('confirm-title',title);copy('confirm-copy',description,...args);confirmAction=fn;dialog.showModal();
+}
+dialog.addEventListener('close',()=>{confirmAction=null;});
+dialog.addEventListener('cancel',()=>{confirmAction=null;});
+$('back').onclick=()=>dialog.close();
+$('confirm').onclick=()=>{const fn=confirmAction;dialog.close();if(fn)void run(fn);};
+async function loadSdk(){
+  if(window.Paddle?.Checkout?.open)return window.Paddle;
+  if(!sdkLoad)sdkLoad=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');script.src='https://cdn.paddle.com/paddle/v2/paddle.js';script.referrerPolicy='no-referrer';
+    script.onload=()=>window.Paddle?.Checkout?.open?resolve(window.Paddle):reject(Error('missing SDK'));
+    script.onerror=()=>reject(Error('SDK load failed'));document.head.append(script);
+  }).catch(error=>{sdkLoad=null;const e=Error(error.message);e.code='checkout_sdk_unavailable';throw e;});
+  return sdkLoad;
+}
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function verifyPayment(){
+  checkoutOpen=false;processing=true;syncDisabled();message('Payment submitted. Verifying your subscription…');
+  try{
+    // Never accept a client event as entitlement proof. Ask our server to
+    // independently recover the pending transaction and poll its paid state.
+    try{await api('checkout/recover',{});}catch(error){if(error.status===401)throw error;}
+    for(let attempt=0;attempt<8;attempt++){
+      if(!await refresh())return;
+      if(checkout.checkout?.status==='linked'&&view.source==='subscription'&&view.subscription?.active){message('Subscription active.');return;}
+      if(attempt<7)await delay(2000);
+    }
+    message('Payment verification is still pending. Refresh the status before paying again.');
+  }catch(error){failure(error);}
+  finally{processing=false;syncDisabled();}
+}
+function checkoutEvent(event){
+  if(event?.name==='checkout.completed'&&checkoutOpen){void verifyPayment();}
+  else if(event?.name==='checkout.closed'&&checkoutOpen){checkoutOpen=false;syncDisabled();void run(async()=>{});}
+  else if(event?.name==='checkout.error'&&checkoutOpen){checkoutOpen=false;syncDisabled();message('Checkout could not load. Please try again.','error');}
+}
+async function initializeSdk(init){
+  if(!/^live_[A-Za-z0-9_-]+$/.test(init?.token||'')||(init.pwCustomer&&!/^ctm_[A-Za-z0-9_]{1,96}$/.test(init.pwCustomer.id||'')))throw Error('invalid checkout');
+  const identity=init.token+':'+(init.pwCustomer?.id||'');
+  // Serialize SDK initialization and permit only the same verified session
+  // to transition from an unbound customer to its bound Paddle identity.
+  if(sdkInit)await sdkInit;
+  const task=(async()=>{
+    const paddle=await loadSdk();
+    if(!sdkIdentity){
+      // Live is the SDK default; never call Environment.set('sandbox').
+      paddle.Initialize({token:init.token,...(init.pwCustomer?{pwCustomer:{id:init.pwCustomer.id}}:{}),eventCallback:checkoutEvent});
+      sdkIdentity=identity;
+    }else if(sdkIdentity!==identity){
+      if(sdkIdentity===init.token+':'&&init.pwCustomer&&typeof paddle.Update==='function'){
+        paddle.Update({pwCustomer:{id:init.pwCustomer.id}});sdkIdentity=identity;
+      }else{const e=Error('identity changed');e.code='checkout_identity_changed';throw e;}
+    }
+    return paddle;
+  })();
+  sdkInit=task;
+  try{return await task;}finally{if(sdkInit===task)sdkInit=null;}
+}
+async function openCheckout(result){
+  if(result.result==='processing'){await verifyPayment();return;}
+  if(result.result==='canceled'){message('The previous checkout was canceled. Choose a plan to continue.');return;}
+  if(!/^txn_[A-Za-z0-9_]{1,96}$/.test(result.transaction_id||''))throw Error('invalid checkout');
+  const paddle=await initializeSdk(result.initialize);
+  checkoutOpen=true;syncDisabled();
+  try{paddle.Checkout.open({transactionId:result.transaction_id,settings:{displayMode:'overlay',variant:'one-page',allowLogout:false,theme:document.documentElement.dataset.theme==='dark'?'dark':'light'}});}
+  catch(error){checkoutOpen=false;syncDisabled();throw error;}
+}
+for(const plan of plans)$(plan).onclick=()=>void run(async()=>openCheckout(await api('checkout',{plan})));
+$('resume').onclick=()=>void run(async()=>openCheckout(await api('checkout',{plan:checkout.checkout.plan})));
+$('recover').onclick=()=>void run(async()=>{const result=await api('checkout/recover',{});if(result.result==='recovered'){message('Checkout recovered. Resume it to continue.');return;}await openCheckout(result);});
+$('abandon').onclick=()=>ask('Cancel unpaid checkout','Cancel this unpaid checkout? No paid subscription will be canceled.',[],async()=>{await api('checkout/abandon',{confirm:true});message('Unpaid checkout canceled.');});
+$('trial').onclick=()=>ask('Start 7-day Pro trial','Try Orna Pro for seven days. No credit card or automatic subscription.',[],async()=>{await api('trial',{confirm:true});message('Your Pro trial is active.');});
+$('sync').onclick=()=>void run(async()=>{await api('subscription/sync',{});message('Subscription status refreshed.');});
+$('cancel').onclick=()=>ask('Cancel subscription','Your paid access continues until {0}. Your subscription will not renew.',[date(view.subscription.period_end_at)],async()=>{await api('subscription/cancel',{confirm:true});message('Cancellation scheduled.');});
+$('portal').onclick=()=>void run(async()=>{const {url}=await api('subscription/portal',{});const target=new URL(url);if(target.origin!=='https://customer-portal.paddle.com'||target.username||target.password||!target.searchParams.get('token'))throw Error('invalid portal');location.assign(target.href);},{refreshAfter:false});
+$('change').onclick=()=>void (async()=>{
+  let quote;
+  await run(async()=>{
+    const to=view.subscription.pending_plan==='plus'?'pro':view.subscription.plan==='plus'?'pro':'plus';
+    const candidate=await api('subscription/preview',{to});
+    if(!plans.includes(candidate.to)||candidate.to!==to||candidate.currency!=='USD'||!Number.isSafeInteger(candidate.amount_cents)||candidate.amount_cents<0||!['charge','none'].includes(candidate.action)||(candidate.action==='none'&&candidate.amount_cents!==0)||(to==='plus'&&!Number.isSafeInteger(candidate.effective_at)))throw Error('invalid quote');
+    quote=candidate;
+  },{refreshAfter:false});
+  if(!quote)return;
+  // Exact quote is sent back unchanged. Server re-previews before applying.
+  const description=quote.to==='plus'?'Your Pro access continues until {0}. No charge today.':quote.action==='none'?'Keep Pro. No additional charge.':'You will be charged {0} today, then renew at the Pro price.';
+  ask('Confirm plan change',description,[quote.to==='plus'?date(quote.effective_at):money(quote.amount_cents)],async()=>{await api('subscription/change',{quote,confirm:true});message('Plan change confirmed.');});
+})();
+async function load(){if(busy)return;busy=true;syncDisabled();message('Loading subscription…');try{if(await refresh())message();}catch(error){visible('details',false);visible('retry',true);failure(error);}finally{busy=false;syncDisabled();}}
+$('retry').onclick=load;
+window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
+await load();

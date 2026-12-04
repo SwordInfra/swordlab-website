@@ -82,6 +82,9 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal(billing.status,200,await billing.clone().text());
     assert.equal((await billing.json()).effective_plan,'free');
     assert.equal((await request(billingPath)).status,401);
+    const usagePath='/api/products/orna/billing/v1/usage';
+    assert.equal((await request(usagePath)).status,401);
+    assert.deepEqual(await (await request(usagePath+'?user_id=other',undefined,{cookie})).json(),{storage_bytes:0,synced_records:0,devices:0});
     const trialPath='/api/products/orna/billing/v1/trial';
     assert.equal((await request(trialPath)).status,401);
     const trialBefore=await request(trialPath,undefined,{cookie});
@@ -101,6 +104,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     env.ORNA_COMMERCIALIZATION_ENABLED='false';
     assert.equal((await request(trialPath,{confirm:true},{cookie})).status,404);
     assert.equal((await request(billingPath,undefined,{cookie})).status,404);
+    assert.equal((await request(usagePath,undefined,{cookie})).status,404);
 
     assert.equal((await session.json()).user.email,credentials.email);
     const profilePath='/api/auth/update-user';

@@ -54,3 +54,20 @@
   .billing-subscription-head h2 { font-size:20px; }
   .billing-subscription-head > a { max-width:100%; text-align:center; overflow-wrap:anywhere; }
 }
+
+/* Enabled billing UI uses the same Console card, colors and spacing. */
+.billing-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; align-items:center; }
+.billing-actions > button { min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; justify-content:center; text-align:center; }
+#billing-message { margin:0 0 12px; color:var(--muted); overflow-wrap:anywhere; }
+#billing-message:empty { display:none; }
+#billing-message[data-tone="error"] { color:var(--ink); }
+#billing-period:not(:empty) { margin-top:7px; }
+#billing-pending { border-top:1px solid var(--line); margin-top:18px; padding-top:12px; }
+#billing-pending-copy { color:var(--muted); overflow-wrap:anywhere; }
+.billing-usage div { flex-wrap:wrap; overflow-wrap:anywhere; }
+.billing-dialog { border:1px solid var(--line-strong); background:var(--surface); color:var(--ink); border-radius:16px; padding:24px; width:min(440px,calc(100vw - 32px)); max-width:100%; box-sizing:border-box; }
+.billing-dialog::backdrop { background:#15111d99; }
+.billing-dialog h2 { margin:0 0 12px; font-size:20px; }
+.billing-dialog p { color:var(--muted); overflow-wrap:anywhere; }
+.billing-dialog .billing-actions { justify-content:flex-end; }
+@media(max-width:600px) { .billing-actions > button { flex:1 1 100%; } .billing-dialog .billing-actions > button { flex:1 1 auto; } }

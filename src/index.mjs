@@ -5,6 +5,7 @@ import {privatePreviewRequest,previewBase} from './products/orna/private-preview
 import {paddleSandboxBase,paddleSandboxWebhook,sandboxPageRequest,processSandboxWebhook,reconcileSandboxSubscriptions} from './products/orna/paddle-sandbox.mjs';
 import {liveWebhookPath,liveCheckoutPath,liveWebhookRequest,liveCheckoutStatus,createLiveCheckout,processLiveEvents,recoverLiveCheckout,abandonLiveCheckout} from './products/orna/paddle-live-checkout.mjs';
 import {liveManagementPath,createLivePortal,cancelLiveSubscription,syncLiveSubscription,reconcileLiveSubscriptions,previewLivePlanChange,applyLivePlanChange} from './products/orna/paddle-live-management.mjs';
+import {liveBillingAsset,getBillingUsage} from './products/orna/live-billing-ui.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
@@ -123,7 +124,7 @@ async function handle(request,env,ctx) {
     headers.set('Cache-Control','no-store');headers.set('X-Robots-Tag','noindex, nofollow');
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   }
-  if(!path.startsWith('/api/'))return env.ASSETS.fetch(request);
+  if(!path.startsWith('/api/'))return await liveBillingAsset(request,env)??env.ASSETS.fetch(request);
   if(path===paddleSandboxWebhook)return processSandboxWebhook(request,env);
   // Keep verified event delivery independent of the new-purchase release gate.
   if(path===liveWebhookPath){
@@ -200,6 +201,12 @@ async function handle(request,env,ctx) {
   }
   if(path==='/api/orna/v1/account/me'&&request.method==='GET'){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);return user?json({user}):error(401,'sign_in_required');
+  }
+  if(path==='/api/products/orna/billing/v1/usage'){
+    if(request.method!=='GET')return error(405,'method_not_allowed');
+    const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+    if(!user?.emailVerified)return error(401,'sign_in_required');
+    try{return json(await getBillingUsage(env.AUTH_DB,user.id));}catch{return error(503,'billing_usage_unavailable');}
   }
   if(path===liveCheckoutPath){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');

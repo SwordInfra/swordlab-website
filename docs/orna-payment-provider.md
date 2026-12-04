@@ -461,3 +461,43 @@ before enabling live runtime configuration. No backfill or deletion.
 Paddle API references: [create transaction](https://developer.paddle.com/api-reference/transactions/create-transaction/),
 [list transactions](https://developer.paddle.com/api-reference/transactions/list-transactions/),
 [update transaction](https://developer.paddle.com/api-reference/transactions/update-transaction/).
+
+### Live purchase and subscription UI
+
+The existing Pricing, Install and Console Subscription pages stay in their
+prelaunch form unless `ORNA_COMMERCIALIZATION_ENABLED=true`, the account
+service is configured, and the isolated Live credentials pass configuration
+validation. Only the Worker can select the enabled HTML; URL parameters do
+not enable the UI. Enabled HTML is not cached. The static prelaunch assets
+are unchanged in behavior. The enabled Install page links to the no-card
+trial action.
+
+- Pricing links to the verified-account Subscription page with an optional
+  fixed Plus/Pro intent. Account sign-in returns there through a fixed
+  first-party route. No transaction is created on page load or from a URL
+  parameter; the customer explicitly selects a plan.
+- Console displays the current effective plan, billing/trial period, logical
+  storage, synced records and connected device-session counts from the
+  authenticated account. The usage endpoint is read-only and release-gated.
+  Usage display does not imply quota enforcement or device management.
+- Checkout passes only a server-owned transaction ID to Paddle.js in Live
+  mode. An untrusted `_ptxn` query is removed before loading Paddle.js.
+  A bound customer is passed as `pwCustomer` for Retain; the Checkout
+  settings disable account logout. A client completion event only starts
+  server-side verification; paid access comes from verified reconciliation.
+- Recovery and cancellation of unpaid checkout attempts use the owner-bound
+  API. Plan changes display the current provider quote and require explicit
+  confirmation; cancellation is scheduled at the paid-period boundary.
+  The Customer Portal URL is used only after validating the Live portal
+  origin. The seven-day Pro trial requires explicit confirmation, does not
+  collect a card and never automatically starts a paid subscription.
+- The proposed default payment link is
+  `https://swordlab.dev/console/orna/subscription/`. Do not configure it
+  until this PR is deployed and the live-mode flow is verified; an incoming
+  transaction query must never bypass the account/transaction binding.
+  Operational support for external payment links, live provider configuration,
+  final staging acceptance, device management and quota enforcement remain
+  separate release checks.
+
+Browser regression uses a stub of the Paddle.js boundary and fixture
+responses. It does not contact the actual payment provider or charge a card.
