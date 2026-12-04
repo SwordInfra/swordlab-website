@@ -46,14 +46,19 @@
           <h3>套餐与权益</h3>
           <div class="admin-access">
             <div id="detail-plan" class="admin-plan-summary">
-              <div class="admin-plan-current"><span class="admin-muted">当前套餐</span><strong id="effective-plan"></strong><span id="plan-source" class="admin-muted"></span></div>
+              <div class="admin-plan-current"><span class="admin-muted">当前套餐</span><strong id="effective-plan"></strong><span id="plan-source" class="admin-muted" hidden></span></div>
               <p id="other-access" class="admin-muted" hidden></p>
             </div>
             <form id="admin-grant" class="admin-grant-form">
               <div class="admin-grant-head"><strong>赠送权益</strong><span id="grant-current" class="admin-muted"></span></div>
               <div class="admin-grant-fields">
                 <label>赠送套餐<select id="grant-plan" required><option value="free">无赠送</option><option value="plus">Plus</option><option value="pro">Pro</option></select></label>
-                <label>到期日（当天有效）<input id="grant-expiry" type="date" aria-describedby="grant-hint"></label>
+                <label>到期日（当天有效）
+                  <span class="admin-date-field">
+                    <input id="grant-expiry" type="date" aria-describedby="grant-hint">
+                    <span class="admin-date-display" aria-hidden="true"><span id="grant-expiry-display">选择日期</span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg></span>
+                  </span>
+                </label>
                 <label>备注<input id="grant-reason" type="text" maxlength="500" required placeholder="如：体验赠送"></label>
                 <button id="grant-save" type="submit">保存</button>
               </div>

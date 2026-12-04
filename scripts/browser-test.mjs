@@ -21,7 +21,7 @@ try {
   await mkdir('artifacts',{recursive:true});
   browser = await chromium.launch({headless:true});
   for(const width of [1440,375]){
-    const page=await browser.newPage({viewport:{width,height:900},colorScheme:width===1440?'dark':'light',locale:'zh-CN'});
+    const page=await browser.newPage({viewport:{width,height:900},colorScheme:width===1440?'dark':'light',locale:width===1440?'en-US':'zh-CN'});
     const users=Array.from({length:26},(_,i)=>({id:'user-'+i,name:i===0?'<script>Reader</script>':'Reader '+i,email:'reader'+i+'@example.test',email_verified:i%2===0,created_at:1796000000000,sync_mode:i===0?'orna_cloud':'off',cloud_record_count:i===0?6:0,web_record_count:i===0?4:0,online_pdf_record_count:i===0?2:0,local_pdf_record_count:0,progress_record_count:i===0?2:0,cloud_storage_bytes:i===0?1572864:i===2?1024:0,last_cloud_sync_at:i===0?1796000000000:null,effective_plan:i===0?'plus':'free',entitlement_source:i===0?'subscription':'free',subscription:i===0?{plan:'plus',active:true,period_end_at:Date.now()+86400000}:null,trial:{status:'not_started'},admin_grant:null}));
     let forbidden=false, rejectGrant=false;
     const mutations=[];
@@ -102,6 +102,9 @@ try {
     const future=new Date(Date.now()+30*86400000);
     const local=new Date(future.getTime()-future.getTimezoneOffset()*60000).toISOString().slice(0,10);
     assert.equal(await expiry.getAttribute('type'),'date');
+    const expiryDisplay=form.locator('#grant-expiry-display');
+    assert.equal(await expiryDisplay.innerText(),'选择日期');
+    assert.ok(await expiryDisplay.isVisible());
     // Native chooser chrome is outside the DOM. Verify an actual click calls
     // showPicker, then exercise selection and the exact API deadline.
     await expiry.evaluate(e=>{e.showPicker=()=>{e.dataset.pickerOpened='yes';};});
@@ -110,6 +113,7 @@ try {
     await expiry.evaluate(e=>{delete e.showPicker;});
     const nextMidnight=new Date(local+'T00:00:00');nextMidnight.setDate(nextMidnight.getDate()+1);
     await expiry.fill(local);
+    assert.equal(await expiryDisplay.innerText(),local.replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$1年$2月$3日'));
     await reason.fill('Early access');
     page.once('dialog',dialog=>dialog.dismiss());
     await save.click();
@@ -129,6 +133,7 @@ try {
     assert.deepEqual(mutations.at(-1),{id:'user-0',plan:'pro',ends_at:nextMidnight.getTime(),reason:'Early access'});
     await page.screenshot({path:'artifacts/admin-user-grant-'+width+'.png',fullPage:true});
     assert.equal(await expiry.inputValue(),local,'selected date stays the same after saving');
+    assert.equal(await expiryDisplay.innerText(),local.replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$1年$2月$3日'));
     // Existing sub-day precision is not silently changed when only the plan changes.
     users[0].admin_grant.ends_at=nextMidnight.getTime()-3600000;
     await page.reload();
@@ -149,6 +154,13 @@ try {
     assert.equal(await effective.innerText(),'Plus');
     assert.deepEqual(mutations.at(-1),{id:'user-0',plan:'free',ends_at:null,reason:'Revoke gift'});
 
+    await page.getByRole('button',{name:'返回用户列表'}).click();
+    await page.getByText('共 26 位用户',{exact:true}).waitFor();
+    await page.getByRole('link',{name:'Reader 1',exact:true}).click();
+    await effective.waitFor();
+    assert.equal(await effective.innerText(),'Free');
+    assert.ok(await detailPlan.locator('#plan-source').isHidden());
+    assert.equal(await expiryDisplay.innerText(),'选择日期');
     await page.getByRole('button',{name:'返回用户列表'}).click();
     await page.getByText('共 26 位用户',{exact:true}).waitFor();
     forbidden=true;await page.reload();
