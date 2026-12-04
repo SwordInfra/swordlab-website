@@ -92,6 +92,10 @@ try {
     const effective=detailPlan.locator('#effective-plan');
     assert.equal(await effective.innerText(),'Plus');
     assert.equal(await detailPlan.locator('#plan-source').innerText(),'付费订阅');
+    assert.equal(await detailPlan.locator('#plan-source').getAttribute('data-source'),'subscription');
+    assert.match(await detailPlan.locator('#plan-expiry').innerText(),/^订阅有效至 /);
+    assert.ok(await detailPlan.locator('#other-access').isHidden());
+    assert.equal(await reason.getAttribute('required'),null);
     assert.equal(await page.locator('#grant-current').innerText(),'未赠送');
     const controls=await form.locator('select,input,button').evaluateAll(elements=>elements.map(e=>({height:e.getBoundingClientRect().height,bottom:e.getBoundingClientRect().bottom})));
     assert.ok(controls.every(r=>r.height===40),'form controls have a consistent height');
@@ -114,7 +118,7 @@ try {
     const nextMidnight=new Date(local+'T00:00:00');nextMidnight.setDate(nextMidnight.getDate()+1);
     await expiry.fill(local);
     assert.equal(await expiryDisplay.innerText(),local.replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$1年$2月$3日'));
-    await reason.fill('Early access');
+    await reason.fill('');
     page.once('dialog',dialog=>dialog.dismiss());
     await save.click();
     assert.equal(mutations.length,0);
@@ -129,8 +133,11 @@ try {
     await form.getByText('已保存。',{exact:true}).waitFor();
     assert.equal(await effective.innerText(),'Pro');
     assert.equal(await detailPlan.locator('#plan-source').innerText(),'后台赠送');
+    assert.equal(await detailPlan.locator('#plan-source').getAttribute('data-source'),'admin_grant');
+    assert.match(await detailPlan.locator('#plan-expiry').innerText(),/^有效至 /);
+    assert.equal(await page.locator('#grant-current').innerText(),'已生效');
     assert.match(await detailPlan.locator('#other-access').innerText(),/付费订阅：Plus/);
-    assert.deepEqual(mutations.at(-1),{id:'user-0',plan:'pro',ends_at:nextMidnight.getTime(),reason:'Early access'});
+    assert.deepEqual(mutations.at(-1),{id:'user-0',plan:'pro',ends_at:nextMidnight.getTime(),reason:''});
     await page.screenshot({path:'artifacts/admin-user-grant-'+width+'.png',fullPage:true});
     assert.equal(await expiry.inputValue(),local,'selected date stays the same after saving');
     assert.equal(await expiryDisplay.innerText(),local.replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$1年$2月$3日'));
@@ -147,12 +154,12 @@ try {
 
     await plan.selectOption('free');
     assert.ok(await expiry.isDisabled());
-    await reason.fill('Revoke gift');
+    await reason.fill('');
     page.once('dialog',dialog=>dialog.accept());
     await save.click();
     await form.getByText('已保存。',{exact:true}).waitFor();
     assert.equal(await effective.innerText(),'Plus');
-    assert.deepEqual(mutations.at(-1),{id:'user-0',plan:'free',ends_at:null,reason:'Revoke gift'});
+    assert.deepEqual(mutations.at(-1),{id:'user-0',plan:'free',ends_at:null,reason:''});
 
     await page.getByRole('button',{name:'返回用户列表'}).click();
     await page.getByText('共 26 位用户',{exact:true}).waitFor();
@@ -160,7 +167,21 @@ try {
     await effective.waitFor();
     assert.equal(await effective.innerText(),'Free');
     assert.ok(await detailPlan.locator('#plan-source').isHidden());
+    assert.ok(await detailPlan.locator('#plan-expiry').isHidden());
+    await page.screenshot({path:'artifacts/admin-user-free-'+width+'.png',fullPage:true});
     assert.equal(await expiryDisplay.innerText(),'选择日期');
+    // Reuse this account for an active trial; Free must not leak its hidden badge state.
+    users[1].effective_plan='pro';users[1].entitlement_source='trial';
+    users[1].trial={status:'active',started_at:Date.now(),ends_at:Date.now()+7*86400000};
+    await page.reload();
+    await effective.waitFor();
+    assert.equal(await effective.innerText(),'Pro');
+    assert.equal(await detailPlan.locator('#plan-source').innerText(),'试用中');
+    assert.equal(await detailPlan.locator('#plan-source').getAttribute('data-source'),'trial');
+    assert.match(await detailPlan.locator('#plan-expiry').innerText(),/^试用有效至 /);
+    assert.ok(await detailPlan.locator('#other-access').isHidden());
+    await page.screenshot({path:'artifacts/admin-user-trial-'+width+'.png',fullPage:true});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.getByRole('button',{name:'返回用户列表'}).click();
     await page.getByText('共 26 位用户',{exact:true}).waitFor();
     forbidden=true;await page.reload();
