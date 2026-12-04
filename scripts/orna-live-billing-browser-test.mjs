@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {liveBillingPage} from '../src/products/orna/live-billing-ui.mjs';
+const root='/api/products/orna/billing/v1/',pricing='/products/orna/pricing/',subscription='/console/orna/subscription/';
+export async function testLiveBilling(browser,url){
+  const page=await browser.newPage({locale:'en-US',viewport:{width:1440,height:900}});
+  let signedIn=false,plan='free',status=null,pending=null,trial=false,checkoutCalls=0,providerLoads=0,previewCalls=0,changeCalls=0,cancelCalls=0,recoverCalls=0,abandonCalls=0;
+  const end=Date.now()+86400000,errors=[],writes=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  const data=()=>({effective_plan:trial&&plan==='free'?'pro':plan,source:plan!=='free'?'subscription':trial?'trial':'free',eligible:plan==='free'&&!trial,trial:{status:trial?'active':'not_started',ends_at:end},subscription:status?{plan:plan==='free'?'plus':plan,status:status==='canceling'?'active':status,active:status==='active'||status==='canceling',cancel_at_period_end:status==='canceling',period_end_at:end}:null,entitlements:{limits:{storage_bytes:plan==='free'&&!trial?0:20e9,synced_records:1000,devices:3}}});
+  const init=()=>({token:'live_fixture',...(status?{pwCustomer:{id:'ctm_owner'}}:{})});
+  try{
+    await page.route('https://cdn.paddle.com/paddle/v2/paddle.js',route=>{
+      providerLoads++;return route.fulfill({contentType:'application/javascript',body:`window.Paddle={Initialize(options){window.checkoutInit=options;},Update(options){Object.assign(window.checkoutInit,options);},Environment:{set(){throw Error('must not select sandbox');}},Checkout:{open(options){window.checkoutOptions=options;}}};`});
+    });
+    await page.route('**/api/**',route=>{
+      const req=route.request(),path=new URL(req.url()).pathname;
+      if(path==='/api/auth/get-session')return route.fulfill({json:signedIn?{user:{id:'owner',emailVerified:true}}:null});
+      if(!path.startsWith(root))return route.fulfill({status:404,json:{}});
+      const op=path.slice(root.length),body=req.method()==='POST'?req.postDataJSON():null;
+      if(body)writes.push(op);
+      if(op==='trial'&&req.method()==='GET')return route.fulfill({json:data()});
+      if(op==='trial'){assert.deepEqual(body,{confirm:true});trial=true;return route.fulfill({json:data()});}
+      if(op==='usage')return route.fulfill({json:{storage_bytes:2e9,synced_records:20,devices:2}});
+      if(op==='checkout'&&req.method()==='GET')return route.fulfill({json:{ready:true,checkout:pending?{status:pending,plan:'plus'}:status?{status:'linked',plan}:null,can_resubscribe:false,initialize:init()}});
+      if(op==='checkout'){checkoutCalls++;assert.deepEqual(body,{plan:'plus'});pending='awaiting_payment';return route.fulfill({json:{transaction_id:'txn_owner',initialize:init()}});}
+      if(op==='checkout/recover'){recoverCalls++;assert.deepEqual(body,{});if(pending==='creating'){pending='awaiting_payment';return route.fulfill({json:{result:'recovered',transaction_id:'txn_owner',initialize:init()}});}return route.fulfill({json:{result:'processing'}});}
+      if(op==='checkout/abandon'){abandonCalls++;assert.deepEqual(body,{confirm:true});pending=null;return route.fulfill({json:{result:'canceled'}});}
+      if(op==='subscription/preview'){previewCalls++;assert.deepEqual(body,{to:'pro'});return route.fulfill({json:{from:'plus',to:'pro',version:7,action:'charge',amount_cents:250,currency:'USD',effective_at:null}});}
+      if(op==='subscription/change'){changeCalls++;assert.deepEqual(body,{confirm:true,quote:{from:'plus',to:'pro',version:7,action:'charge',amount_cents:250,currency:'USD',effective_at:null}});plan='pro';return route.fulfill({json:data()});}
+      if(op==='subscription/cancel'){cancelCalls++;assert.deepEqual(body,{confirm:true});status='canceling';return route.fulfill({json:data()});}
+      if(op==='subscription/sync')return route.fulfill({json:data()});
+      if(op==='subscription/portal')return route.fulfill({json:{url:'https://customer-portal.paddle.com/cpl_owner?token=fixture'}});
+      return route.fulfill({status:500,json:{error:'unexpected_route'}});
+    });
+    for(const path of [pricing,subscription])await page.route(url+path+'**',async route=>{
+      const html=await readFile(new URL('../public'+path+'index.html',import.meta.url),'utf8');return route.fulfill({contentType:'text/html',body:liveBillingPage(path,html)});
+    });
+    await page.goto(url+pricing);
+    assert.equal(await page.getByRole('link',{name:'Get Plus',exact:true}).getAttribute('href'),subscription+'?plan=plus');
+    await page.goto(url+subscription+'?plan=plus',{waitUntil:'commit'});
+    // Removing the untrusted query via replaceState precedes the sign-in
+    // navigation; observe the eventual URL rather than the aborted old load.
+    const loginURL=()=>{const u=new URL(page.url());return u.pathname==='/account/'&&u.searchParams.get('product')==='orna'&&u.searchParams.get('billing')==='subscription'&&u.searchParams.get('plan')==='plus';};
+    for(let attempt=0;attempt<100&&!loginURL();attempt++)await new Promise(resolve=>setTimeout(resolve,100));
+    assert.ok(loginURL(),page.url());
+    assert.deepEqual(writes,[]);
+    signedIn=true;
+    await page.goto(url+subscription+'?plan=plus&_ptxn=txn_foreign');
+    await page.getByRole('heading',{name:'Orna Free',exact:true}).waitFor();
+    assert.equal(providerLoads,0);assert.deepEqual(writes,[]);assert.equal(new URL(page.url()).search,'');
+    await page.getByRole('button',{name:'Start 7-day Pro trial',exact:true}).click();assert.equal(writes.length,0);
+    await page.getByRole('button',{name:'Back',exact:true}).click();
+    await page.getByRole('button',{name:'Get Plus',exact:true}).click();
+    await page.waitForFunction(()=>window.checkoutOptions?.transactionId==='txn_owner');
+    const options=await page.evaluate(()=>window.checkoutOptions);
+    assert.equal(options.settings.allowLogout,false);assert.equal(options.settings.displayMode,'overlay');assert.equal(options.items,undefined);
+    assert.equal(checkoutCalls,1);assert.equal(providerLoads,1);
+    await page.evaluate(()=>window.checkoutInit.eventCallback({name:'checkout.closed'}));
+    await page.getByRole('button',{name:'Cancel unpaid checkout'}).click();
+    await page.getByRole('button',{name:'Confirm',exact:true}).click();
+    await page.getByRole('button',{name:'Get Plus',exact:true}).waitFor();
+    assert.equal(abandonCalls,1);
+    pending='creating';await page.reload();await page.getByRole('button',{name:'Recover checkout'}).click();await page.getByRole('button',{name:'Resume checkout'}).waitFor();
+    assert.equal(recoverCalls,1);assert.equal(checkoutCalls,1);
+    await page.getByRole('button',{name:'Resume checkout'}).click();await page.waitForFunction(()=>window.checkoutOptions?.transactionId==='txn_owner');
+    // The callback alone does not change access. Only the server-verified
+    // subscription result can change plan and expose management controls.
+    await page.evaluate(()=>window.checkoutInit.eventCallback({name:'checkout.completed'}));
+    await page.getByText('Payment submitted. Verifying your subscription…').waitFor();
+    assert.ok(await page.getByRole('heading',{name:'Orna Free',exact:true}).isVisible());
+    plan='plus';status='active';pending=null;
+    await page.getByRole('heading',{name:'Orna Plus',exact:true}).waitFor();
+    await page.getByText('Subscription active.',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Upgrade to Pro'}).click();
+    await page.getByRole('heading',{name:'Confirm plan change'}).waitFor();assert.equal(previewCalls,1);assert.equal(changeCalls,0);
+    assert.match(await page.locator('#billing-confirm-copy').textContent(),/2\.50/);
+    await page.getByRole('button',{name:'Confirm',exact:true}).click();await page.getByRole('heading',{name:'Orna Pro',exact:true}).waitFor();assert.equal(changeCalls,1);
+    await page.getByRole('button',{name:'Cancel subscription'}).click();assert.equal(cancelCalls,0);
+    await page.getByRole('button',{name:'Confirm',exact:true}).click();await page.getByText('Cancellation scheduled.',{exact:true}).waitFor();assert.equal(cancelCalls,1);
+    await page.waitForFunction(()=>document.querySelector('#billing-cancel').hidden);
+    for(const width of [1440,375,320]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'live billing overflow '+width);}
+    assert.deepEqual(errors,[]);
+  }finally{await page.close();}
+}
