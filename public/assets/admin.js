@@ -11,7 +11,7 @@ const date=v=>{
 };
 const count=v=>Number(v).toLocaleString('zh-CN');
 const planName=v=>({free:'Free',plus:'Plus',pro:'Pro'})[v]||'未知';
-const sourceName=v=>({free:'默认套餐',trial:'试用',subscription:'付费订阅',admin_grant:'后台赠送'})[v]||'未知';
+const sourceName=v=>({free:'',trial:'试用中',subscription:'付费订阅',admin_grant:'后台赠送'})[v]??'未知';
 let selectedUser=null, originalGrant=null;
 function localDay(ms){
   const d=new Date(ms);
@@ -24,13 +24,22 @@ function endOfDay(day){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return NaN;
   const d=new Date(day+'T00:00:00');d.setDate(d.getDate()+1);return d.getTime();
 }
+function renderGrantDate(){
+  const input=$('grant-expiry'),display=$('grant-expiry-display');
+  display.textContent=input.value?input.value.replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$1年$2月$3日'):'选择日期';
+  display.classList.toggle('admin-date-placeholder',!input.value);
+}
 function grantFields(){
   const enabled=$('grant-plan').value!=='free';
   const expiry=$('grant-expiry');
   expiry.disabled=!enabled;expiry.required=enabled;
   expiry.min=localDay(Date.now());
+  renderGrantDate();
   $('grant-hint').textContent=enabled?'到期日按本地时间计算，不影响付费订阅。':'先选择 Plus 或 Pro，再设置到期日。';
 }
+// Render the date ourselves, while retaining the browser's native date control and picker.
+$('grant-expiry').addEventListener('input',renderGrantDate);
+$('grant-expiry').addEventListener('change',renderGrantDate);
 // Explicitly open the native calendar when the input body is clicked.
 $('grant-expiry').addEventListener('click',event=>{
   const input=event.currentTarget;
@@ -45,6 +54,7 @@ function renderGrant(user){
   $('effective-plan').textContent=planName(user.effective_plan);
   $('effective-plan').dataset.plan=user.effective_plan;
   $('plan-source').textContent=sourceName(user.entitlement_source);
+  $('plan-source').hidden=user.entitlement_source==='free';
   const other=[];
   if(user.subscription?.active)other.push('付费订阅：'+planName(user.subscription.plan)+' · '+date(user.subscription.period_end_at)+' 到期');
   if(user.trial?.status==='active')other.push('试用：'+date(user.trial.ends_at)+' 到期');
