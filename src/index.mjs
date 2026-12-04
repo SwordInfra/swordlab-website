@@ -33,11 +33,18 @@ async function readBody(request,maxBytes=16384) {
   return value;
 }
 async function settingsRequest(request,env,userId,requireVersion=false){
-  if(request.method==='GET')return json(await getSettings(env.AUTH_DB,userId));
+  const commercial=commercializationEnabled(env);
+  const capabilities=commercial?(await getEntitlements(env.AUTH_DB,userId)).entitlements.capabilities:null;
+  const view=settings=>commercial?{...settings,
+    sync_local_pdfs:settings.sync_local_pdfs&&capabilities.local_pdf_storage,
+    local_pdf_progress_sync:settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync}:settings;
+  if(request.method==='GET')return json(view(await getSettings(env.AUTH_DB,userId)));
   let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
   if(!(requireVersion?validVersionedSettings(input):validSettings(input)))return error(400,'invalid_sync_mode');
+  if(commercial&&input.sync_mode==='orna_cloud'&&input.sync_local_pdfs===true&&!capabilities.local_pdf_storage)
+    return error(403,'pdf_storage_not_entitled');
   const saved=await setSettings(env.AUTH_DB,userId,input);
-  return saved?json(saved):error(409,'sync_mode_confirmation_required');
+  return saved?json(view(saved)):error(409,'sync_mode_confirmation_required');
 }
 // A successful browser challenge is not sufficient: fail closed on any
 // verification error and retain only safe diagnostic categories (no tokens/IPs).
@@ -329,7 +336,7 @@ async function handle(request,env,ctx) {
       const response=await libraryRequest(env.AUTH_DB,user.id,op,input,Date.now(),commercializationEnabled(env));
       if(op==='push'&&response.ok&&env.ORNA_STORAGE){
         const {results}=await response.clone().json();
-        await onPdfLibraryMutation(env.AUTH_DB,env.ORNA_STORAGE,user.id,results).catch(()=>{});
+        await onPdfLibraryMutation(env.AUTH_DB,env.ORNA_STORAGE,user.id,results,commercializationEnabled(env)).catch(()=>{});
         if(results.some(r=>r.record?.payload===null))await collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE,user.id).catch(()=>{});
       }
       return response;
