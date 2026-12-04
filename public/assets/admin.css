@@ -51,14 +51,27 @@
 .admin-cloud-heading{display:flex;align-items:center;gap:8px}
 .admin-cloud-heading img{flex:none}
 
-.admin-grant-form{margin-top:18px;border:1px solid var(--line);border-radius:10px;padding:16px}
-.admin-grant-head{margin-bottom:16px}
-.admin-grant-head p{margin-top:5px;font-size:13px}
-.admin-grant-fields{display:grid;grid-template-columns:1fr 1.4fr 2fr auto;gap:12px;align-items:end}
-.admin-grant-fields label{display:grid;gap:6px;font-size:12px;color:var(--muted);min-width:0}
-.admin-grant-fields input,.admin-grant-fields select{width:100%;min-width:0;box-sizing:border-box}
-.admin-grant-fields select{border:1px solid var(--line-strong);border-radius:7px;padding:8px 12px;font:inherit;color:var(--ink);background:var(--surface-raised)}
-#grant-save{background:var(--button);color:white;white-space:nowrap}
+/* One compact entitlement section instead of five separate status cards. */
+.admin-access{border:1px solid var(--line);border-radius:10px;padding:16px}
+.admin-plan-summary{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.admin-plan-current{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#effective-plan{font-size:20px;line-height:1.2}
+#effective-plan[data-plan="plus"],#effective-plan[data-plan="pro"]{color:var(--accent)}
+#plan-source{font-size:12px}
+#other-access{font-size:12px;overflow-wrap:anywhere}
+.admin-grant-form{margin-top:14px}
+.admin-grant-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;margin-bottom:12px}
+.admin-grant-head span{font-size:12px}
+.admin-grant-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,1.8fr) auto;gap:12px;align-items:end}
+.admin-grant-fields label{display:grid;gap:6px;font-size:12px;line-height:18px;color:var(--muted);min-width:0}
+.admin-grant-fields input,.admin-grant-fields select,.admin-grant-fields button{height:40px;min-width:0;box-sizing:border-box;margin:0;font-size:14px;line-height:20px}
+.admin-grant-fields input,.admin-grant-fields select{width:100%;max-width:100%}
+.admin-grant-fields select{border:1px solid var(--line-strong);border-radius:7px;padding:8px 12px;font-family:inherit;color:var(--ink);background:var(--surface-raised)}
+.admin-grant-fields input[type="date"]{cursor:pointer}
+.admin-grant-fields input[type="date"]::-webkit-calendar-picker-indicator{cursor:pointer;opacity:1}
+.admin-grant-fields input:disabled{opacity:.55;cursor:not-allowed}
+#grant-save{background:var(--button);color:white;white-space:nowrap;min-width:76px}
+#grant-hint{margin-top:8px}
 #grant-status:not(:empty){margin-top:10px}
 .admin-page td[data-plan="plus"],.admin-page td[data-plan="pro"]{font-weight:650;color:var(--accent)}
 @media(max-width:950px){.admin-grant-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}

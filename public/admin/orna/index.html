@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex, nofollow">
-  <title>Orna User Management — SwordLab Admin</title>
+  <title>Orna 用户管理 — SwordLab</title>
   <link rel="icon" href="/assets/swordlab.svg">
   <script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css">
   <link rel="stylesheet" href="/assets/admin.css"><script type="module" src="/assets/admin.js"></script>
@@ -11,52 +11,58 @@
 <body class="admin-page">
   <header class="admin-header">
     <a class="wordmark" href="/admin/"><img src="/assets/swordlab.svg" alt=""><span class="brand-sword">Sword</span>Lab</a>
-    <span class="admin-label">Admin</span>
-    <a class="admin-exit" href="/console/">Exit admin ↗</a>
+    <span class="admin-label">管理后台</span>
+    <a class="admin-exit" href="/console/">退出后台 ↗</a>
   </header>
   <div class="admin-layout">
     <aside class="admin-sidebar">
-      <p class="admin-kicker">PRODUCTS</p>
-      <nav aria-label="Product administration">
+      <p class="admin-kicker">产品</p>
+      <nav aria-label="产品管理">
         <a href="/admin/orna/" aria-current="page"><img src="/assets/orna.png" width="26" height="26" alt=""> Orna <span aria-hidden="true">›</span></a>
-        <a href="/admin/orna/preview/">Commercialization preview <span aria-hidden="true">›</span></a>
+        <a href="/admin/orna/preview/">商业化预览 <span aria-hidden="true">›</span></a>
       </nav>
     </aside>
     <main class="admin-main">
-      <div class="admin-heading"><div><p class="admin-kicker">ORNA / ADMINISTRATION</p><h1>User management</h1><p class="admin-muted">Registered SwordLab accounts and Orna Cloud activity.</p></div></div>
-      <p id="admin-status" role="status" aria-live="polite">Loading users…</p>
-      <button id="admin-retry" class="secondary" hidden>Retry</button>
+      <div class="admin-heading"><div><p class="admin-kicker">ORNA / 管理后台</p><h1>用户管理</h1><p class="admin-muted">查看账号及 Orna Cloud 使用情况。</p></div></div>
+      <p id="admin-status" role="status" aria-live="polite">正在加载用户…</p>
+      <button id="admin-retry" class="secondary" hidden>重试</button>
       <section id="admin-list" hidden aria-labelledby="users-title">
         <div class="admin-panel">
-          <div class="admin-panel-head"><div><h2 id="users-title">Users</h2><p id="admin-total" class="admin-muted"></p></div>
-            <form id="admin-search"><label for="search-query" class="visually-hidden">Search name or email</label><input id="search-query" type="search" placeholder="Search name or email" maxlength="254"><button type="submit">Search</button></form>
+          <div class="admin-panel-head"><div><h2 id="users-title">用户列表</h2><p id="admin-total" class="admin-muted"></p></div>
+            <form id="admin-search"><label for="search-query" class="visually-hidden">搜索姓名或邮箱</label><input id="search-query" type="search" placeholder="搜索姓名或邮箱" maxlength="254"><button type="submit">搜索</button></form>
           </div>
-          <div class="admin-table-wrap" tabindex="0" role="region" aria-label="Users table">
-            <table><thead><tr><th scope="col">User</th><th scope="col">Email status</th><th scope="col">Registered</th><th scope="col">Plan</th><th scope="col">Sync mode</th><th scope="col">Cloud records</th><th scope="col">Cloud storage</th><th scope="col">Last cloud update</th></tr></thead><tbody id="admin-rows"></tbody></table>
+          <div class="admin-table-wrap" tabindex="0" role="region" aria-label="用户列表">
+            <table><thead><tr><th scope="col">用户</th><th scope="col">邮箱状态</th><th scope="col">注册时间</th><th scope="col">套餐</th><th scope="col">同步模式</th><th scope="col">云端记录</th><th scope="col">云端存储</th><th scope="col">最近同步</th></tr></thead><tbody id="admin-rows"></tbody></table>
           </div>
-          <div class="admin-pagination"><span id="admin-page-label"></span><button id="admin-prev" type="button">Previous</button><button id="admin-next" type="button">Next</button></div>
+          <div class="admin-pagination"><span id="admin-page-label"></span><button id="admin-prev" type="button">上一页</button><button id="admin-next" type="button">下一页</button></div>
         </div>
-        <p class="admin-muted admin-note">All registered accounts are shown. Cloud records count saved webpages and PDFs in Orna Cloud, excluding deleted records and categories. Cloud storage measures committed PDF files. PDF progress entries are counted separately in user details.</p>
+        <p class="admin-muted admin-note">云端记录包括已同步的网页与 PDF，不含已删除记录和类别。PDF 阅读进度单独统计。</p>
       </section>
       <section id="admin-detail" hidden aria-labelledby="detail-title">
-        <button class="admin-back" id="admin-back" type="button">← All users</button>
+        <button class="admin-back" id="admin-back" type="button">← 返回用户列表</button>
         <div class="admin-panel admin-detail-panel">
-          <p class="admin-kicker">ACCOUNT DETAILS</p><h2 id="detail-title"></h2><p id="detail-email" class="admin-muted"></p>
+          <p class="admin-kicker">账号详情</p><h2 id="detail-title"></h2><p id="detail-email" class="admin-muted"></p>
           <dl id="detail-account" class="admin-detail-grid"></dl>
-          <h3>Plan &amp; access</h3>
-          <dl id="detail-plan" class="admin-detail-grid"></dl>
-          <form id="admin-grant" class="admin-grant-form">
-            <div class="admin-grant-head"><strong>Complimentary access</strong><p class="admin-muted">Grant Plus or Pro without charging the user or changing their paid subscription. Select None to revoke only the complimentary grant.</p></div>
-            <div class="admin-grant-fields">
-              <label>Grant<select id="grant-plan" required><option value="free">None</option><option value="plus">Plus</option><option value="pro">Pro</option></select></label>
-              <label>Expires (local time)<input id="grant-expiry" type="datetime-local" step="0.001"></label>
-              <label>Reason<input id="grant-reason" type="text" maxlength="500" required placeholder="e.g. Early access"></label>
-              <button id="grant-save" type="submit">Save access</button>
+          <h3>套餐与权益</h3>
+          <div class="admin-access">
+            <div id="detail-plan" class="admin-plan-summary">
+              <div class="admin-plan-current"><span class="admin-muted">当前套餐</span><strong id="effective-plan"></strong><span id="plan-source" class="admin-muted"></span></div>
+              <p id="other-access" class="admin-muted" hidden></p>
             </div>
-            <p id="grant-status" class="admin-muted" role="status" aria-live="polite"></p>
-          </form>
+            <form id="admin-grant" class="admin-grant-form">
+              <div class="admin-grant-head"><strong>赠送权益</strong><span id="grant-current" class="admin-muted"></span></div>
+              <div class="admin-grant-fields">
+                <label>赠送套餐<select id="grant-plan" required><option value="free">无赠送</option><option value="plus">Plus</option><option value="pro">Pro</option></select></label>
+                <label>到期日（当天有效）<input id="grant-expiry" type="date" aria-describedby="grant-hint"></label>
+                <label>备注<input id="grant-reason" type="text" maxlength="500" required placeholder="如：体验赠送"></label>
+                <button id="grant-save" type="submit">保存</button>
+              </div>
+              <p id="grant-hint" class="admin-muted admin-note">先选择 Plus 或 Pro，再设置到期日。</p>
+              <p id="grant-status" class="admin-muted" role="status" aria-live="polite"></p>
+            </form>
+          </div>
           <h3 class="admin-cloud-heading"><img src="/assets/orna-cloud.svg" width="20" height="20" alt="">Orna Cloud</h3><dl id="detail-cloud" class="admin-detail-grid"></dl>
-          <p class="admin-muted admin-note">Only aggregate cloud counts and PDF and thumbnail storage usage are shown. Reading content, unsynced local records, and credentials are not available here.</p>
+          <p class="admin-muted admin-note">仅展示云端记录数量和文件存储用量，不展示阅读内容、本地记录或凭据。</p>
         </div>
       </section>
     </main>
