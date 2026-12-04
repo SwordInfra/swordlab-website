@@ -9,6 +9,7 @@ import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna
 import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
 import {commercializationEnabled,isCommercialRoute,getEntitlements,getTrialStatus,activateTrial} from './products/orna/billing.mjs';
+import {reconcileCloudRetention} from './products/orna/cloud-retention.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice } from './shared/auth/extension.mjs';
 import {profilePatch,passwordPatch,PROFILE_BODY_LIMIT} from './shared/auth/profile.mjs';
@@ -277,6 +278,8 @@ async function handle(request,env,ctx) {
 }
 export default {async scheduled(_event,env,ctx){
   if(env.ORNA_STORAGE)ctx.waitUntil(Promise.all([collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE),collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE)]));
+  // Production only: track entitlement loss, never remove account data here.
+  if(commercializationEnabled(env))ctx.waitUntil(reconcileCloudRetention(env.AUTH_DB).catch(()=>console.warn('cloud_retention_reconciliation_failed')));
   // Independent of storage cleanup and the production billing release gate.
   ctx.waitUntil(reconcileSandboxSubscriptions(env).then(result=>{
     if(result.checked)console.log('sandbox_subscription_reconciliation',result);

@@ -1,3 +1,4 @@
+import {retentionStatement} from './cloud-retention.mjs';
 // Orna plan catalog, entitlement contract and trial lifecycle. No payment
 // provider, checkout or quota enforcement on existing cloud routes yet.
 const DAY_MS=86400000;
@@ -59,8 +60,7 @@ export function resolveEntitlements(subscriptionRow,trialRow,now=Date.now()){
   if(!isTime(now))throw Error('invalid_server_time');
   const subscription=subscriptionView(subscriptionRow,now),trial=trialView(trialRow,now);
   // A paid subscription is authoritative while active. An unexpired trial
-  // grants Pro only when no active paid period applies. Grace/retention policy
-  // will be defined separately; past_due does not imply a paid grant.
+  // grants Pro only when no active paid period applies. Retention is tracked separately; past_due does not imply a paid grant.
   const source=subscription?.active?'subscription':trial.status==='active'?'trial':'free';
   const effective_plan=source==='subscription'?subscription.plan:source==='trial'?'pro':'free';
   return {schema_version:1,server_time_ms:now,effective_plan,source,entitlements:plans[effective_plan],trial,subscription};
@@ -99,11 +99,12 @@ export async function activateTrial(db,userId,now){
   // Check eligibility and insert in a single statement; the PK and conflict
   // handling serialize concurrent activations, including cross-device retries.
   // D1 batches are transactional: return the committed snapshot from this batch.
-  const [, ...results]=await db.batch([
+  const [,, ...results]=await db.batch([
     db.prepare(`INSERT INTO orna_trials(user_id,started_at,ends_at)
       SELECT id,?,? FROM user WHERE id=? AND emailVerified=1
       AND NOT EXISTS (SELECT 1 FROM orna_subscriptions WHERE user_id=user.id)
       ON CONFLICT(user_id) DO NOTHING`).bind(startedAt,startedAt+TRIAL_DURATION_MS,userId),
+    retentionStatement(db,userId,startedAt),
     ...trialQueries(db,userId)
   ]);
   // Resolve at response time in production, including concurrent retries.
