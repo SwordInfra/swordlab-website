@@ -4,7 +4,7 @@ import {liveBillingPage} from '../src/products/orna/live-billing-ui.mjs';
 const root='/api/products/orna/billing/v1/',pricing='/products/orna/pricing/',subscription='/console/orna/subscription/';
 export async function testLiveBilling(browser,url){
   const page=await browser.newPage({locale:'en-US',viewport:{width:1440,height:900}});
-  let signedIn=false,plan='free',status=null,pending=null,trial=false,checkoutCalls=0,providerLoads=0,previewCalls=0,changeCalls=0,cancelCalls=0,recoverCalls=0,abandonCalls=0;
+  let signedIn=false,plan='free',status=null,pending=null,trial=false,checkoutCalls=0,providerLoads=0,previewCalls=0,changeCalls=0,cancelCalls=0,recoverCalls=0,abandonCalls=0,linkCalls=0;
   const end=Date.now()+86400000,errors=[],writes=[];
   page.on('pageerror',e=>errors.push(e.message));
   const data=()=>({effective_plan:trial&&plan==='free'?'pro':plan,source:plan!=='free'?'subscription':trial?'trial':'free',eligible:plan==='free'&&!trial,trial:{status:trial?'active':'not_started',ends_at:end},subscription:status?{plan:plan==='free'?'plus':plan,status:status==='canceling'?'active':status,active:status==='active'||status==='canceling',cancel_at_period_end:status==='canceling',period_end_at:end}:null,entitlements:{limits:{storage_bytes:plan==='free'&&!trial?0:20e9,synced_records:1000,devices:3}}});
@@ -18,13 +18,19 @@ export async function testLiveBilling(browser,url){
       if(path==='/api/auth/get-session')return route.fulfill({json:signedIn?{user:{id:'owner',emailVerified:true}}:null});
       if(!path.startsWith(root))return route.fulfill({status:404,json:{}});
       const op=path.slice(root.length),body=req.method()==='POST'?req.postDataJSON():null;
-      if(body)writes.push(op);
+      if(body&&op!=='checkout/link')writes.push(op);
       if(op==='trial'&&req.method()==='GET')return route.fulfill({json:data()});
       if(op==='trial'){assert.deepEqual(body,{confirm:true});trial=true;return route.fulfill({json:data()});}
       if(op==='usage')return route.fulfill({json:{storage_bytes:2e9,synced_records:20,devices:2}});
       if(op==='checkout'&&req.method()==='GET')return route.fulfill({json:{ready:true,checkout:pending?{status:pending,plan:'plus'}:status?{status:'linked',plan}:null,can_resubscribe:false,initialize:init()}});
       if(op==='checkout'){checkoutCalls++;assert.deepEqual(body,{plan:'plus'});pending='awaiting_payment';return route.fulfill({json:{transaction_id:'txn_owner',initialize:init()}});}
       if(op==='checkout/recover'){recoverCalls++;assert.deepEqual(body,{});if(pending==='creating'){pending='awaiting_payment';return route.fulfill({json:{result:'recovered',transaction_id:'txn_owner',initialize:init()}});}return route.fulfill({json:{result:'processing'}});}
+      if(op==='checkout/link'){
+        linkCalls++;
+        if(body.transaction_id==='txn_owner'&&pending==='awaiting_payment')return route.fulfill({json:{result:'recovered',transaction_id:'txn_owner',initialize:init()}});
+        if(body.transaction_id==='txn_renewal'&&status==='active')return route.fulfill({json:{mode:'subscription',transaction_id:'txn_renewal',initialize:init()}});
+        return route.fulfill({status:409,json:{error:'live_payment_link_unavailable'}});
+      }
       if(op==='checkout/abandon'){abandonCalls++;assert.deepEqual(body,{confirm:true});pending=null;return route.fulfill({json:{result:'canceled'}});}
       if(op==='subscription/preview'){previewCalls++;assert.deepEqual(body,{to:'pro'});return route.fulfill({json:{from:'plus',to:'pro',version:7,action:'charge',amount_cents:250,currency:'USD',effective_at:null}});}
       if(op==='subscription/change'){changeCalls++;assert.deepEqual(body,{confirm:true,quote:{from:'plus',to:'pro',version:7,action:'charge',amount_cents:250,currency:'USD',effective_at:null}});plan='pro';return route.fulfill({json:data()});}
@@ -48,7 +54,8 @@ export async function testLiveBilling(browser,url){
     signedIn=true;
     await page.goto(url+subscription+'?plan=plus&_ptxn=txn_foreign');
     await page.getByRole('heading',{name:'Orna Free',exact:true}).waitFor();
-    assert.equal(providerLoads,0);assert.deepEqual(writes,[]);assert.equal(new URL(page.url()).search,'');
+    await page.getByText('This payment link is unavailable for your account. Manage billing or contact support.').waitFor();
+    assert.equal(linkCalls,1);assert.equal(providerLoads,0);assert.deepEqual(writes,[]);assert.equal(new URL(page.url()).search,'');
     await page.getByRole('button',{name:'Start 7-day Pro trial',exact:true}).click();assert.equal(writes.length,0);
     await page.getByRole('button',{name:'Back',exact:true}).click();
     await page.getByRole('button',{name:'Get Plus',exact:true}).click();
@@ -63,7 +70,8 @@ export async function testLiveBilling(browser,url){
     assert.equal(abandonCalls,1);
     pending='creating';await page.reload();await page.getByRole('button',{name:'Recover checkout'}).click();await page.getByRole('button',{name:'Resume checkout'}).waitFor();
     assert.equal(recoverCalls,1);assert.equal(checkoutCalls,1);
-    await page.getByRole('button',{name:'Resume checkout'}).click();await page.waitForFunction(()=>window.checkoutOptions?.transactionId==='txn_owner');
+    await page.goto(url+subscription+'?_ptxn=txn_owner');await page.waitForFunction(()=>window.checkoutOptions?.transactionId==='txn_owner');
+    assert.equal(linkCalls,2);assert.equal(checkoutCalls,1);assert.equal(new URL(page.url()).search,'');
     // The callback alone does not change access. Only the server-verified
     // subscription result can change plan and expose management controls.
     await page.evaluate(()=>window.checkoutInit.eventCallback({name:'checkout.completed'}));
@@ -72,6 +80,9 @@ export async function testLiveBilling(browser,url){
     plan='plus';status='active';pending=null;
     await page.getByRole('heading',{name:'Orna Plus',exact:true}).waitFor();
     await page.getByText('Subscription active.',{exact:true}).waitFor();
+    await page.goto(url+subscription+'?_ptxn=txn_renewal');await page.waitForFunction(()=>window.checkoutOptions?.transactionId==='txn_renewal');
+    assert.equal(linkCalls,3);assert.equal(await page.evaluate(()=>window.checkoutInit.pwCustomer.id),'ctm_owner');
+    await page.evaluate(()=>window.checkoutInit.eventCallback({name:'checkout.completed'}));await page.getByText('Subscription status refreshed.',{exact:true}).waitFor();
     await page.getByRole('button',{name:'Upgrade to Pro'}).click();
     await page.getByRole('heading',{name:'Confirm plan change'}).waitFor();assert.equal(previewCalls,1);assert.equal(changeCalls,0);
     assert.match(await page.locator('#billing-confirm-copy').textContent(),/2\.50/);

@@ -501,3 +501,25 @@ trial action.
 
 Browser regression uses a stub of the Paddle.js boundary and fixture
 responses. It does not contact the actual payment provider or charge a card.
+
+### Default payment link ownership checks
+
+Paddle's `_ptxn` URL parameter is an untrusted transaction hint. The
+Subscription page removes it from the URL before initializing Paddle.js.
+A fixed first-party sign-in return preserves a syntactically valid hint;
+the authenticated, same-origin POST `checkout/link` resolves it against
+the owner's existing checkout reservation, or verifies a provider-issued
+payment-method update / past-due renewal against both the currently
+bound Paddle customer and subscription. Only a verified transaction ID
+can be opened. No new transaction or identity is created from the link.
+Unknown, mismatched, canceled or otherwise ineligible links fail closed.
+A lost initial transaction ID must still be recovered through the existing
+owner-bound recovery flow.
+
+Completion of a subscription payment-method/renewal checkout triggers
+authoritative subscription sync, not initial purchase recovery. Client
+callbacks never grant entitlements. No schema migration is required.
+See [Paddle default payment links](https://developer.paddle.com/build/transactions/default-payment-link/)
+and [updating payment details](https://developer.paddle.com/build/subscriptions/update-payment-details/).
+Do not enable the public commerce gate until final acceptance, including
+least-privilege runtime credentials (#148).

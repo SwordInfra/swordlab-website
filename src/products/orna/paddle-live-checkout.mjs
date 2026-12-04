@@ -101,9 +101,9 @@ export async function createLiveCheckout(env,user,plan,transport=fetch){
 }
 // A complete bounded search may recover an exact opaque attempt. No match
 // does NOT prove that creation never happened; retain the reservation.
-export async function recoverLiveCheckout(env,user,transport=fetch){
+export async function recoverLiveCheckout(env,user,transport=fetch,expectedTransaction=null){
   assertCheckoutEnabled(env);const db=env.AUTH_DB,{checkout,linked}=await checkoutState(db,user);
-  if(!pendingCheckout(checkout,linked))throw Error('live_checkout_unresolved');
+  if(!pendingCheckout(checkout,linked)||(expectedTransaction!==null&&checkout.transaction_id!==expectedTransaction))throw Error('live_checkout_unresolved');
   let transactionId=checkout.transaction_id;
   if(!transactionId){
     if(Date.now()-checkout.created_at<120000)throw Error('live_recovery_too_early');
@@ -141,6 +141,28 @@ export async function recoverLiveCheckout(env,user,transport=fetch){
   }
   if(tx.subscription_id!==null)throw Error('live_checkout_unresolved');
   return {result:'recovered',...checkoutResult(env,tx.id,checkout.bound_customer_id)};
+}
+// The provider's _ptxn query is a hint, not authentication. Resolve only
+// the user's existing checkout or a payment transaction for the currently
+// bound subscription. Never create a transaction or bind a new identity here.
+export async function resolveLivePaymentLink(env,user,transactionId,transport=fetch){
+  assertCheckoutEnabled(env);
+  if(!id(transactionId,'txn'))throw Error('live_payment_link_unavailable');
+  const db=env.AUTH_DB,{checkout,linked}=await checkoutState(db,user);
+  if(pendingCheckout(checkout,linked)&&checkout.transaction_id===transactionId)
+    return recoverLiveCheckout(env,user,transport,transactionId);
+  if(!linked||linked.provider!==provider||!id(linked.customer_id,'ctm')||!id(linked.subscription_id,'sub'))throw Error('live_payment_link_unavailable');
+  // Provider-issued renewal and payment-method-update links have no
+  // local checkout reservation. Both customer AND subscription must match.
+  const tx=await liveProviderRequest(env,'/transactions/'+transactionId,transport);
+  if(tx.id!==transactionId||tx.customer_id!==linked.customer_id||tx.subscription_id!==linked.subscription_id||tx.currency_code!=='USD'||tx.collection_mode!=='automatic')throw Error('live_payment_link_unavailable');
+  const {current}=await readLiveCurrent(env,user,linked,transport);
+  const update=tx.origin==='subscription_payment_method_change'&&tx.status==='ready'&&current.status==='active';
+  const renewal=tx.origin==='subscription_recurring'&&tx.status==='past_due'&&current.status==='past_due';
+  if(!update&&!renewal)throw Error('live_payment_link_unavailable');
+  const latest=await identity(db,user);
+  if(latest?.provider!==provider||latest.customer_id!==linked.customer_id||latest.subscription_id!==linked.subscription_id)throw Error('live_payment_link_unavailable');
+  return {mode:'subscription',...checkoutResult(env,tx.id,linked.customer_id)};
 }
 export async function abandonLiveCheckout(env,user,transport=fetch){
   assertCheckoutEnabled(env);const db=env.AUTH_DB,{checkout,linked}=await checkoutState(db,user);
