@@ -415,5 +415,49 @@ product collections or independent plan switching before confirming they
 preserve Orna's deferred-downgrade policy. See Paddle's [portal integration
 reference](https://developer.paddle.com/build/customers/integrate-customer-portal/).
 Recovery of unresolved initial checkout reservations and resubscription after
-terminal cancellation remain separate release-blocking flows. No live charge
+terminal cancellation are implemented in the subsequent recovery phase below. No live charge
 or actual provider mutation was performed by this change's tests.
+
+### Live checkout recovery and resubscription
+
+Migration `0024_orna_paddle_live_recovery.sql` adds two nullable columns to
+the checkout reservation, recording the exact previous terminal subscription
+and its already-bound customer for replacement purchases. Apply after merge,
+before enabling live runtime configuration. No backfill or deletion.
+
+- POST `/api/products/orna/billing/v1/checkout/recover` accepts `{}` for the
+  verified signed-in owner. An unresolved creation is searched after two
+  minutes using a bounded, paginated transaction list; only a unique matching
+  opaque attempt from the API origin is eligible. Independently GET the
+  transaction and verify its identity, items and currency. Incomplete searches,
+  duplicates and absence of a match retain the reservation for support review;
+  absence is not proof that the original write never happened.
+- A completed payment queues reconciliation even if the original creation
+  response was lost, including when the signed webhook arrives before the
+  transaction ID was persisted. Paid or completed transactions are never
+  reopened as new checkout or canceled by the recovery endpoint.
+- POST `/api/products/orna/billing/v1/checkout/abandon` accepts
+  `{"confirm":true}`. A verified, unbound draft/ready transaction may be
+  canceled at Paddle, then independently confirmed terminal before removing
+  the reservation. Paid/completed transactions cannot be abandoned. Explicit
+  creation rejection releases a reservation; network or ambiguous results
+  never trigger automatic duplicate creation.
+- Resubscription reuses the existing customer only after the old subscription
+  is locally and authoritatively canceled (not merely expired or scheduled to
+  cancel). A new checkout reserves a single attempt; the terminal identity
+  remains mapped until the new transaction is verified completed and the new
+  subscription belongs to the same customer. The atomic identity replacement
+  increments the reconciliation generation so late old events cannot overwrite
+  the new subscription. Prior trial and cloud-retention history are preserved.
+  Old terminal mutations are cleared only after verified cancellation and a
+  safety interval. Recovery never creates a new payment.
+- All purchase/recovery/abandon actions remain gated and same-origin. The UI
+  must use the returned transaction ID (not client-created line items), handle
+  `processing` / `canceled` outcomes, use the bound customer for Retain, and
+  prevent account switching in a replacement checkout. An unresolved search
+  must show a support path, never offer blind retry. End-to-end live-mode
+  staging acceptance and operational support tooling remain required.
+
+Paddle API references: [create transaction](https://developer.paddle.com/api-reference/transactions/create-transaction/),
+[list transactions](https://developer.paddle.com/api-reference/transactions/list-transactions/),
+[update transaction](https://developer.paddle.com/api-reference/transactions/update-transaction/).

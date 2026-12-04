@@ -3,7 +3,7 @@ import {crxInstallRelease} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
 import {privatePreviewRequest,previewBase} from './products/orna/private-preview.mjs';
 import {paddleSandboxBase,paddleSandboxWebhook,sandboxPageRequest,processSandboxWebhook,reconcileSandboxSubscriptions} from './products/orna/paddle-sandbox.mjs';
-import {liveWebhookPath,liveCheckoutPath,liveWebhookRequest,liveCheckoutStatus,createLiveCheckout,processLiveEvents} from './products/orna/paddle-live-checkout.mjs';
+import {liveWebhookPath,liveCheckoutPath,liveWebhookRequest,liveCheckoutStatus,createLiveCheckout,processLiveEvents,recoverLiveCheckout,abandonLiveCheckout} from './products/orna/paddle-live-checkout.mjs';
 import {liveManagementPath,createLivePortal,cancelLiveSubscription,syncLiveSubscription,reconcileLiveSubscriptions,previewLivePlanChange,applyLivePlanChange} from './products/orna/paddle-live-management.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
@@ -209,10 +209,28 @@ async function handle(request,env,ctx) {
     if(request.method==='GET')return json(await liveCheckoutStatus(env,user.id));
     let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
     if(Object.keys(input).length!==1||!['plus','pro'].includes(input.plan))return error(400,'invalid_plan');
-    try{return json(await createLiveCheckout(env,user.id,input.plan));}catch(e){
+    try{
+      const result=await createLiveCheckout(env,user.id,input.plan);
+      if(result.result==='processing')ctx.waitUntil(processLiveEvents(env,fetch,Date.now(),1).catch(()=>console.warn('live_event_processing_failed')));
+      return json(result);
+    }catch(e){
       const conflicts=['live_existing_subscription','live_existing_checkout','live_checkout_unresolved'];
       return conflicts.includes(e.message)?error(409,e.message):error(503,'live_checkout_unavailable');
     }
+  }
+  if(path===liveCheckoutPath+'/recover'||path===liveCheckoutPath+'/abandon'){
+    if(request.method!=='POST')return error(405,'method_not_allowed');
+    if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+    const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+    if(!user?.emailVerified)return error(401,'sign_in_required');
+    let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
+    const abandon=path.endsWith('/abandon');
+    if(abandon?(Object.keys(input).length!==1||input.confirm!==true):Object.keys(input).length!==0)return error(400,'invalid_request');
+    try{
+      const result=await (abandon?abandonLiveCheckout:recoverLiveCheckout)(env,user.id);
+      if(result.result==='processing')ctx.waitUntil(processLiveEvents(env,fetch,Date.now(),1).catch(()=>console.warn('live_event_processing_failed')));
+      return json(result);
+    }catch(e){return ['live_checkout_unresolved','live_recovery_too_early'].includes(e.message)?error(409,e.message):error(503,'live_checkout_unavailable');}
   }
   if(path.startsWith(liveManagementPath)){
     const op=path.slice(liveManagementPath.length);
