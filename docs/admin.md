@@ -2,7 +2,7 @@
 
 The private entry point is `/admin/`, currently redirecting to `/admin/orna/`.
 The left navigation is product-scoped; additional products can add their own
-routes and read-only APIs. The Orna page lists all registered SwordLab accounts
+routes and administrative APIs. The Orna page lists all registered SwordLab accounts
 (including unverified accounts), searchable by name/email and paginated.
 Selecting a user displays account metadata, effective sync mode (missing settings
 means Off), number of active cloud library records (webpages, online PDFs, and
@@ -18,7 +18,7 @@ not represent a device heartbeat.
 Cloud counts do **not** measure the local library, third-party providers or
 the number of devices. Turning Cloud Sync off pauses synchronization; retained records and storage still count in the dashboard.
 No reading content, record keys, passwords, session tokens, IP addresses or
-device identifiers are exposed. The dashboard cannot modify or delete accounts.
+device identifiers are exposed. The dashboard cannot modify identity data or delete accounts. It can manage complimentary Orna access.
 
 ## Authorization and deployment
 
@@ -56,12 +56,38 @@ by editing the Cloudflare Access policy, not the Worker.
 
 See [Cloudflare JWT validation](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/).
 
-## Read-only endpoints
+## User management endpoints
 
 - GET /admin/api/orna/users — optional q, page (default 1), limit (default 25,
   maximum 100); returns matching users and total count.
 - GET /admin/api/orna/users/:id — returns one account with the same aggregate
-  data, or 404. All queries are parameterized.
+  data, or 404. Both reads include effective plan, source, subscription, trial
+  and complimentary grant. All queries are parameterized.
+- PUT /admin/api/orna/users/:id/entitlement — same-origin JSON only, authorized
+  by a verified Access JWT. Body: `{"plan":"pro","ends_at":1800000000000,"reason":"Early access"}`.
+  The timestamp is UTC epoch milliseconds and must be in the future.
+  Use `{"plan":"free","ends_at":null,"reason":"Revoke gift"}` to revoke only
+  the complimentary grant. No payment, renewal, invoice or Paddle mutation
+  is created. Every change records the verified Access subject, previous and
+  new grant, expiry, timestamp and reason in the audit table.
+
+## Complimentary account access
+
+Select a user, then use Plan & access to create, extend, change or revoke a
+complimentary Plus or Pro grant. Existing paid subscription and trial precedence
+is unchanged; a complimentary grant can only raise the resulting effective
+plan, never reduce an existing entitlement. Expiry is evaluated against
+server time and automatically falls back to any active subscription/trial or
+Free. Cloud retention includes the grant and preserves the existing 60-day
+policy. The commercialization release gate remains unchanged; Admin grant
+management is accessible while public billing is disabled.
+
+Apply `0025_orna_admin_grants.sql` before deploying the Worker. The migration
+is additive and creates no grants or payments. The shared billing service
+(`getEntitlements`, `setAccountGrant`) is the authoritative source for
+plan resolution and internal grant mutations; payment reconciliation retains
+ownership of real provider subscription snapshots.
+
 
 
 ## Cloud storage usage

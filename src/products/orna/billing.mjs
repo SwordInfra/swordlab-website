@@ -64,21 +64,58 @@ function trialView(row,now){
   return {status:now<row.started_at?'pending':now<row.ends_at?'active':'expired',
     started_at:row.started_at,ends_at:row.ends_at};
 }
-export function resolveEntitlements(subscriptionRow,trialRow,now=Date.now()){
+const rank={free:0,plus:1,pro:2};
+function grantView(row,now){
+  if(row==null)return null;
+  if(!['plus','pro'].includes(row.plan)||!isTime(row.started_at)||!isTime(row.ends_at)||row.ends_at<=row.started_at)throw Error('invalid_admin_grant');
+  return {plan:row.plan,started_at:row.started_at,ends_at:row.ends_at,active:row.started_at<=now&&now<row.ends_at};
+}
+export function resolveEntitlements(subscriptionRow,trialRow,now=Date.now(),grantRow=null){
   if(!isTime(now))throw Error('invalid_server_time');
   const subscription=subscriptionView(subscriptionRow,now),trial=trialView(trialRow,now);
   // A paid subscription is authoritative while active. An unexpired trial
   // grants Pro only when no active paid period applies. Retention is tracked separately; past_due does not imply a paid grant.
-  const source=subscription?.active?'subscription':trial.status==='active'?'trial':'free';
-  const effective_plan=source==='subscription'?subscription.plan:source==='trial'?'pro':'free';
-  return {schema_version:1,server_time_ms:now,effective_plan,source,entitlements:plans[effective_plan],trial,subscription};
+  let source=subscription?.active?'subscription':trial.status==='active'?'trial':'free';
+  let effective_plan=source==='subscription'?subscription.plan:source==='trial'?'pro':'free';
+  const admin_grant=grantView(grantRow,now);
+  if(admin_grant?.active&&rank[admin_grant.plan]>rank[effective_plan]){
+    source='admin_grant';effective_plan=admin_grant.plan;
+  }
+  return {schema_version:1,server_time_ms:now,effective_plan,source,entitlements:plans[effective_plan],trial,subscription,admin_grant};
+}
+// Bulk lookup keeps the admin list bounded to three queries per page.
+export async function getEntitlementsMany(db,userIds,now=Date.now()){
+  if(!userIds.length)return new Map();
+  const args=userIds.map(()=>'?').join(',');
+  const results=await db.batch(['orna_subscriptions','orna_trials','orna_admin_grants'].map(table=>
+    db.prepare('SELECT * FROM '+table+' WHERE user_id IN ('+args+')').bind(...userIds)));
+  const [subscriptions,trials,grants]=results.map(r=>new Map(r.results.map(row=>[row.user_id,row])));
+  return new Map(userIds.map(id=>[id,resolveEntitlements(subscriptions.get(id),trials.get(id),now,grants.get(id))]));
 }
 export async function getEntitlements(db,userId){
-  const [subscriptions,trials]=await db.batch([
-    db.prepare('SELECT * FROM orna_subscriptions WHERE user_id=?').bind(userId),
-    db.prepare('SELECT started_at,ends_at FROM orna_trials WHERE user_id=?').bind(userId)
-  ]);
-  return resolveEntitlements(subscriptions.results[0]??null,trials.results[0]??null);
+  return (await getEntitlementsMany(db,[userId])).get(userId);
+}
+
+// Internal trusted mutation. Paid subscriptions are reconciled separately by
+// their provider; never synthesize or overwrite a provider subscription.
+export async function setAccountGrant(db,userId,{plan,ends_at,reason},actor,now=Date.now()){
+  if(!isTime(now)||!['free','plus','pro'].includes(plan)||
+     (plan==='free'?ends_at!==null:!isTime(ends_at)||ends_at<=now||ends_at>8640000000000000)||
+     typeof actor!=='string'||!actor||actor.length>256||
+     typeof reason!=='string'||!reason.trim()||reason.length>500)throw Error('invalid_grant_request');
+  const audit=db.prepare(`INSERT INTO orna_admin_grant_audit(id,user_id,actor,changed_at,previous_plan,previous_ends_at,plan,ends_at,reason)
+    SELECT ?,u.id,?,?,g.plan,g.ends_at,?,?,? FROM user u LEFT JOIN orna_admin_grants g ON g.user_id=u.id WHERE u.id=?`)
+    .bind(crypto.randomUUID(),actor,now,plan,ends_at,reason.trim(),userId);
+  const write=plan==='free'?db.prepare('DELETE FROM orna_admin_grants WHERE user_id=?').bind(userId):
+    db.prepare(`INSERT INTO orna_admin_grants(user_id,plan,started_at,ends_at,updated_by)
+      SELECT id,?,?,?,? FROM user WHERE id=?
+      ON CONFLICT(user_id) DO UPDATE SET plan=excluded.plan,started_at=excluded.started_at,ends_at=excluded.ends_at,updated_by=excluded.updated_by`)
+      .bind(plan,now,ends_at,actor,userId);
+  // Capture the previous eligibility interval before changing the grant and
+  // the new one afterward, in the same transaction as the audit.
+  const [,logged]=await db.batch([retentionStatement(db,userId,now),audit,write,retentionStatement(db,userId,now)]);
+  // Audit is the second statement, and only existing accounts can be mutated.
+  return logged.meta.changes===1;
 }
 
 // Eligibility policy: verified existing and newly registered accounts may
@@ -89,12 +126,13 @@ function trialQueries(db,userId){
   return [
     db.prepare('SELECT emailVerified FROM user WHERE id=?').bind(userId),
     db.prepare('SELECT * FROM orna_subscriptions WHERE user_id=?').bind(userId),
-    db.prepare('SELECT started_at,ends_at FROM orna_trials WHERE user_id=?').bind(userId)
+    db.prepare('SELECT started_at,ends_at FROM orna_trials WHERE user_id=?').bind(userId),
+    db.prepare('SELECT * FROM orna_admin_grants WHERE user_id=?').bind(userId)
   ];
 }
 function trialStatus(results,now){
-  const [account,subscription,trial]=results.map(r=>r.results[0]??null);
-  const view=resolveEntitlements(subscription,trial,now);
+  const [account,subscription,trial,grant]=results.map(r=>r.results[0]??null);
+  const view=resolveEntitlements(subscription,trial,now,grant);
   const reason=account?.emailVerified!==1?'account_ineligible':trial?'trial_used':subscription?'subscription_exists':null;
   return {...view,eligible:reason===null,reason};
 }

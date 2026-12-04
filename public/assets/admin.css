@@ -50,3 +50,16 @@
 
 .admin-cloud-heading{display:flex;align-items:center;gap:8px}
 .admin-cloud-heading img{flex:none}
+
+.admin-grant-form{margin-top:18px;border:1px solid var(--line);border-radius:10px;padding:16px}
+.admin-grant-head{margin-bottom:16px}
+.admin-grant-head p{margin-top:5px;font-size:13px}
+.admin-grant-fields{display:grid;grid-template-columns:1fr 1.4fr 2fr auto;gap:12px;align-items:end}
+.admin-grant-fields label{display:grid;gap:6px;font-size:12px;color:var(--muted);min-width:0}
+.admin-grant-fields input,.admin-grant-fields select{width:100%;min-width:0;box-sizing:border-box}
+.admin-grant-fields select{border:1px solid var(--line-strong);border-radius:7px;padding:8px 12px;font:inherit;color:var(--ink);background:var(--surface-raised)}
+#grant-save{background:var(--button);color:white;white-space:nowrap}
+#grant-status:not(:empty){margin-top:10px}
+.admin-page td[data-plan="plus"],.admin-page td[data-plan="pro"]{font-weight:650;color:var(--accent)}
+@media(max-width:950px){.admin-grant-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:500px){.admin-grant-fields{grid-template-columns:1fr}}
