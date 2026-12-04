@@ -158,12 +158,24 @@ reconciliation update it atomically with entitlement state; the hourly
 commercialization-gated cron reconciles natural expiries and seeds currently
 eligible accounts. A scheduled cancellation retains the active paid interval.
 An overlapping trial delays loss until the last grant ends. Repeated inactive
-snapshots preserve the original loss timestamp; renewed eligibility clears it.
+snapshots preserve the original loss timestamp; renewal before the deadline clears it.
 The deadline is lost_at + 60 UTC days (5,184,000,000 ms). Delayed expiry scans
 use the recorded grant end, not the scan time.
 
 The journal is non-destructive. It never infers a downgrade from absent
 billing history, a Cloud Sync toggle or sandbox payments. The migration
-does not backfill pre-commercial accounts. Existing-user rollout policy,
-entitlement enforcement on cloud routes, notifications and guarded D1/R2
-cleanup must be implemented before enabling automatic removal.
+does not backfill pre-commercial accounts. With commercialization enabled,
+a previously eligible account that loses its entitlement cannot access
+cloud synchronization, catalog, progress, archived PDFs or covers. All
+devices are subject to the same server-side check, including existing
+Worker PDF tickets. Previously issued direct R2 URLs have a finite
+lifetime (at most two hours) and are not remotely revocable; no new
+URLs are issued after loss of entitlement. Local copies remain readable.
+
+Renewal before the 60-day deadline restores access without deleting data
+or changing the saved Cloud Sync setting. At the deadline, the retained
+dataset is logically expired; the request-time check does not rely on
+cron. The journal preserves expiry even if a later paid grant arrives.
+A fresh cloud dataset after expiry requires a separate lifecycle decision.
+Physical D1/R2 deletion is deferred. Existing-user rollout and user-facing
+retention notifications remain separate work.

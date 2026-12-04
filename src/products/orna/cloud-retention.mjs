@@ -17,15 +17,20 @@ export function retentionStatement(db,userId,now){
   if(!validTime(now))throw Error('invalid_server_time');
   return db.prepare(`WITH grants AS (${grants}),
     eligible AS (SELECT MAX(ends_at) AS until_at FROM grants WHERE user_id=?)
-    INSERT INTO orna_cloud_retention(user_id,eligible_until,lost_at,checked_at)
+    INSERT INTO orna_cloud_retention(user_id,eligible_until,lost_at,expired_at,checked_at)
     SELECT ?,e.until_at,CASE WHEN e.until_at IS NOT NULL THEN NULL
-      ELSE COALESCE(r.lost_at,MIN(r.eligible_until,?)) END,?
+      ELSE COALESCE(r.lost_at,MIN(r.eligible_until,?)) END,
+      COALESCE(r.expired_at,CASE
+        WHEN r.lost_at<=?- ${CLOUD_RETENTION_MS} THEN r.lost_at+${CLOUD_RETENTION_MS}
+        WHEN e.until_at IS NULL AND r.eligible_until<=?- ${CLOUD_RETENTION_MS} THEN r.eligible_until+${CLOUD_RETENTION_MS}
+      END),?
     FROM eligible e LEFT JOIN orna_cloud_retention r ON r.user_id=?
-    WHERE e.until_at IS NOT NULL OR r.user_id IS NOT NULL
+    WHERE (e.until_at IS NOT NULL OR r.user_id IS NOT NULL)
+      AND (r.checked_at IS NULL OR r.checked_at<=?)
     ON CONFLICT(user_id) DO UPDATE SET eligible_until=excluded.eligible_until,
-      lost_at=excluded.lost_at,checked_at=excluded.checked_at
+      lost_at=excluded.lost_at,expired_at=excluded.expired_at,checked_at=excluded.checked_at
     WHERE excluded.checked_at>=orna_cloud_retention.checked_at`)
-    .bind(now,now,now,now,userId,userId,now,now,userId);
+    .bind(now,now,now,now,userId,userId,now,now,now,now,userId,now);
 }
 
 // Hourly cron catches natural expiry and seeds existing active grants.
@@ -40,8 +45,9 @@ export async function reconcileCloudRetention(db,now=Date.now(),limit=100){
       WHERE r.user_id IS NULL OR r.eligible_until IS NULL OR r.eligible_until<>a.until_at
     UNION SELECT r.user_id FROM orna_cloud_retention r
       LEFT JOIN active a ON a.user_id=r.user_id
-      WHERE r.eligible_until IS NOT NULL AND a.user_id IS NULL
-    ORDER BY 1 LIMIT ?`).bind(now,now,now,now,limit).all();
+      WHERE (r.eligible_until IS NOT NULL AND a.user_id IS NULL)
+        OR (r.expired_at IS NULL AND r.lost_at<=?-${CLOUD_RETENTION_MS})
+    ORDER BY 1 LIMIT ?`).bind(now,now,now,now,now,limit).all();
   if(candidates.results.length)await db.batch(candidates.results.map(r=>retentionStatement(db,r.user_id,now)));
   return {checked:candidates.results.length};
 }
@@ -50,4 +56,22 @@ export function retentionDeadline(row){
   if(row?.lost_at==null)return null;
   if(!validTime(row.lost_at)||!validTime(row.lost_at+CLOUD_RETENTION_MS))throw Error('invalid_retention_state');
   return row.lost_at+CLOUD_RETENTION_MS;
+}
+
+// A missing journal means legacy/unclassified, not a proven downgrade.
+// Read current grants and the retained dataset lock from one DB snapshot.
+// The deadline applies even if the hourly scan has not run yet.
+export async function cloudAccess(db,userId,now=Date.now()){
+  if(!validTime(now))throw Error('invalid_server_time');
+  const row=await db.prepare(`WITH grants AS (${grants}),
+    eligible AS (SELECT MAX(ends_at) AS until_at FROM grants WHERE user_id=?)
+    SELECT e.until_at,r.user_id,r.eligible_until,r.lost_at,r.expired_at
+    FROM eligible e LEFT JOIN orna_cloud_retention r ON r.user_id=?`)
+    .bind(now,now,now,now,userId,userId).first();
+  const loss=row.lost_at??(!row.until_at?row.eligible_until:null);
+  if(row.expired_at!=null||(loss!=null&&loss+CLOUD_RETENTION_MS<=now))
+    return {allowed:false,state:'expired'};
+  if(row.until_at!=null)return {allowed:true,state:'eligible',until:row.until_at};
+  if(row.user_id!=null)return {allowed:false,state:'retained'};
+  return {allowed:true,state:'legacy'};
 }

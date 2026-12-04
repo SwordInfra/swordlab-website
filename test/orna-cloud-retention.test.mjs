@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {bindPaymentIdentity,reconcilePaymentEvent} from '../src/products/orna/payment-reconciliation.mjs';
 import {activateTrial} from '../src/products/orna/billing.mjs';
-import {retentionStatement,reconcileCloudRetention,retentionDeadline,CLOUD_RETENTION_MS} from '../src/products/orna/cloud-retention.mjs';
+import {retentionStatement,reconcileCloudRetention,retentionDeadline,CLOUD_RETENTION_MS,cloudAccess} from '../src/products/orna/cloud-retention.mjs';
 
 const DAY=86400000;
 test('production entitlement transitions track retention atomically; never-entitled accounts are not expired',async()=>{
@@ -36,6 +36,7 @@ test('production entitlement transitions track retention atomically; never-entit
     await activateTrial(db,'trial',now);
     assert.equal((await row('trial'))?.eligible_until,now+7*DAY);
     assert.equal(await row('legacy'),null);
+    assert.equal((await cloudAccess(db,'legacy',now)).allowed,true);
     assert.equal(retentionDeadline(await row('paid')),null);
     assert.equal(CLOUD_RETENTION_MS,60*DAY);
     const sub=(id,start,end)=>db.prepare("INSERT INTO orna_subscriptions VALUES (?,'plus','active',?,?,0,?)").bind(id,start,end,now).run();
@@ -56,6 +57,17 @@ test('production entitlement transitions track retention atomically; never-entit
     assert.equal((await row('overlap')).lost_at,null);
     const deadline=retentionDeadline(await row('paid'));
     assert.equal(deadline,now+61*DAY);
+    assert.equal((await cloudAccess(db,'paid',now+DAY-1)).allowed,true);
+    assert.equal((await cloudAccess(db,'paid',now+DAY)).allowed,false);
+    assert.equal((await cloudAccess(db,'paid',deadline-1)).state,'retained');
+    assert.equal((await cloudAccess(db,'paid',deadline)).state,'expired');
+    // A grant restored before the deadline restores access and starts a
+    // fresh retention window at its next expiry.
+    await db.prepare("UPDATE orna_subscriptions SET period_start_at=?,period_end_at=?,updated_at=? WHERE user_id='paid'").bind(deadline-2*DAY,deadline+DAY,deadline-2*DAY).run();
+    await retentionStatement(db,'paid',deadline-2*DAY).run();
+    assert.equal((await cloudAccess(db,'paid',deadline-1)).allowed,true);
+    assert.equal(retentionDeadline(await row('paid')),null);
+
     await reconcileCloudRetention(db,now+3*DAY);
     assert.equal((await row('existing')).lost_at,now+2*DAY);
     // A delayed cron records the actual end of the grant, not the scan time.
@@ -65,17 +77,22 @@ test('production entitlement transitions track retention atomically; never-entit
       assert.equal(retentionDeadline(await row(id)),now+67*DAY);
     }
     await reconcileCloudRetention(db,deadline);
-    assert.equal(retentionDeadline(await row('paid')),deadline);
     assert.equal(await row('legacy'),null);
     assert.equal(await row('historical'),null);
-    // Renewal cancels the old deadline. A future expiry starts a fresh window.
-    await db.prepare("UPDATE orna_subscriptions SET period_start_at=?,period_end_at=?,updated_at=? WHERE user_id='paid'").bind(deadline,deadline+DAY,deadline).run();
-    await retentionStatement(db,'paid',deadline).run();
-    assert.equal(retentionDeadline(await row('paid')),null);
-    await retentionStatement(db,'paid',now+DAY).run();
-    assert.equal(retentionDeadline(await row('paid')),null,'older observation cannot undo renewed grant');
     await reconcileCloudRetention(db,deadline+DAY+1000);
     assert.equal(retentionDeadline(await row('paid')),deadline+61*DAY);
+    // Older scan timestamps cannot undo a newer grant observation.
+    await retentionStatement(db,'paid',now+DAY).run();
+    assert.equal(retentionDeadline(await row('paid')),deadline+61*DAY);
+    // Expiry is a logical lock on the old dataset, not physical deletion.
+    const expiredAt=deadline+61*DAY;
+    assert.equal((await cloudAccess(db,'paid',expiredAt)).state,'expired');
+    await reconcileCloudRetention(db,expiredAt);
+    assert.equal((await row('paid')).expired_at,expiredAt);
+    await db.prepare("UPDATE orna_subscriptions SET period_start_at=?,period_end_at=?,updated_at=? WHERE user_id='paid'").bind(expiredAt,expiredAt+DAY,expiredAt).run();
+    await retentionStatement(db,'paid',expiredAt).run();
+    assert.equal((await cloudAccess(db,'paid',expiredAt)).state,'expired','late renewal cannot expose logically expired data');
+
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM user').first()).n,6);
     await db.prepare("DELETE FROM user WHERE id='trial'").run();
     assert.equal(await row('trial'),null);
