@@ -3,7 +3,7 @@ import {crxInstallRelease} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
 import {privatePreviewRequest,previewBase} from './products/orna/private-preview.mjs';
 import {paddleSandboxBase,paddleSandboxWebhook,sandboxPageRequest,processSandboxWebhook,reconcileSandboxSubscriptions} from './products/orna/paddle-sandbox.mjs';
-import {liveWebhookPath,liveCheckoutPath,liveWebhookRequest,liveCheckoutStatus,createLiveCheckout,processLiveEvents,recoverLiveCheckout,abandonLiveCheckout,resolveLivePaymentLink} from './products/orna/paddle-live-checkout.mjs';
+import {liveWebhookPath,liveCheckoutPath,liveWebhookRequest,liveCheckoutStatus,createLiveCheckout,processLiveEvents,scanLiveAdjustments,recoverLiveCheckout,abandonLiveCheckout,resolveLivePaymentLink} from './products/orna/paddle-live-checkout.mjs';
 import {liveManagementPath,createLivePortal,cancelLiveSubscription,resumeLiveSubscription,syncLiveSubscription,reconcileLiveSubscriptions,previewLivePlanChange,applyLivePlanChange} from './products/orna/paddle-live-management.mjs';
 import {liveBillingAsset,getBillingUsage} from './products/orna/live-billing-ui.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
@@ -368,6 +368,7 @@ export default {async scheduled(_event,env,ctx){
   // Production only: track entitlement loss, never remove account data here.
   if(cloudEntitlementsEnabled(env))ctx.waitUntil(reconcileCloudRetention(env.AUTH_DB).catch(()=>console.warn('cloud_retention_reconciliation_failed')));
   ctx.waitUntil(processLiveEvents(env).then(result=>{if(result.failed)console.warn('live_event_retry_pending',result.failed);}).catch(()=>console.warn('live_event_processing_failed')));
+  ctx.waitUntil(scanLiveAdjustments(env).catch(()=>console.warn('live_adjustment_scan_failed')));
   ctx.waitUntil(reconcileLiveSubscriptions(env).then(result=>{if(result.failed)console.warn('live_subscription_reconciliation_failed',result.failed);}).catch(()=>console.warn('live_subscription_reconciliation_failed')));
   // Independent of storage cleanup and the production billing release gate.
   ctx.waitUntil(reconcileSandboxSubscriptions(env).then(result=>{
