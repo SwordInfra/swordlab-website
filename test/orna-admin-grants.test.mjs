@@ -35,7 +35,9 @@ test('admin mutation validates origin, actor, target, expiry and preserves subsc
     assert.equal((await update({...body,ends_at:now-1})).status,400);
     assert.equal((await update({...body,plan:'enterprise'})).status,400);
     assert.equal((await update(body,{path:endpoint.replace('/a/','/missing/')})).status,404);
-    assert.equal((await update(body)).status,200);
+    assert.equal((await update({...body,reason:123})).status,400);
+    assert.equal((await update({...body,reason:'x'.repeat(501)})).status,400);
+    assert.equal((await update({plan:'pro',ends_at:until})).status,200);
     assert.equal((await getEntitlements(db,'a')).effective_plan,'pro');
     assert.equal((await getEntitlements(db,'b')).effective_plan,'free');
     assert.equal((await cloudAccess(db,'a')).state,'eligible');
@@ -43,13 +45,13 @@ test('admin mutation validates origin, actor, target, expiry and preserves subsc
     assert.equal(details.user.effective_plan,'pro');
     assert.equal(details.user.admin_grant.ends_at,until);
     await db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES ('a','plus','active',?,?,0,?)").bind(now-1000,until+1000,now).run();
-    assert.equal((await update({plan:'free',ends_at:null,reason:'revoke'})).status,200);
+    assert.equal((await update({plan:'free',ends_at:null,reason:''})).status,200);
     assert.equal((await getEntitlements(db,'a')).effective_plan,'plus');
     assert.equal((await db.prepare("SELECT plan FROM orna_subscriptions WHERE user_id='a'").first()).plan,'plus');
     assert.equal((await update(body)).status,200);
     await reconcileCloudRetention(db,until+1000);
     assert.equal((await cloudAccess(db,'a',until+1000)).state,'retained');
     const audit=(await db.prepare('SELECT * FROM orna_admin_grant_audit WHERE user_id=? ORDER BY changed_at').bind('a').all()).results;
-    assert.equal(audit.length,3);assert.ok(audit.every(row=>row.actor==='admin-sub'));assert.ok(audit.some(row=>row.previous_plan==='pro'&&row.plan==='free'));
+    assert.equal(audit.length,3);assert.equal(audit.filter(row=>row.reason==='').length,2);assert.ok(audit.some(row=>row.reason==='complimentary access'));assert.ok(audit.every(row=>row.actor==='admin-sub'));assert.ok(audit.some(row=>row.previous_plan==='pro'&&row.plan==='free'));
   }finally{await mf.dispose();}
 });

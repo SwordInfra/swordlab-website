@@ -544,3 +544,82 @@ An ambiguous result retains the lock; authoritative newer state with
 no scheduled change or terminal cancellation can recover it after the
 safety interval. The Console requires confirmation and exposes Resume
 subscription only for a currently active scheduled cancellation.
+
+### Live financial adjustments (refund, credit, chargeback)
+
+Migration `0027_orna_paddle_live_adjustments.sql` adds a Live-only
+adjustment ledger, transaction-level review view and durable scan cursor.
+The signed webhook receiver now accepts `adjustment.created` and
+`adjustment.updated`. The existing queue deduplicates event IDs; its
+processor reads the actual adjustment and transaction using the Live
+API key, checks configured Orna price IDs, USD, customer/subscription
+ownership and exact integer cents, and persists only financial
+identifiers, amounts and status (no email, reason text, card details or
+raw payload). The initial purchase reservation may have to bind before
+an adjustment can be attributed. Historical transactions remain
+attributed to their owner but cannot replace the current subscription.
+
+The provider's version and valid status transitions protect against
+stale events and a reversal arriving before an older approved event.
+Signed amounts are preserved, including negative reversal amounts.
+Only approved full refunds/credits and approved chargebacks/warnings
+are direct review flags; cumulative positive approved refund/credit
+amounts covering the transaction total are also flagged. Pending,
+rejected and reversed adjustments are not counted as approved amounts.
+Normal partial adjustments and credits do not by themselves change
+access. A reversal is recorded separately; the original adjustment
+must also be reread, which the periodic sweep repairs if its own
+notification was missed.
+
+**Financial policy and manual review:** an adjustment is not a
+subscription cancellation. Do not infer a new entitlement or revoke a
+current paid period from it. Always reconcile the currently mapped
+subscription using Paddle's authoritative state and the existing
+generation fence. Full refunds, cumulative full refunds/credits and
+chargeback cases require operator review of the related transaction
+and billing period in Paddle. If cancellation is appropriate, the
+operator handles it in Paddle under the approved refund policy; a
+provider subscription update then changes access and the existing
+retention policy applies. No automatic refund, cancellation, pause,
+or irreversible deletion is triggered by this module. An old refund
+must not cancel a newer paid subscription. This is a deliberate
+manual-review policy pending final payment acceptance (#153).
+
+Hourly, a bounded, read-only `GET /adjustments` sweep pages by ascending
+ID (10 per run), with a durable cursor and lease. It enqueues unique
+adjustment/version/status keys into the same event inbox, rereads each
+record individually and refuses to acknowledge a scan result if the
+individual GET has not caught up to the list version. The sweep cycles
+back to the start to detect missed updates; neither query parameters
+nor event data authorize account binding. Monitor scan errors and
+queue age; capacity and alerting must be validated before public
+commercialization (#153).
+
+Operators can read the internal review view and backlog in the
+protected D1 console (no public route; do not export financial IDs
+into logs or public issues):
+
+```sql
+SELECT * FROM orna_paddle_live_adjustment_reviews
+ORDER BY observed_at DESC LIMIT 100;
+SELECT event_id,event_type,resource_id,attempts,received_at,retry_at
+FROM orna_paddle_live_events
+WHERE processed_at IS NULL AND event_type IN ('adjustment.created','adjustment.updated')
+ORDER BY received_at LIMIT 100;
+```
+
+The view is a current financial review signal, not a record of operator
+resolution. Verify transaction amounts and original/reversed adjustment
+status in Paddle before acting. An operator resolution/audit workflow and
+alerts belong to the independent operational acceptance (#153).
+
+Deployment sequence: merge, apply 0027, verify D1 schema and gate off,
+then add the two event types to the **existing** Platform notification
+destination with owner approval; do not recreate it or rotate its
+secret. Runtime needs `adjustment.read` in addition to existing
+permissions (#148), not `adjustment.write`. No live financial changes
+are needed for this migration or webhook subscription. Validate
+authentic signed delivery and real Sandbox refund approval/reversal
+behavior in #153.
+See [Paddle adjustments](https://developer.paddle.com/api-reference/adjustments/)
+and [adjustment.updated](https://developer.paddle.com/webhooks/adjustments/adjustment-updated/).

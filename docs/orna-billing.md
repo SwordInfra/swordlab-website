@@ -127,7 +127,7 @@ blocks additional PDF storage until corrected; no automatic historical
 backfill is performed. See [PDF storage protocol](orna-pdf-storage.md)
 for reservation and error details.
 
-Apply additive schema migration 0027 before deploying the Worker. This
+Apply additive schema migration 0028 before deploying the Worker. This
 does not alter existing catalog data or usage counters. With both cloud
 enforcement and commercialization disabled, legacy upload behavior is
 unchanged.

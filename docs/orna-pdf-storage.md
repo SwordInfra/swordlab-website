@@ -29,7 +29,7 @@ using decimal GB. Covers and other reading metadata are excluded. The
 customer usage meter uses the same PDF-only total; the Admin operational
 storage counter continues to include thumbnails.
 
-Migration 0027 adds a per-candidate, per-part reservation journal. Apply
+Migration 0028 adds a per-candidate, per-part reservation journal. Apply
 it before deploying this Worker. Each signed part reserves its declared
 byte length transactionally before issuing the R2 URL. Retries of the
 same part and length reuse the reservation; a changed length requires

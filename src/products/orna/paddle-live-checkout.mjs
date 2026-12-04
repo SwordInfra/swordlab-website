@@ -1,6 +1,7 @@
 import {commercializationEnabled} from './billing.mjs';
 import {liveConfiguration,liveCheckoutOptions,readLivePrice,verifyLiveWebhook} from './paddle-live.mjs';
 import {bindPaymentIdentity,reconcilePaymentEvent} from './payment-reconciliation.mjs';
+import {reconcileLiveAdjustment,scanAdjustments} from './paddle-live-adjustments.mjs';
 const provider='paddle_live',api='https://api.paddle.com';
 export const liveWebhookPath='/api/orna/live/paddle/webhook';
 export const liveCheckoutPath='/api/products/orna/billing/v1/checkout';
@@ -179,11 +180,11 @@ export async function abandonLiveCheckout(env,user,transport=fetch){
   if((await deletePending(db,checkout)).meta.changes!==1)throw Error('live_checkout_unresolved');
   return {result:'canceled'};
 }
-const eventTypes=new Set(['transaction.completed','subscription.created','subscription.activated','subscription.updated','subscription.past_due','subscription.canceled','subscription.paused','subscription.resumed','subscription.trialing']);
+const eventTypes=new Set(['transaction.completed','subscription.created','subscription.activated','subscription.updated','subscription.past_due','subscription.canceled','subscription.paused','subscription.resumed','subscription.trialing','adjustment.created','adjustment.updated']);
 export async function enqueueLiveEvent(env,event){
   if(!id(event?.event_id,'evt')||typeof event.event_type!=='string')throw Error('live_invalid_event');
   if(!eventTypes.has(event.event_type))return false;
-  if(!id(event.data?.id,event.event_type==='transaction.completed'?'txn':'sub'))throw Error('live_invalid_event');
+  if(!id(event.data?.id,event.event_type==='transaction.completed'?'txn':event.event_type.startsWith('adjustment.')?'adj':'sub'))throw Error('live_invalid_event');
   const now=Date.now();
   await env.AUTH_DB.prepare('INSERT INTO orna_paddle_live_events(event_id,event_type,resource_id,received_at,retry_at) VALUES (?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING').bind(event.event_id,event.event_type,event.data.id,now,now).run();
   return true;
@@ -220,6 +221,13 @@ export async function readLiveCurrent(env,user,link,transport=fetch){
 }
 async function applyEvent(env,event,transport){
   const db=env.AUTH_DB;let link,user;
+  if(event.event_type.startsWith('adjustment.')){
+    await reconcileLiveAdjustment(env,event,path=>liveProviderRequest(env,path,transport),async(user,link)=>{
+      const result=await reconcilePaymentEvent(db,{...link,event_id:event.event_id},async()=>(await readLiveCurrent(env,user,link,transport)).current);
+      if(!['applied','duplicate'].includes(result))throw Error('live_reconciliation_retry');
+    });
+    return;
+  }
   if(event.event_type==='transaction.completed'){
     let reservation=await db.prepare('SELECT * FROM orna_paddle_live_checkout WHERE transaction_id=?').bind(event.resource_id).first();
     // A provider response can be lost before the transaction ID is saved.
@@ -278,4 +286,9 @@ export async function processLiveEvents(env,transport=fetch,now=Date.now(),limit
   };
   for(let offset=0;offset<events.length;offset+=3)await Promise.all(events.slice(offset,offset+3).map(handle));
   return result;
+}
+
+export async function scanLiveAdjustments(env,transport=fetch,now=Date.now()){
+  if(!ready(env))return {queued:0,busy:false};
+  return scanAdjustments(env,(path,withMeta=false)=>liveProviderRequest(env,path,transport,undefined,'GET',withMeta),event=>enqueueLiveEvent(env,event),now);
 }
