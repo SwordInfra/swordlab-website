@@ -336,3 +336,41 @@ and its existing or newly created signing secret. Set the live default payment
 link only once the real checkout page is ready. Preserve the launch gate; test
 locally/staging using provider fixtures without a real charge. Do not migrate
 sandbox test customers, subscriptions or transactions to production.
+
+### Live checkout reservation and event inbox
+
+The next additive migration, `0022_orna_paddle_live_checkout`, creates only
+production checkout reservations and the durable event inbox. Apply it after
+merge and before configuring live secrets or connecting notifications. It
+contains no backfill or updates to existing accounts, subscriptions or sandbox
+state. Production Worker configuration still keeps commercialization off.
+
+- `GET /api/products/orna/billing/v1/checkout` returns the signed-in verified
+  account's checkout status and Paddle.js initialization options; POST accepts
+  only a server-defined `plus` or `pro` plan with a same-origin verified web
+  session. Both endpoints require the commercialization gate. New transactions
+  are reserved before contacting Paddle and use a server-owned price, quantity
+  one, USD and an opaque attempt ID. Existing subscriptions are not replaced.
+- An ambiguous creation failure leaves the reservation unresolved rather than
+  risking a duplicate charge. Operator recovery and subsequent purchases after
+  cancellation require a separate reviewed flow; do not manually clear a
+  reservation without reconciling the actual provider transaction.
+- `POST /api/orna/live/paddle/webhook` verifies origin, dynamic source IP and
+  signature before durably inserting only event ID, type and resource ID.
+  No raw webhook payload or customer details are stored in the inbox. It can
+  accept events independently of the new-purchase release gate when the live
+  runtime configuration is complete. Failed writes are not acknowledged.
+- The immediate background handler and hourly cron process due inbox entries
+  with leases, bounded batches and exponential retry backoff. Initial identity
+  binding requires the stored transaction, authoritative completed transaction
+  and matching live subscription. Subscription events cannot create new
+  identities; the existing payment reconciliation service fetches fresh state,
+  atomically updates the snapshot and records a receipt. Paused/trialing states
+  do not grant paid access. Unknown transactions/subscriptions cannot grant
+  entitlements. Keep the inbox and receipts until a reviewed retention policy.
+- This stage is backend-only: the real checkout page, plan-change quote/apply
+  flow (including the scheduled Pro-to-Plus entitlement boundary), customer
+  portal, periodic subscription resync, operator recovery and end-to-end
+  staging validation are still required before launch. Do not enable payment
+  entry points or set the default payment link prematurely. No actual live
+  transaction or notification destination is created during local testing.

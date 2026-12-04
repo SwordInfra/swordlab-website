@@ -14,7 +14,8 @@ export function liveConfiguration(env){
 }
 // Only the server-owned plan IDs may enter the provider request. No credentials
 // are sent to a redirected host, and no provider response body is logged.
-async function readPrice(env,plan,transport){
+export async function readLivePrice(env,plan,transport=fetch){
+  if(!['plus','pro'].includes(plan))throw Error('invalid_plan');
   if(!validKey(env)||!validPrices(env))throw Error('live_configuration');
   const priceId=prices(env)[plan];
   let r;try{r=await transport(api+'/prices/'+priceId,{method:'GET',redirect:'manual',headers:{Authorization:'Bearer '+env.PADDLE_LIVE_API_KEY,'Paddle-Version':'1'},signal:AbortSignal.timeout(10000)});}catch{throw Error('live_provider_unavailable');}
@@ -22,9 +23,10 @@ async function readPrice(env,plan,transport){
   if(!r.ok)throw Error('live_provider_unavailable');
   let p;try{p=(await r.json()).data;}catch{throw Error('live_provider_response');}
   if(!p||p.id!==priceId||p.status!=='active'||p.unit_price?.currency_code!=='USD'||p.unit_price?.amount!==String(plans[plan].monthly_price_usd_cents)||p.billing_cycle?.interval!=='month'||p.billing_cycle?.frequency!==1||p.trial_period!==null||!Number.isSafeInteger(p.quantity?.minimum)||!Number.isSafeInteger(p.quantity?.maximum)||p.quantity.minimum!==1||p.quantity.maximum<1)throw Error('live_price_mismatch');
+  return priceId;
 }
 export async function checkLiveCatalog(env,transport=fetch){
-  return Object.fromEntries(await Promise.all(['plus','pro'].map(async plan=>{try{await readPrice(env,plan,transport);return [plan,{ok:true}];}catch(e){return [plan,{ok:false,error:e.message}];}})));
+  return Object.fromEntries(await Promise.all(['plus','pro'].map(async plan=>{try{await readLivePrice(env,plan,transport);return [plan,{ok:true}];}catch(e){return [plan,{ok:false,error:e.message}];}})));
 }
 // Caller must obtain the customer ID from the authenticated production identity
 // mapping, never from a request parameter, email or internal SwordLab ID.

@@ -3,6 +3,7 @@ import {crxInstallRelease} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
 import {privatePreviewRequest,previewBase} from './products/orna/private-preview.mjs';
 import {paddleSandboxBase,paddleSandboxWebhook,sandboxPageRequest,processSandboxWebhook,reconcileSandboxSubscriptions} from './products/orna/paddle-sandbox.mjs';
+import {liveWebhookPath,liveCheckoutPath,liveWebhookRequest,liveCheckoutStatus,createLiveCheckout,processLiveEvents} from './products/orna/paddle-live-checkout.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
@@ -123,6 +124,12 @@ async function handle(request,env,ctx) {
   }
   if(!path.startsWith('/api/'))return env.ASSETS.fetch(request);
   if(path===paddleSandboxWebhook)return processSandboxWebhook(request,env);
+  // Keep verified event delivery independent of the new-purchase release gate.
+  if(path===liveWebhookPath){
+    const response=await liveWebhookRequest(request,env);
+    if(response.ok)ctx.waitUntil(processLiveEvents(env,fetch,Date.now(),1).catch(()=>console.warn('live_event_processing_failed')));
+    return response;
+  }
   if(path==='/api/products/orna/install/crx'||path.startsWith('/api/products/orna/install/crx/'))return crxInstallRelease(request,env);
   // CRX3 is the only distribution channel. Reject unknown install/download
   // paths before touching account or storage bindings.
@@ -192,6 +199,19 @@ async function handle(request,env,ctx) {
   }
   if(path==='/api/orna/v1/account/me'&&request.method==='GET'){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);return user?json({user}):error(401,'sign_in_required');
+  }
+  if(path===liveCheckoutPath){
+    if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
+    if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+    const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+    if(!user?.emailVerified)return error(401,'sign_in_required');
+    if(request.method==='GET')return json(await liveCheckoutStatus(env,user.id));
+    let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
+    if(Object.keys(input).length!==1||!['plus','pro'].includes(input.plan))return error(400,'invalid_plan');
+    try{return json(await createLiveCheckout(env,user.id,input.plan));}catch(e){
+      const conflicts=['live_existing_subscription','live_existing_checkout','live_checkout_unresolved'];
+      return conflicts.includes(e.message)?error(409,e.message):error(503,'live_checkout_unavailable');
+    }
   }
   // Read-only, versioned entitlement contracts for each existing auth path.
   // All future billing mutation and UI routes must share the release gate.
@@ -283,6 +303,7 @@ export default {async scheduled(_event,env,ctx){
   if(env.ORNA_STORAGE)ctx.waitUntil(Promise.all([collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE),collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE)]));
   // Production only: track entitlement loss, never remove account data here.
   if(commercializationEnabled(env))ctx.waitUntil(reconcileCloudRetention(env.AUTH_DB).catch(()=>console.warn('cloud_retention_reconciliation_failed')));
+  ctx.waitUntil(processLiveEvents(env).then(result=>{if(result.failed)console.warn('live_event_retry_pending',result.failed);}).catch(()=>console.warn('live_event_processing_failed')));
   // Independent of storage cleanup and the production billing release gate.
   ctx.waitUntil(reconcileSandboxSubscriptions(env).then(result=>{
     if(result.checked)console.log('sandbox_subscription_reconciliation',result);
