@@ -63,10 +63,11 @@ means no plan-defined limit, not unlimited infrastructure resources.
 All plans have unrestricted local record counts. Plus and Pro include
 cloud library sync, online PDF progress sync and online PDF storage. Only
 Pro includes local PDF file and page-progress synchronization. Active records
-exclude tombstones; category and exact storage accounting/enforcement are
-defined in phase 4. A device is a registered browser-profile installation;
-phase 5 implements counting. This catalog expresses proposed entitlements, but
-does not impose new quotas in this phase.
+exclude categories and tombstones. Phase 4 implements the gated, atomic
+Plus active-record quota in the [library protocol](orna-library.md).
+Storage accounting and capability enforcement remain separate work. A device
+is a registered browser-profile installation; phase 5 implements counting.
+The commercial release gate remains off.
 
 ## D1 migration 0013
 
@@ -83,12 +84,12 @@ account deletion. The migration is additive and creates no rows:
   has consumed its trial. Activation is an authenticated idempotent
   operation; reading entitlements never creates rows.
 
-Both snapshots are read together in a D1 batch. A valid active paid period
+Subscription, trial and complimentary grant snapshots are read together in a D1 batch. A valid active paid period
 takes precedence; an active trial grants Pro only if there is no active paid
 period. Intervals are half-open (start inclusive, end exclusive). Cancellation
 scheduled at period end keeps the subscription active through the paid period.
 Pending, canceled or past_due snapshots do not independently grant paid access.
-Absent/expired state resolves Free. Malformed state returns an error, never a
+An active administrator grant can raise the resulting plan; it cannot reduce paid or trial access. Absent/expired state resolves Free. Malformed state returns an error, never a
 paid grant. The approved retention policy is 60 days after continuous loss
 of Cloud Sync entitlement. Existing-user transition and enforcement remain
 separate release requirements; do not apply this resolver to legacy production
@@ -101,9 +102,10 @@ cloud enforcement before the complete release.
 
 Both derive the user from authentication, not the request query or body. Return
 schema_version (1), server_time_ms, effective_plan (free/plus/pro), source
-(free/subscription/trial), entitlements (id, monthly_price_usd_cents, limits,
+(free/subscription/trial/admin_grant), entitlements (id, monthly_price_usd_cents, limits,
 capabilities), trial (status, started_at, ends_at), and subscription
-(null or a provider-neutral snapshot with active boolean). Responses are
+(null or a provider-neutral snapshot with active boolean), and admin_grant
+(null or plan, started_at, ends_at and active). Responses are
 no-store. 404 when disabled, 401 unauthenticated, 405 wrong method, 403 wrong
 origin, 503 entitlements_unavailable when the database/state cannot be read.
 
@@ -133,7 +135,7 @@ including after expiry, and cannot extend it. Active paid subscriptions take
 precedence. Expiry is evaluated at read time: absent active paid entitlement,
 the account resolves Free at the exact end timestamp. No payment method,
 checkout, automatic billing, cloud deletion or quota enforcement occurs here.
-The entitlement journal requires migration 0021 in addition to 0013.
+The entitlement journal requires migrations 0021 and 0025 in addition to 0013. See [complimentary access](admin.md#complimentary-account-access).
 The existing-account transition and destructive cleanup belong to phase 6.
 
 HTTP errors: 400 invalid consent/body, 401 unauthenticated, 403 invalid

@@ -101,8 +101,9 @@ async function handle(request,env,ctx) {
     if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
     const config=accessConfig(env);
     if(!env.AUTH_DB||!config)return error(503,'admin_unavailable');
-    if(!await accessAllowed(request,config))return error(403,'access_required');
-    if(path==='/admin/api'||path.startsWith('/admin/api/'))return adminRequest(request,env.AUTH_DB);
+    const actor=await accessAllowed(request,config);
+    if(!actor)return error(403,'access_required');
+    if(path==='/admin/api'||path.startsWith('/admin/api/'))return adminRequest(request,env.AUTH_DB,actor);
     if(path.startsWith(paddleSandboxBase)){
       const session=env.BETTER_AUTH_SECRET?.length>=32?await createAuth(env,origin,ctx).api.getSession({headers:request.headers}):null;
       return sandboxPageRequest(request,env,session?.user.emailVerified?session.user.id:null);
@@ -325,7 +326,7 @@ async function handle(request,env,ctx) {
     let input;try{input=await readBody(request,op==='push'?192*1024:16384);}catch{return error(400,'invalid_request');}
     try{
       if(commercializationEnabled(env)&&!(await cloudAccess(env.AUTH_DB,user.id)).allowed)return error(409,'sync_mode_inactive');
-      const response=await libraryRequest(env.AUTH_DB,user.id,op,input);
+      const response=await libraryRequest(env.AUTH_DB,user.id,op,input,Date.now(),commercializationEnabled(env));
       if(op==='push'&&response.ok&&env.ORNA_STORAGE){
         const {results}=await response.clone().json();
         await onPdfLibraryMutation(env.AUTH_DB,env.ORNA_STORAGE,user.id,results).catch(()=>{});

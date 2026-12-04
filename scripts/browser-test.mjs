@@ -22,8 +22,9 @@ try {
   browser = await chromium.launch({headless:true});
   for(const width of [1440,375]){
     const page=await browser.newPage({viewport:{width,height:900}});
-    const users=Array.from({length:26},(_,i)=>({id:'user-'+i,name:i===0?'<script>Reader</script>':'Reader '+i,email:'reader'+i+'@example.test',email_verified:i%2===0,created_at:1796000000000,sync_mode:i===0?'orna_cloud':'off',cloud_record_count:i===0?6:0,web_record_count:i===0?4:0,online_pdf_record_count:i===0?2:0,local_pdf_record_count:0,progress_record_count:i===0?2:0,cloud_storage_bytes:i===0?1572864:i===2?1024:0,last_cloud_sync_at:i===0?1796000000000:null}));
-    let forbidden=false;
+    const users=Array.from({length:26},(_,i)=>({id:'user-'+i,name:i===0?'<script>Reader</script>':'Reader '+i,email:'reader'+i+'@example.test',email_verified:i%2===0,created_at:1796000000000,sync_mode:i===0?'orna_cloud':'off',cloud_record_count:i===0?6:0,web_record_count:i===0?4:0,online_pdf_record_count:i===0?2:0,local_pdf_record_count:0,progress_record_count:i===0?2:0,cloud_storage_bytes:i===0?1572864:i===2?1024:0,last_cloud_sync_at:i===0?1796000000000:null,effective_plan:i===0?'plus':'free',entitlement_source:i===0?'subscription':'free',subscription:i===0?{plan:'plus',active:true,period_end_at:Date.now()+86400000}:null,trial:{status:'not_started'},admin_grant:null}));
+    let forbidden=false, rejectGrant=false;
+    const mutations=[];
     await page.route('**/admin/api/orna/users**',route=>{
       const request=new URL(route.request().url());
       if(forbidden)return route.fulfill({status:403,json:{error:'forbidden'}});
@@ -32,13 +33,28 @@ try {
         const matched=users.filter(u=>(u.name+' '+u.email).toLowerCase().includes(q.toLowerCase()));
         return route.fulfill({json:{users:matched.slice((p-1)*limit,p*limit),total:matched.length,page:p,limit}});
       }
+      if(request.pathname.endsWith('/entitlement')&&route.request().method()==='PUT'){
+        const user=users.find(u=>request.pathname.endsWith('/'+u.id+'/entitlement'));
+        const body=route.request().postDataJSON();
+        mutations.push({id:user.id,...body});
+        if(rejectGrant)return route.fulfill({status:503,json:{error:'entitlements_unavailable'}});
+        user.admin_grant=body.plan==='free'?null:{plan:body.plan,started_at:Date.now(),ends_at:body.ends_at,active:true};
+        user.effective_plan=body.plan==='pro'?'pro':user.subscription?.plan||'free';
+        user.entitlement_source=body.plan==='pro'?'admin_grant':user.subscription?'subscription':'free';
+        return route.fulfill({json:{entitlement:{effective_plan:user.effective_plan}}});
+      }
       return route.fulfill({json:{user:users.find(u=>request.pathname.endsWith('/'+u.id))}});
     });
     await page.goto(url+'/admin/orna/');
     await page.getByText('26 registered accounts',{exact:true}).waitFor();
     assert.equal(await page.locator('#admin-rows tr').count(),25);
     assert.equal(await page.locator('#admin-rows script').count(),0);
-    assert.equal(await page.locator('#admin-rows tr').first().locator('td').nth(4).innerText(),'6');
+    // Select by the column header instead of baking in a shifted index.
+    const table=page.getByRole('table');
+    const headers=await table.getByRole('columnheader').allTextContents();
+    const firstRow=page.locator('#admin-rows tr').first();
+    assert.equal(await firstRow.locator('td').nth(headers.indexOf('Cloud records')).innerText(),'6');
+    assert.equal(await firstRow.locator('td').nth(headers.indexOf('Plan')).innerText(),'Plus');
     assert.deepEqual(await page.locator('#admin-rows tr td.admin-storage').allTextContents().then(v=>v.slice(0,4)),['1.5 MiB','0 B','1 KiB','0 B']);
     await page.getByRole('button',{name:'Next'}).click();
     await page.getByText('Page 2 of 2').waitFor();
@@ -65,6 +81,48 @@ try {
     assert.ok(!await page.locator('#detail-cloud').getByText('NaN',{exact:true}).count());
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.screenshot({path:'artifacts/admin-user-detail-'+width+'.png',fullPage:true});
+    // Exercise the actual form at both desktop and mobile widths.
+    const form=page.locator('#admin-grant');
+    const expiry=form.locator('#grant-expiry');
+    const reason=form.locator('#grant-reason');
+    const plan=form.locator('#grant-plan');
+    const save=form.getByRole('button',{name:'Save access'});
+    const detailPlan=page.locator('#detail-plan');
+    assert.deepEqual(await detailPlan.locator('dt').allTextContents(),['Effective plan','Source','Paid subscription','Trial','Complimentary access']);
+    assert.equal(await detailPlan.locator('dd').first().innerText(),'Plus');
+    assert.ok(await expiry.isDisabled());
+    await plan.selectOption('pro');
+    assert.ok(await expiry.isEnabled());
+    const future=new Date(Date.now()+30*86400000);
+    const local=new Date(future.getTime()-future.getTimezoneOffset()*60000).toISOString().slice(0,16);
+    await expiry.fill(local);
+    await reason.fill('Early access');
+    page.once('dialog',dialog=>dialog.dismiss());
+    await save.click();
+    assert.equal(mutations.length,0);
+    rejectGrant=true;
+    page.once('dialog',dialog=>dialog.accept());
+    await save.click();
+    await form.getByText('Unable to save access. Please try again.').waitFor();
+    assert.ok(await save.isEnabled());
+    rejectGrant=false;
+    page.once('dialog',dialog=>dialog.accept());
+    await save.click();
+    await form.getByText('Access updated.',{exact:true}).waitFor();
+    assert.equal(await detailPlan.locator('dd').first().innerText(),'Pro');
+    assert.equal(await detailPlan.locator('dd').nth(1).innerText(),'Complimentary');
+    assert.ok((await detailPlan.locator('dd').nth(2).innerText()).startsWith('Plus'));
+    assert.deepEqual(mutations.at(-1),{id:'user-0',plan:'pro',ends_at:new Date(local).getTime(),reason:'Early access'});
+    await page.screenshot({path:'artifacts/admin-user-grant-'+width+'.png',fullPage:true});
+    await plan.selectOption('free');
+    assert.ok(await expiry.isDisabled());
+    await reason.fill('Revoke gift');
+    page.once('dialog',dialog=>dialog.accept());
+    await save.click();
+    await form.getByText('Access updated.',{exact:true}).waitFor();
+    assert.equal(await detailPlan.locator('dd').first().innerText(),'Plus');
+    assert.deepEqual(mutations.at(-1),{id:'user-0',plan:'free',ends_at:null,reason:'Revoke gift'});
+
     await page.getByRole('button',{name:'All users'}).click();
     await page.getByText('26 registered accounts',{exact:true}).waitFor();
     forbidden=true;await page.reload();

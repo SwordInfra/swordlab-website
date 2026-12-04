@@ -17,7 +17,7 @@ Existing Orna Cloud users previously opted into progress-only synchronization.
 Before the first full library sync, Phase 3 must show the expanded data scope
 and obtain confirmation once per account; then call the consent API. This is
 not a separate sync mode. New devices of that account need only sign in. Off
-blocks all operations. Confirmed disabling deletes the account’s catalog and consent state; enabling again requires a fresh sync and consent. Account deletion cascades.
+blocks all operations. Confirmed disabling pauses sync and retains the account’s catalog and consent state. Account deletion cascades.
 The existing progress protocol is unchanged and remains available independently.
 
 Apply additive migration `migrations/auth/0005_orna_library.sql` to AUTH_DB
@@ -51,6 +51,20 @@ Limit: 5,000 total rows per account including tombstones, 20 changes/records per
 request, 8,192 UTF-8 bytes per payload, 192 KiB maximum push body. A new row at
 quota is rejected, but existing rows can still be modified/deleted. Quota
 and tombstone retention policy may be revisited before larger-scale rollout.
+
+When `ORNA_COMMERCIALIZATION_ENABLED=true`, the effective Plus plan
+additionally limits the account to 1,000 active record rows (all sources;
+categories and tombstones are excluded). An insert or explicit resurrection
+consumes a slot, while edits, idempotent retries and deletes do not. A downgrade
+above quota does not delete records or block their edits or deletions. The
+record count and CAS mutation execute in the same D1 transaction, so simultaneous
+devices or changes within a batch cannot oversubscribe the last slot. Paid Plus
+takes precedence over an overlapping trial; an active complimentary Pro grant raises Plus to Pro, and a complimentary Plus grant is subject to the same quota as paid Plus. A scheduled Pro-to-Plus downgrade
+retains Pro until its effective time. Pro and active Pro trials have no
+plan-specific record limit; the existing 5,000 total-row operational safeguard
+still applies. The deployment gate defaults off, leaving legacy behavior
+unchanged. This is the active-record portion of phase 4, not the final Free,
+capability, storage or device enforcement policy. No additional migration.
 
 ## HTTP contract
 
@@ -93,7 +107,7 @@ The same mutation ID + revision + canonical payload and field_times retry return
 without modifying the row. A stale or competing mutation returns conflict and
 the current row; an unknown key on update/delete returns conflict + null.
 An explicit re-add can use the observed tombstone revision with a new mutation.
-A quota rejection returns quota + null. Never retry a conflict blindly against
+A quota rejection returns quota + null for a new row, or quota + the current tombstone for a blocked resurrection. Never retry a conflict blindly against
 a newer revision. All batch writes, reads and mode checks are one D1 transaction.
 Sequence gaps from rejected/retried writes are allowed.
 

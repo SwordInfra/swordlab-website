@@ -1,5 +1,6 @@
 import {publicMetadata} from './pdf-metadata.mjs';
 import {modeStatement} from './settings.mjs';
+import {plans,effectivePlanSql} from './billing.mjs';
 
 const MAX_ROWS=5000, BATCH_SIZE=20, MAX_PAYLOAD=8192;
 const MAX_REVISION=Number.MAX_SAFE_INTEGER;
@@ -65,11 +66,28 @@ const disabled=()=>error(409,'sync_mode_inactive');
 const stateStatement=(db,userId)=>db.prepare('SELECT consent_version,sequence FROM orna_library_state WHERE user_id=?').bind(userId);
 const columns='record_key AS key,payload,revision,sequence,mutation_id,updated_at,field_times';
 const metadataColumns=',(SELECT page_count FROM orna_pdf_metadata m WHERE m.user_id=orna_library.user_id AND m.record_key=orna_library.record_key) AS page_count,(SELECT cover_key FROM orna_pdf_metadata m WHERE m.user_id=orna_library.user_id AND m.record_key=orna_library.record_key) AS cover_key';
-const select=(db,userId,key)=>db.prepare('SELECT '+columns+metadataColumns+' FROM orna_library WHERE user_id=? AND record_key=?').bind(userId,key);
+// Only a new or resurrected active record consumes a Plus record slot.
+// Evaluate against all entitlement sources and existing rows inside the same D1
+// transaction as the CAS write; concurrent requests cannot both take the last
+// slot. An active paid Plus period takes precedence over an overlapping trial.
+// Pending Pro-to-Plus downgrade keeps Pro until its effective time; an
+// active complimentary Pro grant overrides Plus without touching billing.
+function activeRecordQuota(userId,change,now,commercial){
+  if(!commercial||change.payload?.kind!=='record')return {sql:'1',args:[]};
+  return {sql:`(
+    (${effectivePlanSql})<>'plus'
+    OR EXISTS (SELECT 1 FROM orna_library WHERE user_id=? AND record_key=?
+      AND json_extract(payload,'$.kind')='record')
+    OR (SELECT COUNT(*) FROM orna_library WHERE user_id=? AND json_extract(payload,'$.kind')='record')<?
+  )`,args:[userId,now,userId,change.key,userId,plans.plus.limits.synced_records]};
+}
+const select=(db,userId,key,quota)=>db.prepare('SELECT '+columns+metadataColumns+
+  (quota?',NOT '+quota.sql+' AS plan_quota_blocked':'')+' FROM orna_library WHERE user_id=? AND record_key=?')
+  .bind(...(quota?.args??[]),userId,key);
 const enabled=result=>result.results[0]?.sync_mode==='orna_cloud';
 const deserialize=row=>{
   if(!row)return null;
-  const {page_count,cover_key,...rest}=row;
+  const {page_count,cover_key,plan_quota_blocked,...rest}=row;
   const times=row.field_times===null?null:JSON.parse(row.field_times);
   const payload=row.payload===null?null:JSON.parse(row.payload);
   return {...rest,payload,field_times:payload?times:null,
@@ -81,7 +99,7 @@ function accessError(mode,state){
   if(!state)return error(403,'library_consent_required');
   return null;
 }
-export async function libraryRequest(db,userId,op,body,now=Date.now()){
+export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial=false){
   if(op==='consent'){
     if(!exact(body,['version'])||body.version!==1)return error(400,'invalid_request');
   }else if(op==='list'){
@@ -117,7 +135,9 @@ export async function libraryRequest(db,userId,op,body,now=Date.now()){
 
   // A counter increment and its CAS mutation share a D1 transaction. Gaps
   // on rejected/retried writes are harmless; the cursor never moves backward.
-  const statements=body.changes.flatMap(c=>[
+  const statements=body.changes.flatMap(c=>{
+    const quota=activeRecordQuota(userId,c,now,commercial);
+    return [
     db.prepare(`UPDATE orna_library_state SET sequence=sequence+1
       WHERE user_id=? AND sequence<?
       AND EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')`)
@@ -128,6 +148,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now()){
         AND EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
         AND (EXISTS (SELECT 1 FROM orna_library WHERE user_id=? AND record_key=?)
          OR (?=0 AND ? IS NOT NULL AND (SELECT COUNT(*) FROM orna_library WHERE user_id=?)<?))
+        ${quota.args.length?'AND '+quota.sql:''}
       ON CONFLICT(user_id,record_key) DO UPDATE SET
         payload=excluded.payload,revision=orna_library.revision+1,sequence=excluded.sequence,
         mutation_id=excluded.mutation_id,updated_at=excluded.updated_at,field_times=excluded.field_times,
@@ -148,15 +169,18 @@ export async function libraryRequest(db,userId,op,body,now=Date.now()){
           OR json_extract(excluded.field_times,'$.deleted_at') IS NULL
           OR json_extract(orna_library.payload,'$.kind')<>'record'
           OR json_extract(orna_library.payload,'$.created_at')<=json_extract(excluded.field_times,'$.deleted_at'))`)
-      .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,mutationTimes(c),userId,MAX_REVISION,userId,userId,c.key,c.base_revision,serialize(c.payload),userId,MAX_ROWS,c.base_revision,MAX_REVISION),
-    select(db,userId,c.key)
-  ]);
+      .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,mutationTimes(c),userId,MAX_REVISION,userId,userId,c.key,c.base_revision,serialize(c.payload),userId,MAX_ROWS,...quota.args,c.base_revision,MAX_REVISION),
+    select(db,userId,c.key,quota.args.length?quota:null)
+  ];});
   const [mode,stateResult,...results]=await db.batch([modeStatement(db,userId),stateStatement(db,userId),...statements]);
   const failure=accessError(mode,stateResult.results[0]);
   if(failure)return failure;
   return json({results:body.changes.map((c,i)=>{
     const row=results[i*3+2].results[0]||null;
     const applied=row?.mutation_id===c.mutation_id&&row.payload===serialize(c.payload)&&row.revision===c.base_revision+1&&row.field_times===mutationTimes(c);
-    return {key:c.key,status:applied?'applied':!row&&c.base_revision===0&&c.payload!==null?'quota':'conflict',record:deserialize(row)};
+    const record=deserialize(row);
+    const resurrectionBlocked=row?.plan_quota_blocked===1&&row.payload===null&&row.revision===c.base_revision&&
+      row.mutation_id!==c.mutation_id&&c.payload?.kind==='record'&&(!record.deleted_at||c.payload.created_at>record.deleted_at);
+    return {key:c.key,status:applied?'applied':resurrectionBlocked||!row&&c.base_revision===0&&c.payload!==null?'quota':'conflict',record};
   })});
 }
