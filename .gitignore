@@ -2,6 +2,7 @@ node_modules/
 .wrangler/
 .DS_Store
 .env*
+!.env.example
 artifacts/
 
 wrangler.auth.jsonc
