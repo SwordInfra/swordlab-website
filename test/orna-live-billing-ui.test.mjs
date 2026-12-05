@@ -31,8 +31,10 @@ test('Retain initializes on the public Orna marketing page without login or quer
  const res=await check(marketing,{}, {headers:{'If-None-Match':'old'}});
  assert.equal(res.status,200);assert.equal(res.headers.get('cache-control'),'no-store');assert.equal(res.headers.get('referrer-policy'),'no-referrer');assert.equal(res.headers.get('etag'),null);
  const html=await res.text();
- assert.match(html,/id="orna-retain-verification"[^>]*data-client-token="live_fixture"/);
- assert.match(html,/src="\/assets\/orna-retain-verification\.js"/);
+ assert.match(html,/<script src="https:\/\/cdn\.paddle\.com\/paddle\/v2\/paddle\.js"[^>]*><\/script>/);
+ assert.match(html,/Paddle\.Initialize\(\{\s*token:\s*"live_fixture"\s*\}\)/);
+ assert.ok(html.indexOf("Paddle.Initialize(")<html.indexOf("</head>"));
+ assert.doesNotMatch(html,/Checkout\.open|data-client-token|src="\/assets\/orna-retain-verification\.js"/);
  assert.doesNotMatch(html,/pdl_live_apikey_fixture|fixture-live-signing-secret|pri_live_|ctm_|orna-live-billing\.js|checkout\/link/);
  for(const path of [pricing,subscription,install,marketing+'?_ptxn=txn_foreign',marketing+'?retain_check=anything',marketing+'?anything=1']){
   const normal=await check(path);assert.equal(normal.status,200,path);assert.doesNotMatch(await normal.text(),/orna-retain-verification|live_fixture/,path);

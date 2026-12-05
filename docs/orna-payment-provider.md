@@ -635,14 +635,16 @@ https://swordlab.dev/products/orna/
 
 Paddle's dashboard requires a marketing page other than checkout or
 pricing, with no redirects, query parameters or authentication. The
-Worker injects a module on this exact clean URL using the existing
-Live client-side token. The module loads Paddle.js directly from
-Paddle's official CDN and calls `Paddle.Initialize({token})` without
-customer data. The response is no-store and no-referrer; the public
+Worker injects the official CDN script tag and an inline
+`Paddle.Initialize({ token: "live_..." })` snippet into the HTML head
+on this exact clean URL using the existing Live client-side token.
+Both are visible to the installation checker without JavaScript execution.
+The deferred SDK initializes after DOMContentLoaded without customer data. The response is no-store and no-referrer; the public
 page remains indexable. No temporary verification key is required.
 The server does not include the initializer on URLs with query
-parameters, and the browser also rejects URL fragments before
-loading the SDK, including transaction links. Actual Retain email
+parameters. The SDK may load on fragment URLs, but the browser
+refuses initialization on any query or fragment, including transaction
+links, before calling Paddle.Initialize. Actual Retain email
 action links must be validated separately in #153.
 
 Initialization is independent of the commercialization gate. No

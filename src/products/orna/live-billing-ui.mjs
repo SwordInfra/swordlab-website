@@ -72,9 +72,20 @@ async function retainVerificationAsset(request,env,url){
   const response=await env.ASSETS.fetch(new Request(clean,{headers,method:'GET'}));
   if(response.status!==200||!response.headers.get('content-type')?.includes('text/html'))return response;
   const original=await response.text();
-  const marker='</body>';
+  const marker='</head>';
   if(original.split(marker).length!==2)return new Response('Verification unavailable',{status:503,headers:{'Cache-Control':'no-store'}});
-  const html=original.replace(marker,`<script id="orna-retain-verification" data-client-token="${token}" type="module" src="/assets/orna-retain-verification.js"></script>`+marker);
+  // Keep the SDK URL and initialization visible in the original HTML:
+  // Paddle's installation checker may not execute dynamically loaded JS.
+  // Defer the external script so marketing content is not parser-blocked.
+  const snippet=`<script src="https://cdn.paddle.com/paddle/v2/paddle.js" defer referrerpolicy="no-referrer"></script>
+<script id="orna-retain-verification" type="text/javascript">
+document.addEventListener("DOMContentLoaded", () => {
+  if (location.pathname !== "/products/orna/" || location.search || location.hash || typeof window.Paddle?.Initialize !== "function") return;
+  try { Paddle.Initialize({ token: "${token}" }); } catch { /* Marketing content remains usable. */ }
+}, { once: true });
+</script>
+`;
+  const html=original.replace(marker,snippet+marker);
   const out=new Headers(response.headers);
   for(const name of ['content-length','content-encoding','etag','last-modified'])out.delete(name);
   out.set('Cache-Control','no-store');
