@@ -623,3 +623,36 @@ authentic signed delivery and real Sandbox refund approval/reversal
 behavior in #153.
 See [Paddle adjustments](https://developer.paddle.com/api-reference/adjustments/)
 and [adjustment.updated](https://developer.paddle.com/webhooks/adjustments/adjustment-updated/).
+
+### Retain installation verification
+
+Use the canonical public Orna marketing page in Paddle Retain's
+installation checker:
+
+```
+https://swordlab.dev/products/orna/
+```
+
+Paddle's dashboard requires a marketing page other than checkout or
+pricing, with no redirects, query parameters or authentication. The
+Worker injects a module on this exact clean URL using the existing
+Live client-side token. The module loads Paddle.js directly from
+Paddle's official CDN and calls `Paddle.Initialize({token})` without
+customer data. The response is no-store and no-referrer; the public
+page remains indexable. No temporary verification key is required.
+The server does not include the initializer on URLs with query
+parameters, and the browser also rejects URL fragments before
+loading the SDK, including transaction links. Actual Retain email
+action links must be validated separately in #153.
+
+Initialization is independent of the commercialization gate. No
+Checkout.open call, price IDs, customer IDs, API key or webhook signing
+secret are exposed by this integration. Pricing buttons and server
+purchase APIs remain gated. A Paddle client-side token is designed for
+public use and can authorize browser checkout outside the normal
+application flow; the application gate is not a provider-wide payment
+lock. The authenticated subscription console retains owner-bound
+customer initialization and payment-link validation. No real payment
+is needed for the installation checker.
+
+Reference: https://developer.paddle.com/paddle-js/about/include-paddlejs/#set-up-retain

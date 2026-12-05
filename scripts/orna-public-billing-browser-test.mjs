@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import worker from '../src/index.mjs';
 export async function testPublicBilling(browser,url){
   const page=await browser.newPage({locale:'en-US',viewport:{width:1440,height:900}});
   let signedIn=false;
@@ -56,4 +58,44 @@ export async function testPublicBilling(browser,url){
     }
     assert.deepEqual(unexpected.filter(path=>path.includes('/billing')),[],'No commercial API calls in prelaunch UI');
   }finally{await page.close();}
+  await testRetainVerification(browser,url);
+}
+
+
+export async function testRetainVerification(browser,url){
+ const page=await browser.newPage({locale:'en-US'});
+ const marketing='/products/orna/';
+ let loads=0;const apiCalls=[],errors=[];
+ const html=await readFile(new URL('../public'+marketing+'index.html',import.meta.url),'utf8');
+ const env={ORNA_COMMERCIALIZATION_ENABLED:'false',PADDLE_LIVE_CLIENT_TOKEN:'live_fixture',ASSETS:{fetch:async()=>new Response(html,{headers:{'Content-Type':'text/html'}})}};
+ try{
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/api/**',route=>{apiCalls.push(route.request().url());return route.fulfill({status:404,json:{}});});
+  await page.route('https://cdn.paddle.com/paddle/v2/paddle.js',route=>{
+   loads++;return route.fulfill({contentType:'application/javascript',body:`window.sdkLocation=location.href;window.Paddle={Initialize(options){window.retainInit=options;window.retainCount=(window.retainCount||0)+1;},Checkout:{open(){throw Error('must never open checkout');}}};`});
+  });
+  await page.route(url+marketing+'**',async route=>{
+   const u=new URL(route.request().url());if(u.pathname!==marketing)return route.continue();
+   const response=await worker.fetch(new Request('https://swordlab.dev'+u.pathname+u.search),env,{});
+   return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+  });
+  for(const path of ['/products/orna/pricing/','/products/orna/pricing/?_ptxn=txn_foreign',marketing+'?_ptxn=txn_foreign',marketing+'?anything=1',marketing+'#_ptxn=txn_foreign']){
+   await page.goto(url+path);
+   assert.equal(await page.evaluate(()=>!!window.retainInit),false,path);
+  }
+  assert.equal(loads,0);
+  await page.goto(url+marketing);
+  await page.waitForFunction(()=>window.retainInit?.token==='live_fixture');
+  assert.equal(loads,1);
+  assert.equal(await page.evaluate(()=>window.retainCount),1);
+  assert.deepEqual(await page.evaluate(()=>window.retainInit),{token:'live_fixture'});
+  assert.equal(await page.evaluate(()=>window.sdkLocation),url+marketing);
+  assert.equal(page.url(),url+marketing);
+  await page.goto(url+'/products/orna/pricing/');
+  assert.equal(await page.locator('.billing-cta:disabled').count(),2);
+  assert.equal(await page.evaluate(()=>!!window.retainInit),false);
+  assert.equal(loads,1);
+  assert.deepEqual(apiCalls.filter(u=>u.includes('/billing/')),[]);
+  assert.deepEqual(errors,[]);
+ }finally{await page.close();}
 }

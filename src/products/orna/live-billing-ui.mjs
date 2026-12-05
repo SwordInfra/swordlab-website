@@ -1,6 +1,6 @@
 import {pdfUsageSql} from './storage-quota.mjs';
 import {commercializationEnabled} from './billing.mjs';
-import {liveConfiguration} from './paddle-live.mjs';
+import {liveConfiguration,liveCheckoutOptions} from './paddle-live.mjs';
 
 const pricing='/products/orna/pricing',subscription='/console/orna/subscription',install='/products/orna/download';
 const exact=(path,base)=>[base,base+'/',base+'/index.html'].includes(path);
@@ -60,8 +60,31 @@ export function liveBillingPage(path,html){
   }
   return null;
 }
+// Retain's installation checker requires a normal public marketing page,
+ // without query parameters, authentication or redirects. Do not initialize
+ // Paddle.js on a transaction-bearing URL; keep the checkout gate separate.
+async function retainVerificationAsset(request,env,url){
+  if(request.method!=='GET'||url.origin!==(env.AUTH_ORIGIN||'https://swordlab.dev')||url.pathname!=='/products/orna/'||url.search)return null;
+  let token;try{({token}=liveCheckoutOptions(env));}catch{return null;}
+  const headers=new Headers(request.headers);
+  headers.delete('if-none-match');headers.delete('if-modified-since');
+  const clean=new URL(url);clean.search='';
+  const response=await env.ASSETS.fetch(new Request(clean,{headers,method:'GET'}));
+  if(response.status!==200||!response.headers.get('content-type')?.includes('text/html'))return response;
+  const original=await response.text();
+  const marker='</body>';
+  if(original.split(marker).length!==2)return new Response('Verification unavailable',{status:503,headers:{'Cache-Control':'no-store'}});
+  const html=original.replace(marker,`<script id="orna-retain-verification" data-client-token="${token}" type="module" src="/assets/orna-retain-verification.js"></script>`+marker);
+  const out=new Headers(response.headers);
+  for(const name of ['content-length','content-encoding','etag','last-modified'])out.delete(name);
+  out.set('Cache-Control','no-store');
+  out.set('Referrer-Policy','no-referrer');
+  return new Response(html,{status:200,headers:out});
+}
 export async function liveBillingAsset(request,env){
   const url=new URL(request.url);
+  const verification=await retainVerificationAsset(request,env,url);
+  if(verification)return verification;
   if(request.method!=='GET'||url.origin!==(env.AUTH_ORIGIN||'https://swordlab.dev')||!commercializationEnabled(env)||!env.AUTH_DB||!(env.BETTER_AUTH_SECRET?.length>=32)||!liveConfiguration(env).ready||(!exact(url.pathname,pricing)&&!exact(url.pathname,subscription)&&!exact(url.pathname,install)))return null;
   // No conditional response or stale cached enabled markup. Static prelaunch
   // assets remain unchanged and are the only HTML returned while disabled.
