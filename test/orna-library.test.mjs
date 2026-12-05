@@ -155,7 +155,7 @@ test('commercial Plus active record quota is atomic and excludes categories/tomb
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'quota'},compatibilityDate:'2026-10-26'}));
   try{
     const db=await mf.getD1Database('AUTH_DB');
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0019_orna_library_field_times.sql','0021_orna_cloud_retention.sql','0023_orna_paddle_live_management.sql','0025_orna_admin_grants.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0017_orna_progress_operation_time.sql','0019_orna_library_field_times.sql','0021_orna_cloud_retention.sql','0023_orna_paddle_live_management.sql','0025_orna_admin_grants.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -231,5 +231,35 @@ test('commercial Plus active record quota is atomic and excludes categories/tomb
     assert.equal((await push([mutation(record('https://example.test/trial.pdf'))]))[0].status,'applied','active trial has Pro record entitlement');
     await db.prepare("UPDATE orna_subscriptions SET status='active',plan='pro',pending_downgrade_at=NULL WHERE user_id='a'").run();
     assert.equal((await push([mutation(record('https://example.test/pro.pdf'))]))[0].status,'applied');
+    // Pro can exceed 5,000 active records. Plus can continue to add
+    // active records even after accumulating 5,000 historical tombstones.
+    for(const [user,payload] of [['a',JSON.stringify(record())],['b',null]]){
+      const sequence=(await db.prepare('SELECT sequence FROM orna_library_state WHERE user_id=?').bind(user).first()).sequence;
+      await db.prepare(`WITH RECURSIVE nums(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM nums WHERE n<5000)
+        INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at)
+        SELECT ?, 'X'||printf('%042d',n),?,1,?+n,?,? FROM nums`).bind(user,payload,sequence,crypto.randomUUID(),now).run();
+      await db.prepare('UPDATE orna_library_state SET sequence=? WHERE user_id=?').bind(sequence+5000,user).run();
+      await db.prepare(`WITH RECURSIVE nums(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM nums WHERE n<5000)
+        INSERT INTO orna_progress(user_id,record_key,page,revision,device_id,mutation_id,updated_at)
+        SELECT ?,printf('%043d',n),1,1,?,?,? FROM nums`).bind(user,crypto.randomUUID(),crypto.randomUUID(),now).run();
+    }
+    const proNew=mutation(record('https://example.test/pro-large.pdf'));
+    const plusNew=mutation(record('https://example.test/plus-long-lived.pdf'),'b');
+    const progress=async(user,key,page=2,base_revision=0)=>{
+      const change={key,page,base_revision,device_id:crypto.randomUUID(),mutation_id:crypto.randomUUID()};
+      const response=await worker.fetch(new Request('https://swordlab.dev/api/orna/v1/progress/push',{method:'POST',headers:{authorization:'Bearer '+user.repeat(43),'content-type':'application/json'},body:JSON.stringify({changes:[change]})}),env,{});
+      assert.equal(response.status,200,await response.clone().text());return (await response.json()).results[0];
+    };
+    // Turning both release gates off preserves the legacy hard caps.
+    env.ORNA_COMMERCIALIZATION_ENABLED='false';
+    assert.equal((await push([proNew]))[0].status,'quota');
+    assert.equal((await progress('a','p'.repeat(43))).status,'quota');
+    env.ORNA_CLOUD_ENTITLEMENTS_ENABLED='true';
+    assert.equal((await push([proNew]))[0].status,'applied');
+    assert.equal((await push([plusNew],'b'))[0].status,'applied');
+    assert.ok(await count()>5000);
+    assert.equal((await progress('a','p'.repeat(43))).status,'applied');
+    assert.equal((await progress('b','q'.repeat(43))).status,'applied');
+    assert.equal((await progress('b','q'.repeat(43),9,1)).record.page,9);
   }finally{await mf.dispose();}
 });
