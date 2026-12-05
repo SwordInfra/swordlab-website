@@ -16,7 +16,7 @@
   "description": "SwordLab studio website and shared product backend platform",
   "dependencies": {
     "aws4fetch": "1.0.20",
-    "better-auth": "1.7.12",
+    "better-auth": "1.7.29",
     "jose": "6.2.18"
   },
   "devDependencies": {
