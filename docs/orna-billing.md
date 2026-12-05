@@ -68,7 +68,7 @@ can synchronize page progress and metadata but requires the original file
 on the current device. Active records
 exclude categories and tombstones. Phase 4 implements the gated, atomic
 Plus active-record quota in the [library protocol](orna-library.md).
-Storage quota enforcement remains separate work. A device
+Storage quota enforcement counts original PDF bytes only, as described below. A device
 is a registered browser-profile installation; phase 5 implements counting.
 The commercial release gate remains off.
 
@@ -107,6 +107,30 @@ Re-entitlement before expiry restores access with the same saved settings;
 logical expiry remains locked. No physical deletion, historical backfill or
 checkout release is introduced here. With both flags off, existing behavior is unchanged.
 
+
+### PDF storage quota (phase 4)
+
+Plus includes 20,000,000,000 bytes; Pro (including an active Pro trial
+or complimentary Pro grant) includes 100,000,000,000 bytes. The same
+published PDF-original size sum is used for the customer subscription
+usage meter and enforcement. Covers, page counts, catalog metadata and
+reading progress do **not** consume the storage allowance. Admin's
+operational aggregate remains PDFs plus covers.
+
+New PDF bytes and signed multipart reservations cannot exceed the
+account's effective plan limit. A downgrade may leave an account above
+its allowance: retain existing data and permit reads, metadata changes,
+deletions and size-neutral PDF renames, but reject positive growth.
+The server rechecks the limit at final publication, including concurrent
+reservations and changes in entitlement. An unknown historical PDF size
+blocks additional PDF storage until corrected; no automatic historical
+backfill is performed. See [PDF storage protocol](orna-pdf-storage.md)
+for reservation and error details.
+
+Apply additive schema migration 0028 before deploying the Worker. This
+does not alter existing catalog data or usage counters. With both cloud
+enforcement and commercialization disabled, legacy upload behavior is
+unchanged.
 
 ## D1 migration 0013
 
