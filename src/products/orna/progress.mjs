@@ -33,14 +33,14 @@ export async function progressRequest(db,userId,op,body,now=Date.now(),commercia
         WHERE EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
           AND (${gate.sql})
           AND (EXISTS (SELECT 1 FROM orna_progress WHERE user_id=? AND record_key=?)
-           OR (?=0 AND (SELECT COUNT(*) FROM orna_progress WHERE user_id=?)<5000))
+           OR (?=0 ${commercial?'':'AND (SELECT COUNT(*) FROM orna_progress WHERE user_id=?)<5000'}))
         ON CONFLICT(user_id,record_key) DO UPDATE SET
           page=excluded.page,revision=orna_progress.revision+1,
           device_id=excluded.device_id,mutation_id=excluded.mutation_id,updated_at=excluded.updated_at,operation_at=excluded.operation_at
         WHERE orna_progress.revision=? AND orna_progress.mutation_id<>excluded.mutation_id
           AND (excluded.operation_at IS NULL OR orna_progress.operation_at IS NULL OR excluded.operation_at>orna_progress.operation_at)
           AND orna_progress.revision<9007199254740991`)
-        .bind(userId,c.key,c.page,c.device_id,c.mutation_id,now,c.operation_at??null,userId,...gate.args,userId,c.key,c.base_revision,userId,c.base_revision),
+        .bind(userId,c.key,c.page,c.device_id,c.mutation_id,now,c.operation_at??null,userId,...gate.args,userId,c.key,c.base_revision,...(commercial?[]:[userId]),c.base_revision),
       select(db,userId,c.key)
     ]);
     const [mode,...rows]=await db.batch([modeStatement(db,userId,now,commercial),...statements]);

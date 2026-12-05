@@ -3,7 +3,7 @@ import {publicMetadata} from './pdf-metadata.mjs';
 import {modeStatement} from './settings.mjs';
 import {plans,effectivePlanSql} from './billing.mjs';
 
-const MAX_ROWS=5000, BATCH_SIZE=20, MAX_PAYLOAD=8192;
+const LEGACY_MAX_ROWS=5000, BATCH_SIZE=20, MAX_PAYLOAD=8192;
 const MAX_REVISION=Number.MAX_SAFE_INTEGER;
 const encoder=new TextEncoder();
 const base64url=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
@@ -151,7 +151,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial
         AND EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
         AND (${gate.sql})
         AND (EXISTS (SELECT 1 FROM orna_library WHERE user_id=? AND record_key=?)
-         OR (?=0 AND ? IS NOT NULL AND (SELECT COUNT(*) FROM orna_library WHERE user_id=?)<?))
+         OR (?=0 AND ? IS NOT NULL ${commercial?'':'AND (SELECT COUNT(*) FROM orna_library WHERE user_id=?)<?'}))
         ${quota.args.length?'AND '+quota.sql:''}
       ON CONFLICT(user_id,record_key) DO UPDATE SET
         payload=excluded.payload,revision=orna_library.revision+1,sequence=excluded.sequence,
@@ -173,7 +173,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial
           OR json_extract(excluded.field_times,'$.deleted_at') IS NULL
           OR json_extract(orna_library.payload,'$.kind')<>'record'
           OR json_extract(orna_library.payload,'$.created_at')<=json_extract(excluded.field_times,'$.deleted_at'))`)
-      .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,mutationTimes(c),userId,MAX_REVISION,userId,...gate.args,userId,c.key,c.base_revision,serialize(c.payload),userId,MAX_ROWS,...quota.args,c.base_revision,MAX_REVISION),
+      .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,mutationTimes(c),userId,MAX_REVISION,userId,...gate.args,userId,c.key,c.base_revision,serialize(c.payload),...(commercial?[]:[userId,LEGACY_MAX_ROWS]),...quota.args,c.base_revision,MAX_REVISION),
     select(db,userId,c.key,quota.args.length?quota:null)
   ];});
   const [mode,stateResult,...results]=await db.batch([modeStatement(db,userId,now,commercial),stateStatement(db,userId),...statements]);

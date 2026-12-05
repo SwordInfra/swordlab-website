@@ -31,8 +31,11 @@ and account lifecycle coordination.
 | operation_at | UTC Unix milliseconds of the actual reading action, nullable for old rows |
 
 Composite primary key (user_id, record_key), WITHOUT ROWID. One current row
-per PDF per user, no append-only history. Maximum 5,000 records per user;
-max 20 distinct records per request. No cross-user lookups. Account deletion
+per PDF per user, no append-only history. Legacy mode retains a maximum of
+5,000 progress rows per user; when cloud entitlement enforcement or commercialization
+is enabled, there is no separate lifetime progress-row ceiling for entitled users.
+The Plus active library quota is enforced independently. Maximum 20 distinct
+records per request. No cross-user lookups. Account deletion
 removes rows; local record removal does not erase cloud copies. Turning Cloud Sync off pauses synchronization; existing account catalog, progress, consent, PDF archives and thumbnails remain stored.
 
 ## Wire protocol
