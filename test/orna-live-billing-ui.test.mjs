@@ -23,3 +23,26 @@ test('live page transformation fails closed if expected prelaunch anchors are ab
  assert.equal(liveBillingPage(pricing,'<!doctype html><p>Unknown page</p>'),null);
  assert.equal(liveBillingPage(subscription,'<!doctype html><p>Unknown page</p>'),null);
 });
+
+test('Retain initializes on the public Orna marketing page without login or query parameters, but never on pricing or checkout',async()=>{
+ const env={...config,ORNA_COMMERCIALIZATION_ENABLED:'false',AUTH_DB:{prepare(){assert.fail('public marketing page must not access account DB');}},ASSETS:assets};
+ const marketing='/products/orna/';
+ const check=(path,override={},options={})=>worker.fetch(new Request(origin+path,options),{...env,...override},{});
+ const res=await check(marketing,{}, {headers:{'If-None-Match':'old'}});
+ assert.equal(res.status,200);assert.equal(res.headers.get('cache-control'),'no-store');assert.equal(res.headers.get('referrer-policy'),'no-referrer');assert.equal(res.headers.get('etag'),null);
+ const html=await res.text();
+ assert.match(html,/id="orna-retain-verification"[^>]*data-client-token="live_fixture"/);
+ assert.match(html,/src="\/assets\/orna-retain-verification\.js"/);
+ assert.doesNotMatch(html,/pdl_live_apikey_fixture|fixture-live-signing-secret|pri_live_|ctm_|orna-live-billing\.js|checkout\/link/);
+ for(const path of [pricing,subscription,install,marketing+'?_ptxn=txn_foreign',marketing+'?retain_check=anything',marketing+'?anything=1']){
+  const normal=await check(path);assert.equal(normal.status,200,path);assert.doesNotMatch(await normal.text(),/orna-retain-verification|live_fixture/,path);
+ }
+ for(const override of [{PADDLE_LIVE_CLIENT_TOKEN:'test_fixture'},{PADDLE_LIVE_CLIENT_TOKEN:undefined},{PADDLE_LIVE_CLIENT_TOKEN:'live_fixture" onload="x'}]){
+  assert.doesNotMatch(await (await check(marketing,override)).text(),/orna-retain-verification|live_fixture/);
+ }
+ assert.doesNotMatch(await (await worker.fetch(new Request('https://other.example'+marketing),env,{})).text(),/orna-retain-verification|live_fixture/);
+ assert.match(await (await check(marketing,{ORNA_COMMERCIALIZATION_ENABLED:'true'})).text(),/orna-retain-verification/);
+ for(const path of ['/api/products/orna/billing/v1/checkout','/api/products/orna/billing/v1/checkout/link','/api/products/orna/billing/v1/trial']){
+  for(const method of ['GET','POST'])assert.equal((await check(path,{}, {method})).status,404);
+ }
+});
