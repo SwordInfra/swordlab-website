@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import worker from '../src/index.mjs';
+const path='/console/orna/devices/';
+const assets={fetch:async()=>new Response(await readFile(new URL('../public'+path+'index.html',import.meta.url),'utf8'),{headers:{'content-type':'text/html','etag':'old'}})};
+test('device console is enabled independently from checkout and uses existing secondary buttons',async()=>{
+ const get=flag=>worker.fetch(new Request('https://swordlab.dev'+path),{ASSETS:assets,AUTH_DB:{},BETTER_AUTH_SECRET:'s'.repeat(48),ORNA_DEVICE_LEASES_ENABLED:flag,ORNA_COMMERCIALIZATION_ENABLED:'false'},{});
+ const off=await get('false');
+ assert.match(await off.text(),/Coming soon/);
+ const on=await get('true');
+ assert.equal(on.status,200);
+ assert.equal(on.headers.get('cache-control'),'no-store');
+ assert.equal(on.headers.get('etag'),null);
+ const html=await on.text();
+ assert.match(html,/orna-devices\.js/);
+ assert.match(html,/device-confirm-remove/);
+ assert.doesNotMatch(html,/Coming soon/);
+ const js=await readFile(new URL('../public/assets/orna-devices.js',import.meta.url),'utf8');
+ assert.match(js,/secondary device-remove/);
+ assert.match(js,/device\.ip/);
+ assert.doesNotMatch(js,/\.innerHTML\s*=/);
+});

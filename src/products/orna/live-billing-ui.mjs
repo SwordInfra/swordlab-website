@@ -14,7 +14,7 @@ const activeSubscription=`<section class="settings-card billing-subscription" da
           <div id="billing-usage" hidden>
             <div class="billing-usage"><div><span>Cloud storage</span><span id="billing-storage-value"></span></div><progress id="billing-storage" aria-label="Cloud storage" max="1" value="0"></progress></div>
             <div class="billing-usage"><div><span>Synced records</span><span id="billing-records-value"></span></div><progress id="billing-records" aria-label="Synced records" max="1" value="0"></progress></div>
-            <div class="billing-usage"><div><span>Connected devices</span><span id="billing-devices-value"></span></div><progress id="billing-devices" aria-label="Connected devices" max="1" value="0"></progress></div>
+            <div class="billing-usage"><div><span>Online devices</span><span id="billing-devices-value"></span></div><progress id="billing-devices" aria-label="Online devices" max="1" value="0"></progress></div>
           </div>
           <p id="billing-usage-unavailable" hidden>Cloud usage is temporarily unavailable.</p>
           <div id="billing-purchase" class="billing-actions" hidden>
@@ -108,11 +108,11 @@ export async function liveBillingAsset(request,env){
   resultHeaders.set('Cache-Control','no-store');
   return new Response(html??original,{status:200,headers:resultHeaders});
 }
-export async function getBillingUsage(db,userId){
+export async function getBillingUsage(db,userId,online=false,now=Date.now()){
   const row=await db.prepare(`SELECT ${pdfUsageSql('u.id')} AS storage_bytes,
     (SELECT COUNT(*) FROM orna_library l WHERE l.user_id=u.id AND json_extract(l.payload,'$.kind')='record') AS synced_records,
-    (SELECT COUNT(*) FROM orna_device_session d WHERE d.user_id=u.id) AS devices
-    FROM user u WHERE u.id=?`).bind(userId).first();
+    (SELECT COUNT(*) FROM orna_device_session d WHERE d.user_id=u.id${online?' AND d.lease_expires_at>?':''}) AS devices
+    FROM user u WHERE u.id=?`).bind(...(online?[now]:[]),userId).first();
   if(!row||!['storage_bytes','synced_records','devices'].every(k=>Number.isSafeInteger(row[k])&&row[k]>=0))throw Error('billing_usage_unavailable');
   return row;
 }

@@ -14,7 +14,9 @@ import { libraryRequest } from './products/orna/library.mjs';
 import {commercializationEnabled,cloudEntitlementsEnabled,isCommercialRoute,isPrelaunchPage,getEntitlements,getTrialStatus,activateTrial} from './products/orna/billing.mjs';
 import {reconcileCloudRetention,cloudAccess} from './products/orna/cloud-retention.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
-import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice } from './shared/auth/extension.mjs';
+import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice, admitExtension } from './shared/auth/extension.mjs';
+import {deviceManagementAsset} from './products/orna/device-ui.mjs';
+import {leasesEnabled,deviceDescription,listOnlineSessions,removeOnlineSession} from './products/orna/online-leases.mjs';
 import {profilePatch,passwordPatch,PROFILE_BODY_LIMIT} from './shared/auth/profile.mjs';
 const authPaths = new Set(['sign-up/email','sign-in/email','sign-out','get-session','verify-email','send-verification-email','request-password-reset','reset-password','update-user','change-password']);
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
@@ -137,7 +139,7 @@ async function handle(request,env,ctx) {
     headers.set('Cache-Control','no-store');headers.set('X-Robots-Tag','noindex, nofollow');
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   }
-  if(!path.startsWith('/api/'))return await liveBillingAsset(request,env)??env.ASSETS.fetch(request);
+  if(!path.startsWith('/api/'))return await deviceManagementAsset(request,env)??await liveBillingAsset(request,env)??env.ASSETS.fetch(request);
   if(path===paddleSandboxWebhook)return processSandboxWebhook(request,env);
   // Keep verified event delivery independent of the new-purchase release gate.
   if(path===liveWebhookPath){
@@ -203,14 +205,40 @@ async function handle(request,env,ctx) {
     if(!session?.user.emailVerified)return error(401,'sign_in_required');
     return json({redirect:await issueCode(env.AUTH_DB,input,session.session.id,env.ORNA_CRX_EXTENSION_ID)});
   }
+  // Console access is independent of extension quota, including when all slots are full.
+  if(path==='/api/products/orna/devices'){
+    if(!leasesEnabled(env))return error(404,'not_found');
+    if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
+    if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+    const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+    if(!user?.emailVerified)return error(401,'sign_in_required');
+    if(request.method==='GET')return json(await listOnlineSessions(env.AUTH_DB,user.id));
+    let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
+    if(Object.keys(input).length!==1||typeof input.device_id!=='string'||! /^[0-9a-f-]{36}$/i.test(input.device_id))return error(400,'invalid_request');
+    return await removeOnlineSession(env.AUTH_DB,user.id,input.device_id)?json({ok:true}):error(404,'not_found');
+  }
+  const lease=leasesEnabled(env),description=lease?deviceDescription(request.headers.get('user-agent')??'',request.headers.get('cf-connecting-ip')):null;
+  // Authenticate and atomically renew before any extension online service.
+  // Token issue/refresh/upgrade and logout have independent credential checks.
+  const authOperation=['token','upgrade','refresh','logout'].some(op=>path==='/api/orna/v1/account/'+op);
+  const pdfTicket=path.startsWith('/api/orna/v1/pdf/')&&path.endsWith('/content')&&!bearer(request);
+  if(lease&&path.startsWith('/api/orna/v1/')&&!authOperation&&!pdfTicket){
+    const admitted=await admitExtension(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID,Date.now(),description);
+    if(admitted?.error)return json(admitted,409);
+    if(!admitted)return error(401,'sign_in_required');
+  }
+  if(path==='/api/orna/v1/account/heartbeat'&&request.method==='POST'){
+    const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
+    return user?json({enabled:lease}):error(401,'sign_in_required');
+  }
   if(path==='/api/orna/v1/account/token'&&request.method==='POST'){
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-    const token=await exchangeCode(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID);return token?json(token):error(400,'invalid_grant');
+    const token=await exchangeCode(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID,Date.now(),description);return token?.error?json(token,409):token?json(token):error(400,'invalid_grant');
   }
   if(['upgrade','refresh'].some(op=>path==='/api/orna/v1/account/'+op)&&request.method==='POST'){
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-    const token=path.endsWith('/upgrade')?await upgradeDevice(env.AUTH_DB,bearer(request),input,env.ORNA_CRX_EXTENSION_ID):await refreshDevice(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID);
-    return token?json(token):error(400,'invalid_grant');
+    const token=path.endsWith('/upgrade')?await upgradeDevice(env.AUTH_DB,bearer(request),input,env.ORNA_CRX_EXTENSION_ID,Date.now(),description):await refreshDevice(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID,Date.now(),description);
+    return token?.error?json(token,409):token?json(token):error(400,'invalid_grant');
   }
   if(path==='/api/orna/v1/account/me'&&request.method==='GET'){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);return user?json({user}):error(401,'sign_in_required');
@@ -219,7 +247,7 @@ async function handle(request,env,ctx) {
     if(request.method!=='GET')return error(405,'method_not_allowed');
     const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
-    try{return json(await getBillingUsage(env.AUTH_DB,user.id));}catch{return error(503,'billing_usage_unavailable');}
+    try{return json(await getBillingUsage(env.AUTH_DB,user.id,lease));}catch{return error(503,'billing_usage_unavailable');}
   }
   if(path===liveCheckoutPath){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');

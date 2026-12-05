@@ -11,7 +11,7 @@ test('plan catalog is authoritative, immutable and explicit about decimal GB', (
   assert.deepEqual(Object.values(plans).map(p => p.monthly_price_usd_cents), [0, 500, 1000]);
   assert.deepEqual(Object.values(plans).map(p => p.limits.synced_records), [0, 1000, null]);
   assert.deepEqual(Object.values(plans).map(p => p.limits.storage_bytes), [0, 20_000_000_000, 100_000_000_000]);
-  assert.deepEqual(Object.values(plans).map(p => p.limits.devices), [0, 3, 10]);
+  assert.deepEqual(Object.values(plans).map(p => p.limits.devices), [1, 3, 10]);
   for (const plan of Object.values(plans)) {
     assert.equal(plan.limits.local_records, null);
     assert.ok(Object.isFrozen(plan) && Object.isFrozen(plan.capabilities) && Object.isFrozen(plan.limits));

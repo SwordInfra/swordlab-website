@@ -71,3 +71,25 @@
 .billing-dialog p { color:var(--muted); overflow-wrap:anywhere; }
 .billing-dialog .billing-actions { justify-content:flex-end; }
 @media(max-width:600px) { .billing-actions > button { flex:1 1 100%; } .billing-dialog .billing-actions > button { flex:1 1 auto; } }
+
+/* Device management: use the existing Console tokens and secondary buttons. */
+.device-summary{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.device-summary>div{display:grid;gap:6px}
+.device-summary>div>span,.device-usage p,.device-meta,.device-note{font-size:13px;color:var(--muted)}
+.device-summary strong{font-size:32px;line-height:1.2;letter-spacing:-.04em;color:var(--accent);font-variant-numeric:tabular-nums}
+.device-plan{border:1px solid var(--line-strong);background:var(--accent-soft);color:var(--accent);font-size:13px;font-weight:650;border-radius:8px;padding:5px 11px}
+.device-usage{margin:12px 0 20px}.device-usage p{margin:8px 0 0;text-align:right}
+.device-list{border-top:1px solid var(--line)}
+.device-row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:14px;padding:16px 0;border-bottom:1px solid var(--line)}
+.device-icon{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--accent-soft);color:var(--accent)}
+.device-icon svg{width:23px;height:23px}
+.device-info h3{font-size:15px;margin:0 0 5px;color:var(--ink);overflow-wrap:anywhere}
+.device-info p{margin:3px 0;overflow-wrap:anywhere}
+.device-ip{font-size:13px;font-variant-numeric:tabular-nums;color:var(--ink)}
+.device-remove{min-height:36px;padding:6px 14px;border-radius:9px;white-space:nowrap}
+.device-remove:hover{transform:none;background:var(--accent-soft)}
+.device-confirm-remove{color:var(--error);border-color:var(--error-line)}
+.device-confirm-remove:hover{background:var(--error-soft);border-color:var(--error);transform:none}
+.device-note{margin:16px 0 0}.device-empty{font-size:14px;text-align:center;padding:20px 0;color:var(--muted)}
+#device-message:empty{display:none}
+@media(max-width:600px){.device-row{grid-template-columns:36px minmax(0,1fr);gap:10px}.device-icon{width:36px;height:36px}.device-remove{grid-column:2;justify-self:start}.device-summary strong{font-size:26px}}
