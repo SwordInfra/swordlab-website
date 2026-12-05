@@ -15,6 +15,7 @@ import {commercializationEnabled,cloudEntitlementsEnabled,isCommercialRoute,isPr
 import {reconcileCloudRetention,cloudAccess} from './products/orna/cloud-retention.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice, admitExtension } from './shared/auth/extension.mjs';
+import {deviceManagementAsset} from './products/orna/device-ui.mjs';
 import {leasesEnabled,deviceDescription,listOnlineSessions,removeOnlineSession} from './products/orna/online-leases.mjs';
 import {profilePatch,passwordPatch,PROFILE_BODY_LIMIT} from './shared/auth/profile.mjs';
 const authPaths = new Set(['sign-up/email','sign-in/email','sign-out','get-session','verify-email','send-verification-email','request-password-reset','reset-password','update-user','change-password']);
@@ -138,7 +139,7 @@ async function handle(request,env,ctx) {
     headers.set('Cache-Control','no-store');headers.set('X-Robots-Tag','noindex, nofollow');
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   }
-  if(!path.startsWith('/api/'))return await liveBillingAsset(request,env)??env.ASSETS.fetch(request);
+  if(!path.startsWith('/api/'))return await deviceManagementAsset(request,env)??await liveBillingAsset(request,env)??env.ASSETS.fetch(request);
   if(path===paddleSandboxWebhook)return processSandboxWebhook(request,env);
   // Keep verified event delivery independent of the new-purchase release gate.
   if(path===liveWebhookPath){
@@ -216,7 +217,7 @@ async function handle(request,env,ctx) {
     if(Object.keys(input).length!==1||typeof input.device_id!=='string'||! /^[0-9a-f-]{36}$/i.test(input.device_id))return error(400,'invalid_request');
     return await removeOnlineSession(env.AUTH_DB,user.id,input.device_id)?json({ok:true}):error(404,'not_found');
   }
-  const lease=leasesEnabled(env),description=lease?deviceDescription(request.headers.get('user-agent')??''):null;
+  const lease=leasesEnabled(env),description=lease?deviceDescription(request.headers.get('user-agent')??'',request.headers.get('cf-connecting-ip')):null;
   // Authenticate and atomically renew before any extension online service.
   // Token issue/refresh/upgrade and logout have independent credential checks.
   const authOperation=['token','upgrade','refresh','logout'].some(op=>path==='/api/orna/v1/account/'+op);
@@ -236,7 +237,7 @@ async function handle(request,env,ctx) {
   }
   if(['upgrade','refresh'].some(op=>path==='/api/orna/v1/account/'+op)&&request.method==='POST'){
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-    const token=path.endsWith('/upgrade')?await upgradeDevice(env.AUTH_DB,bearer(request),input,env.ORNA_CRX_EXTENSION_ID,Date.now(),description):await refreshDevice(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID,Date.now(),lease);
+    const token=path.endsWith('/upgrade')?await upgradeDevice(env.AUTH_DB,bearer(request),input,env.ORNA_CRX_EXTENSION_ID,Date.now(),description):await refreshDevice(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID,Date.now(),description);
     return token?.error?json(token,409):token?json(token):error(400,'invalid_grant');
   }
   if(path==='/api/orna/v1/account/me'&&request.method==='GET'){

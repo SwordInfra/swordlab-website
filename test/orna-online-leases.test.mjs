@@ -20,7 +20,7 @@ test('online leases atomically admit logins, expire, renew, and release on revoc
     await db.prepare('INSERT INTO session(id,expiresAt,token,createdAt,updatedAt,userId) VALUES (?,?,?,?,?,?)').bind(user,expires,user,expires,expires,user).run();
     if(user!=='free')await db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES (?,'plus','active',?,?,0,?)").bind(user,now-1000,now+3600000,now).run();
   }
-  const req=(op,token,body)=>worker.fetch(new Request('https://swordlab.dev/api/orna/v1/account/'+op,{method:body===undefined?'GET':'POST',headers:{'user-agent':'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/158.0.0.0 Edg/158.0.0.0',...(token?{authorization:'Bearer '+token}:{}),...(body===undefined?{}:{'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)}),env,{});
+  const req=(op,token,body,ip='203.0.113.24')=>worker.fetch(new Request('https://swordlab.dev/api/orna/v1/account/'+op,{method:body===undefined?'GET':'POST',headers:{'cf-connecting-ip':ip,'user-agent':'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/158.0.0.0 Edg/158.0.0.0',...(token?{authorization:'Bearer '+token}:{}),...(body===undefined?{}:{'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)}),env,{});
   const login=async (user,version=2)=>{
    const verifier=randomToken(),redirect_uri='https://'+id+'.chromiumapp.org/swordlab';
    const auth={client_id:id,redirect_uri,state:randomToken(),code_challenge:await digest(verifier),code_challenge_method:'S256'};
@@ -50,7 +50,12 @@ test('online leases atomically admit logins, expire, renew, and release on revoc
   const list=await listOnlineSessions(db,'a');
   assert.equal(list.limit,3);
   assert.equal(list.devices.length,3);
-  assert.ok(list.devices.every(d=>d.browser==='edge'&&d.platform==='mac'));
+  assert.ok(list.devices.every(d=>d.browser==='edge'&&d.platform==='mac'&&d.ip==='203.0.113.24'));
+  await ok(await req('heartbeat',logged[1].access_token,{},'2001:db8::1'));
+  assert.equal((await listOnlineSessions(db,'a')).devices.find(d=>d.id===logged[1].device_id).ip,'2001:db8::1');
+  await ok(await req('heartbeat',logged[1].access_token,{},'invalid, 1.2.3.4'));
+  assert.equal((await listOnlineSessions(db,'a')).devices.find(d=>d.id===logged[1].device_id).ip,'2001:db8::1');
+  assert.equal(await count('a'),3,'network changes never consume another slot');
   assert.ok(!JSON.stringify(list).includes(logged[0].access_token));
   assert.equal(await removeOnlineSession(db,'b',logged[0].device_id),false);
   assert.equal(await removeOnlineSession(db,'a',logged[0].device_id),true);

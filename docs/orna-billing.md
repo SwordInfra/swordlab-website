@@ -108,14 +108,19 @@ sessions are not counted.
 - `POST /api/orna/v1/account/heartbeat` accepts an authenticated bearer
   and returns `{enabled:boolean}`; a 409 indicates admission failure.
 - `GET /api/products/orna/devices` returns the authenticated web account's
-  online sessions, limit, count and over-limit state.
+  online sessions, limit, count and over-limit state. The device list includes
+  browser, platform, sign-in and last-active times, and the most recent validated
+  IPv4/IPv6 address from Cloudflare CF-Connecting-IP. IP changes do not affect
+  admission; the account-scoped list stores no IP history.
   `POST /api/products/orna/devices` with `{device_id}` removes a session,
   checks same-origin and account ownership, and revokes access/refresh tokens.
   Session-scoped PDF tickets also require a current lease; direct signed R2
   URLs already issued remain valid until their expiry.
 
 Do not enable enforcement until extension heartbeat/error handling and the
-Console management page have been integrated and accepted. No historical
+Console management page have been integrated and accepted. The Console
+page uses existing secondary buttons and a confirmation dialog with an
+explicit destructive action; it refreshes the current list every 15 seconds. No historical
 device registration or fingerprint is retained.
 
 ### Free cloud access enforcement (phase 4)

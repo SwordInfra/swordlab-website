@@ -14,7 +14,7 @@ const activeSubscription=`<section class="settings-card billing-subscription" da
           <div id="billing-usage" hidden>
             <div class="billing-usage"><div><span>Cloud storage</span><span id="billing-storage-value"></span></div><progress id="billing-storage" aria-label="Cloud storage" max="1" value="0"></progress></div>
             <div class="billing-usage"><div><span>Synced records</span><span id="billing-records-value"></span></div><progress id="billing-records" aria-label="Synced records" max="1" value="0"></progress></div>
-            <div class="billing-usage"><div><span>Connected devices</span><span id="billing-devices-value"></span></div><progress id="billing-devices" aria-label="Connected devices" max="1" value="0"></progress></div>
+            <div class="billing-usage"><div><span>Online devices</span><span id="billing-devices-value"></span></div><progress id="billing-devices" aria-label="Online devices" max="1" value="0"></progress></div>
           </div>
           <p id="billing-usage-unavailable" hidden>Cloud usage is temporarily unavailable.</p>
           <div id="billing-purchase" class="billing-actions" hidden>
