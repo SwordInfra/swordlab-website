@@ -393,3 +393,15 @@ test('pricing keeps only its headline and plans', async () => {
   assert.match(html,/Your reading\. <em>Your choice\.<\/em>/);
   assert.equal((html.match(/class="billing-plan\b/g)||[]).length,3);
 });
+
+test('landing preview presents only the reading library, without a decorative outer frame', async () => {
+  for (const page of ['index.html', 'products/orna/index.html']) {
+    const html = await read(page);
+    assert.match(html, /class="hero-art" role="img" aria-label="[^"]+">\s*<div class="library-window preview-library" aria-hidden="true">/);
+    assert.doesNotMatch(html, /class="(?:panel-glow|art-label|art-index|art-footer)"/);
+  }
+  const css = await read('assets/site.css');
+  for (const [, rule] of css.matchAll(/\.hero-art\s*\{([^}]+)\}/g)) {
+    assert.doesNotMatch(rule, /(?:min-height|padding(?:-inline)?|border(?:-radius)?|background|box-shadow|overflow)\s*:/);
+  }
+});
