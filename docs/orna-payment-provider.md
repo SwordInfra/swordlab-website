@@ -642,12 +642,12 @@ scripts, custom callbacks, conditional JavaScript wrappers or customer
 parameters in this snippet. Both script tags appear in the HTML head.
 
 The response remains no-store and no-referrer. The canonical verification
-URL is query-free. As an application-side routing policy (not additional
-Paddle initialization configuration), standard UTM attribution queries
-are permitted, but other query keys are excluded. In particular Paddle
-documents that the `_ptxn` query parameter automatically opens Checkout;
-such URLs must remain outside this public marketing initialization and
-use the authenticated default payment link instead. URL fragments do
+URL is query-free. Ordinary query parameters, including unknown
+provider-defined parameters, must not remove the standard snippet:
+Retain email actions return customers to this page. The application
+excludes only the documented automatic Checkout parameter `_ptxn`
+(including encoded or case variants), which must instead use the
+authenticated default payment link. URL fragments do
 not reach the Worker; the official snippet itself is unchanged. Genuine
 Retain email action links and authenticated in-app installation remain
 separate end-to-end acceptance cases in #153. Do not treat the demo as
