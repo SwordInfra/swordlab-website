@@ -79,14 +79,14 @@ export async function testRetainVerification(browser,url){
    const response=await worker.fetch(new Request('https://swordlab.dev'+u.pathname+u.search),env,{});
    return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
   });
-  for(const path of ['/products/orna/pricing/','/products/orna/pricing/?_ptxn=txn_foreign',marketing+'?_ptxn=txn_foreign',marketing+'?anything=1']){
+  for(const path of ['/products/orna/pricing/','/products/orna/pricing/?_ptxn=txn_foreign',marketing+'?_ptxn=txn_foreign',marketing+'?anything=1',marketing+'?utm_source=chatgpt.com&_ptxn=txn_foreign',marketing+'?utm_fake=1']){
    await page.goto(url+path);
    assert.equal(await page.evaluate(()=>!!window.retainInit),false,path);
   }
   assert.equal(loads,0);
   await page.goto(url+marketing+'#_ptxn=txn_foreign');
-  assert.equal(await page.evaluate(()=>!!window.retainInit),false);
-  assert.equal(loads,1,'Literal SDK may load on a fragment URL, but must not initialize');
+  assert.equal(await page.evaluate(()=>window.retainInit?.token),'live_fixture');
+  assert.equal(loads,1,'The standard snippet initializes on the marketing document');
   await page.goto(url+'/products/orna/pricing/');
   await page.goto(url+marketing);
   await page.waitForFunction(()=>window.retainInit?.token==='live_fixture');
@@ -95,10 +95,15 @@ export async function testRetainVerification(browser,url){
   assert.deepEqual(await page.evaluate(()=>window.retainInit),{token:'live_fixture'});
   assert.equal(await page.evaluate(()=>window.sdkLocation),url+marketing);
   assert.equal(page.url(),url+marketing);
+  await page.goto(url+marketing+'?utm_source=chatgpt.com');
+  await page.waitForFunction(()=>window.retainInit?.token==='live_fixture');
+  assert.equal(loads,3);
+  assert.equal(await page.evaluate(()=>window.retainCount),1);
+  assert.equal(page.url(),url+marketing+'?utm_source=chatgpt.com');
   await page.goto(url+'/products/orna/pricing/');
   assert.equal(await page.locator('.billing-cta:disabled').count(),2);
   assert.equal(await page.evaluate(()=>!!window.retainInit),false);
-  assert.equal(loads,2);
+  assert.equal(loads,3);
   assert.deepEqual(apiCalls.filter(u=>u.includes('/billing/')),[]);
   assert.deepEqual(errors,[]);
  }finally{await page.close();}
