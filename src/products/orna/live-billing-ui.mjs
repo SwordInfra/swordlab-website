@@ -60,11 +60,12 @@ export function liveBillingPage(path,html){
   }
   return null;
 }
-// Retain's installation checker requires a normal public marketing page,
- // without query parameters, authentication or redirects. Do not initialize
- // Paddle.js on a transaction-bearing URL; keep the checkout gate separate.
+// Use the official public marketing snippet verbatim. The verifier URL is
+// canonical and query-free. Outside the SDK, allow normal UTM attribution
+// but keep transaction-bearing and other unrecognized URLs out of this route.
+const retainMarketingQuery=/^utm_(source|medium|campaign|term|content|id|source_platform|creative_format|marketing_tactic)$/;
 async function retainVerificationAsset(request,env,url){
-  if(request.method!=='GET'||url.origin!==(env.AUTH_ORIGIN||'https://swordlab.dev')||url.pathname!=='/products/orna/'||url.search)return null;
+  if(request.method!=='GET'||url.origin!==(env.AUTH_ORIGIN||'https://swordlab.dev')||url.pathname!=='/products/orna/'||![...url.searchParams.keys()].every(key=>retainMarketingQuery.test(key)))return null;
   let token;try{({token}=liveCheckoutOptions(env));}catch{return null;}
   const headers=new Headers(request.headers);
   headers.delete('if-none-match');headers.delete('if-modified-since');
@@ -74,15 +75,13 @@ async function retainVerificationAsset(request,env,url){
   const original=await response.text();
   const marker='</head>';
   if(original.split(marker).length!==2)return new Response('Verification unavailable',{status:503,headers:{'Cache-Control':'no-store'}});
-  // Keep the SDK URL and initialization visible in the original HTML:
-  // Paddle's installation checker may not execute dynamically loaded JS.
-  // Defer the external script so marketing content is not parser-blocked.
-  const snippet=`<script src="https://cdn.paddle.com/paddle/v2/paddle.js" defer referrerpolicy="no-referrer"></script>
-<script id="orna-retain-verification" type="text/javascript">
-document.addEventListener("DOMContentLoaded", () => {
-  if (location.pathname !== "/products/orna/" || location.search || location.hash || typeof window.Paddle?.Initialize !== "function") return;
-  try { Paddle.Initialize({ token: "${token}" }); } catch { /* Marketing content remains usable. */ }
-}, { once: true });
+  // Official Paddle.js public-facing initialization, with only the
+  // documented client-side token substituted. No additional JS wrapper.
+  const snippet=`<script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>
+<script type="text/javascript">
+  Paddle.Initialize({
+    token: "${token}",
+  });
 </script>
 `;
   const html=original.replace(marker,snippet+marker);

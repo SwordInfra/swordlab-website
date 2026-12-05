@@ -635,17 +635,23 @@ https://swordlab.dev/products/orna/
 
 Paddle's dashboard requires a marketing page other than checkout or
 pricing, with no redirects, query parameters or authentication. The
-Worker injects the official CDN script tag and an inline
-`Paddle.Initialize({ token: "live_..." })` snippet into the HTML head
-on this exact clean URL using the existing Live client-side token.
-Both are visible to the installation checker without JavaScript execution.
-The deferred SDK initializes after DOMContentLoaded without customer data. The response is no-store and no-referrer; the public
-page remains indexable. No temporary verification key is required.
-The server does not include the initializer on URLs with query
-parameters. The SDK may load on fragment URLs, but the browser
-refuses initialization on any query or fragment, including transaction
-links, before calling Paddle.Initialize. Actual Retain email
-action links must be validated separately in #153.
+Worker emits the exact standard script tag and initialization from
+Paddle's public-facing page instructions, replacing only the example
+token with the existing Live client-side token. There are no deferred
+scripts, custom callbacks, conditional JavaScript wrappers or customer
+parameters in this snippet. Both script tags appear in the HTML head.
+
+The response remains no-store and no-referrer. The canonical verification
+URL is query-free. As an application-side routing policy (not additional
+Paddle initialization configuration), standard UTM attribution queries
+are permitted, but other query keys are excluded. In particular Paddle
+documents that the `_ptxn` query parameter automatically opens Checkout;
+such URLs must remain outside this public marketing initialization and
+use the authenticated default payment link instead. URL fragments do
+not reach the Worker; the official snippet itself is unchanged. Genuine
+Retain email action links and authenticated in-app installation remain
+separate end-to-end acceptance cases in #153. Do not treat the demo as
+proof that dashboard validation or the full recovery lifecycle passed.
 
 Initialization is independent of the commercialization gate. No
 Checkout.open call, price IDs, customer IDs, API key or webhook signing
@@ -657,4 +663,4 @@ lock. The authenticated subscription console retains owner-bound
 customer initialization and payment-link validation. No real payment
 is needed for the installation checker.
 
-Reference: https://developer.paddle.com/paddle-js/about/include-paddlejs/#set-up-retain
+References: https://developer.paddle.com/paddle-js/about/include-paddlejs/#public-facing-pages and https://developer.paddle.com/build/transactions/default-payment-link/
