@@ -79,7 +79,7 @@ export async function testRetainVerification(browser,url){
    const response=await worker.fetch(new Request('https://swordlab.dev'+u.pathname+u.search),env,{});
    return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
   });
-  for(const path of ['/products/orna/pricing/','/products/orna/pricing/?_ptxn=txn_foreign',marketing+'?_ptxn=txn_foreign',marketing+'?anything=1',marketing+'?utm_source=chatgpt.com&_ptxn=txn_foreign',marketing+'?utm_fake=1']){
+  for(const path of ['/products/orna/pricing/','/products/orna/pricing/?_ptxn=txn_foreign',marketing+'?_ptxn=txn_foreign',marketing+'?utm_source=chatgpt.com&_ptxn=txn_foreign',marketing+'?%5Fptxn=txn_foreign',marketing+'?_PTXN=txn_foreign',marketing+'?_ptxn=']){
    await page.goto(url+path);
    assert.equal(await page.evaluate(()=>!!window.retainInit),false,path);
   }
@@ -100,10 +100,16 @@ export async function testRetainVerification(browser,url){
   assert.equal(loads,3);
   assert.equal(await page.evaluate(()=>window.retainCount),1);
   assert.equal(page.url(),url+marketing+'?utm_source=chatgpt.com');
+  for(const search of ['?cache_bust=1','?retain_check=anything','?anything=1']){
+   await page.goto(url+marketing+search);
+   await page.waitForFunction(()=>window.retainInit?.token==='live_fixture');
+   assert.equal(await page.evaluate(()=>window.retainCount),1);
+   assert.equal(page.url(),url+marketing+search);
+  }
   await page.goto(url+'/products/orna/pricing/');
   assert.equal(await page.locator('.billing-cta:disabled').count(),2);
   assert.equal(await page.evaluate(()=>!!window.retainInit),false);
-  assert.equal(loads,3);
+  assert.equal(loads,6);
   assert.deepEqual(apiCalls.filter(u=>u.includes('/billing/')),[]);
   assert.deepEqual(errors,[]);
  }finally{await page.close();}

@@ -24,7 +24,7 @@ test('live page transformation fails closed if expected prelaunch anchors are ab
  assert.equal(liveBillingPage(subscription,'<!doctype html><p>Unknown page</p>'),null);
 });
 
-test('Retain initializes on the public Orna marketing page without login, allows only known marketing query keys, and never initializes on pricing or checkout',async()=>{
+test('Retain initializes on the public Orna marketing page without login, preserves the snippet for ordinary and provider-defined query keys, and never initializes on pricing or checkout',async()=>{
  const env={...config,ORNA_COMMERCIALIZATION_ENABLED:'false',AUTH_DB:{prepare(){assert.fail('public marketing page must not access account DB');}},ASSETS:assets};
  const marketing='/products/orna/';
  const check=(path,override={},options={})=>worker.fetch(new Request(origin+path,options),{...env,...override},{});
@@ -35,7 +35,7 @@ test('Retain initializes on the public Orna marketing page without login, allows
  assert.match(html,/Paddle\.Initialize\(\{\s*token:\s*"live_fixture",\s*\}\);/);
  assert.doesNotMatch(html,/DOMContentLoaded|paddle\.js" defer/);
  assert.ok(html.indexOf("Paddle.Initialize(")<html.indexOf("</head>"));
- for(const search of ['?utm_source=chatgpt.com','?utm_medium=email&utm_campaign=launch']){
+ for(const search of ['?utm_source=chatgpt.com','?utm_medium=email&utm_campaign=launch','?cache_bust=1','?retain_check=anything','?anything=1','?utm_fake=1']){
   const tracked=await check(marketing+search);
   assert.equal(tracked.status,200);
   assert.equal(tracked.headers.get('cache-control'),'no-store');
@@ -43,7 +43,7 @@ test('Retain initializes on the public Orna marketing page without login, allows
  }
  assert.doesNotMatch(html,/Checkout\.open|data-client-token|src="\/assets\/orna-retain-verification\.js"/);
  assert.doesNotMatch(html,/pdl_live_apikey_fixture|fixture-live-signing-secret|pri_live_|ctm_|orna-live-billing\.js|checkout\/link/);
- for(const path of [pricing,subscription,install,marketing+'?_ptxn=txn_foreign',marketing+'?retain_check=anything',marketing+'?anything=1',marketing+'?utm_source=chatgpt.com&_ptxn=txn_foreign',marketing+'?utm_fake=1']){
+ for(const path of [pricing,subscription,install,marketing+'?_ptxn=txn_foreign',marketing+'?utm_source=chatgpt.com&_ptxn=txn_foreign',marketing+'?%5Fptxn=txn_foreign',marketing+'?_PTXN=txn_foreign',marketing+'?_ptxn=']){
   const normal=await check(path);assert.equal(normal.status,200,path);assert.doesNotMatch(await normal.text(),/Paddle\.Initialize|live_fixture/,path);
  }
  for(const override of [{PADDLE_LIVE_CLIENT_TOKEN:'test_fixture'},{PADDLE_LIVE_CLIENT_TOKEN:undefined},{PADDLE_LIVE_CLIENT_TOKEN:'live_fixture" onload="x'}]){

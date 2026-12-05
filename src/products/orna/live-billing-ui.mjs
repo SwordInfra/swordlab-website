@@ -60,12 +60,12 @@ export function liveBillingPage(path,html){
   }
   return null;
 }
-// Use the official public marketing snippet verbatim. The verifier URL is
-// canonical and query-free. Outside the SDK, allow normal UTM attribution
-// but keep transaction-bearing and other unrecognized URLs out of this route.
-const retainMarketingQuery=/^utm_(source|medium|campaign|term|content|id|source_platform|creative_format|marketing_tactic)$/;
+// Use the official public marketing snippet verbatim. Retain emails
+// return customers to this page; do not remove the snippet for unknown query
+// parameters. Only exclude the documented automatic Checkout transaction
+// parameter (including encoded and case variants) from this public route.
 async function retainVerificationAsset(request,env,url){
-  if(request.method!=='GET'||url.origin!==(env.AUTH_ORIGIN||'https://swordlab.dev')||url.pathname!=='/products/orna/'||![...url.searchParams.keys()].every(key=>retainMarketingQuery.test(key)))return null;
+  if(request.method!=='GET'||url.origin!==(env.AUTH_ORIGIN||'https://swordlab.dev')||url.pathname!=='/products/orna/'||[...url.searchParams.keys()].some(key=>key.toLowerCase()==='_ptxn'))return null;
   let token;try{({token}=liveCheckoutOptions(env));}catch{return null;}
   const headers=new Headers(request.headers);
   headers.delete('if-none-match');headers.delete('if-modified-since');
