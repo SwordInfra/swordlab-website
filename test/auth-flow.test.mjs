@@ -25,7 +25,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     return oldFetch(input,init);
   };
   try{
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0015_orna_paddle_sandbox.sql','0016_orna_paddle_sandbox_management.sql','0017_orna_progress_operation_time.sql','0018_orna_paddle_sandbox_downgrade.sql','0019_orna_library_field_times.sql','0020_orna_paddle_sandbox_reconcile.sql','0021_orna_cloud_retention.sql','0022_orna_paddle_live_checkout.sql','0023_orna_paddle_live_management.sql','0024_orna_paddle_live_recovery.sql','0025_orna_admin_grants.sql','0026_orna_paddle_live_resume.sql','0027_orna_paddle_live_adjustments.sql','0028_orna_pdf_upload_reservations.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0015_orna_paddle_sandbox.sql','0016_orna_paddle_sandbox_management.sql','0017_orna_progress_operation_time.sql','0018_orna_paddle_sandbox_downgrade.sql','0019_orna_library_field_times.sql','0020_orna_paddle_sandbox_reconcile.sql','0021_orna_cloud_retention.sql','0022_orna_paddle_live_checkout.sql','0023_orna_paddle_live_management.sql','0024_orna_paddle_live_recovery.sql','0025_orna_admin_grants.sql','0026_orna_paddle_live_resume.sql','0027_orna_paddle_live_adjustments.sql','0028_orna_pdf_upload_reservations.sql','0029_orna_online_leases.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -91,6 +91,24 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const usagePath='/api/products/orna/billing/v1/usage';
     assert.equal((await request(usagePath)).status,401);
     assert.deepEqual(await (await request(usagePath+'?user_id=other',undefined,{cookie})).json(),{storage_bytes:0,synced_records:0,devices:0});
+    const devicesPath='/api/products/orna/devices';
+    assert.equal((await request(devicesPath,undefined,{cookie})).status,404);
+    env.ORNA_DEVICE_LEASES_ENABLED='true';
+    const currentUser=(await session.clone().json()).user.id;
+    const deviceId=crypto.randomUUID(), deviceToken='d'.repeat(43), leaseNow=Date.now();
+    await db.prepare('INSERT INTO orna_device_session(id,user_id,client_id,refresh_hash,access_hash,access_expires_at,created_at,lease_expires_at,last_active_at,browser,platform) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+      .bind(deviceId,currentUser,id,await digest('r'.repeat(43)),await digest(deviceToken),leaseNow+3600000,leaseNow,leaseNow+180000,leaseNow,'edge','mac').run();
+    assert.equal((await request(devicesPath)).status,401);
+    const deviceList=await (await request(devicesPath,undefined,{cookie})).json();
+    assert.equal(deviceList.online,1);
+    assert.equal(deviceList.limit,1);
+    assert.equal(deviceList.devices[0].id,deviceId);
+    assert.equal((await (await request(usagePath,undefined,{cookie})).json()).devices,1);
+    assert.equal((await request(devicesPath,{device_id:deviceId},{cookie,origin:'https://evil.test'})).status,403);
+    assert.equal((await request(devicesPath,{device_id:deviceId},{cookie})).status,200);
+    assert.equal((await request('/api/orna/v1/account/me',undefined,{Authorization:'Bearer '+deviceToken})).status,401);
+    assert.equal((await (await request(devicesPath,undefined,{cookie})).json()).online,0);
+    env.ORNA_DEVICE_LEASES_ENABLED='false';
     const trialPath='/api/products/orna/billing/v1/trial';
     assert.equal((await request(trialPath)).status,401);
     const trialBefore=await request(trialPath,undefined,{cookie});

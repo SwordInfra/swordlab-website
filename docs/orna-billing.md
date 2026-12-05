@@ -55,9 +55,9 @@ Monthly USD price in integer cents; decimal GB = 1,000,000,000 bytes. This
 does not change the existing single-file upload limit (1 GiB). A null limit
 means no plan-defined limit, not unlimited infrastructure resources.
 
-| Plan | Price cents | Active synced records | PDF storage bytes | Devices |
+| Plan | Price cents | Active synced records | PDF storage bytes | Concurrent online devices |
 |---|---:|---:|---:|---:|
-| free | 0 | 0 | 0 | 0 |
+| free | 0 | 0 | 0 | 1 |
 | plus | 500 | 1000 | 20000000000 | 3 |
 | pro | 1000 | null | 100000000000 | 10 |
 
@@ -69,8 +69,9 @@ on the current device. Active records
 exclude categories and tombstones. Phase 4 implements the gated, atomic
 Plus active-record quota in the [library protocol](orna-library.md).
 Storage quota enforcement counts original PDF bytes only, as described below. A device
-is a registered browser-profile installation; phase 5 implements counting.
-The commercial release gate remains off.
+is an authenticated extension session with an unexpired online lease, not a physical
+machine, fingerprint or permanent installation ID. The independent device-enforcement
+gate remains off pending extension and Console integration.
 
 The additive capability fields `local_pdf_progress_sync` and
 `local_pdf_storage` distinguish page synchronization from archive access.
@@ -81,6 +82,41 @@ legacy behavior; current clients must support this contract before rollout.
 Downgrading to Plus retains existing local PDF archives but blocks new archive
 access; reading records, covers and page progress remain accessible. Previously
 issued direct R2 read URLs can remain usable until their signed expiry.
+
+### Concurrent online session quotas (phase 5)
+
+`ORNA_DEVICE_LEASES_ENABLED=true` enables admission independently of billing and
+Cloud Sync. Apply additive migration `0029_orna_online_leases.sql` first.
+The production flag is initially false. No existing session is deleted by the
+migration. Existing extension sessions acquire a lease on their next online request.
+Offline and unauthenticated local reading remains unlimited; website/Console
+sessions are not counted.
+
+- Free/Plus/Pro admit at most 1/3/10 new concurrent sessions respectively.
+  Token exchange and credential rotation acquire a slot atomically in D1.
+  Lease expiration is server time plus 180 seconds; authenticated API calls
+  and the extension heartbeat renew it. Proposed heartbeat interval: 60 seconds.
+- At capacity, new login or an expired session attempting to reacquire a slot
+  receives HTTP 409 `device_limit_reached`; no other session is evicted.
+  Legacy credentials must upgrade to a persistent session; an old client that
+  cannot upgrade receives `device_session_required`.
+- Logout or removal revokes the session; browser shutdown or network loss
+  releases its slot at expiry without deleting local or cloud reading data.
+  Existing active sessions may renew after a downgrade, but new leases are
+  denied until usage falls below the effective plan limit. This avoids silent
+  eviction. Final downgrade UX and timing require cross-repository acceptance.
+- `POST /api/orna/v1/account/heartbeat` accepts an authenticated bearer
+  and returns `{enabled:boolean}`; a 409 indicates admission failure.
+- `GET /api/products/orna/devices` returns the authenticated web account's
+  online sessions, limit, count and over-limit state.
+  `POST /api/products/orna/devices` with `{device_id}` removes a session,
+  checks same-origin and account ownership, and revokes access/refresh tokens.
+  Session-scoped PDF tickets also require a current lease; direct signed R2
+  URLs already issued remain valid until their expiry.
+
+Do not enable enforcement until extension heartbeat/error handling and the
+Console management page have been integrated and accepted. No historical
+device registration or fingerprint is retained.
 
 ### Free cloud access enforcement (phase 4)
 

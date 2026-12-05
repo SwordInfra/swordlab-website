@@ -1,3 +1,4 @@
+import {leaseCapacity,LEASE_TTL,leaseDenied,sessionRequired,renewOnlineLease} from '../../products/orna/online-leases.mjs';
 const base64url = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
 export const randomToken = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
 export const digest = async value => base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))));
@@ -43,7 +44,7 @@ export async function issueCode(db, input, sessionId, officialId, now = Date.now
   redirect.searchParams.set('code',code);redirect.searchParams.set('state',input.state);
   return redirect.href;
 }
-export async function exchangeCode(db, input, officialId, now=Date.now()) {
+export async function exchangeCode(db, input, officialId, now=Date.now(),lease=null) {
   if (!input || !approvedClient(input.client_id,officialId) || !validRedirect(input.client_id,input.redirect_uri) ||
       typeof input.code!=='string' || !tokenPattern.test(input.code) || typeof input.code_verifier!=='string' || !verifierPattern.test(input.code_verifier)) return null;
   const token = randomToken();
@@ -55,13 +56,15 @@ export async function exchangeCode(db, input, officialId, now=Date.now()) {
   if (!session) return null;
   const expiry = Math.min(now+7*86400000, new Date(session.expiresAt).getTime());
   if (!Number.isFinite(expiry) || expiry<=now) return null;
+  if(lease&&input.session_version!==2)return sessionRequired;
   if(input.session_version===2){
     const refresh=randomToken(),deviceId=crypto.randomUUID(),accessExpiry=now+ACCESS_TTL;
-    const created=await db.prepare(`INSERT INTO orna_device_session(id,user_id,client_id,refresh_hash,access_hash,access_expires_at,created_at)
-      SELECT ?,s.userId,?,?,?,?,? FROM session s JOIN user u ON u.id=s.userId
-      WHERE s.id=? AND s.expiresAt=? AND u.emailVerified=1 RETURNING id,user_id,access_expires_at`)
-      .bind(deviceId,input.client_id,await digest(refresh),await digest(token),accessExpiry,now,row.session_id,session.expiresAt).first();
-    return created?deviceResponse({...created,name:session.name,email:session.email},token,refresh):null;
+    const capacity=lease?leaseCapacity(session.userId,now):null;
+    const created=await db.prepare(`INSERT INTO orna_device_session(id,user_id,client_id,refresh_hash,access_hash,access_expires_at,created_at${lease?',lease_expires_at,last_active_at,browser,platform':''})
+      SELECT ?,s.userId,?,?,?,?,?${lease?',?,?,?,?':''} FROM session s JOIN user u ON u.id=s.userId
+      WHERE s.id=? AND s.expiresAt=? AND u.emailVerified=1 ${lease?'AND '+capacity.sql:''} RETURNING id,user_id,access_expires_at`)
+      .bind(deviceId,input.client_id,await digest(refresh),await digest(token),accessExpiry,now,...(lease?[now+LEASE_TTL,now,lease.browser,lease.platform]:[]),row.session_id,session.expiresAt,...(capacity?.args??[])).first();
+    return created?deviceResponse({...created,name:session.name,email:session.email},token,refresh):lease?leaseDenied:null;
   }
   await db.batch([
     db.prepare('DELETE FROM extension_session WHERE expires_at<=?').bind(now),
@@ -71,45 +74,62 @@ export async function exchangeCode(db, input, officialId, now=Date.now()) {
 }
 // Upgrade only a live legacy credential. An exact persisted client proposal
 // may be replayed after a lost response; a different proposal cannot attach.
-export async function upgradeDevice(db,token,input,officialId,now=Date.now()){
+export async function upgradeDevice(db,token,input,officialId,now=Date.now(),lease=null){
   if(!validToken(token)||!approvedClient(input?.client_id,officialId)||!proposed(input)||token===input.next_access_token||token===input.next_refresh_token)return null;
   const [legacy,access,refresh]=await Promise.all([digest(token),digest(input.next_access_token),digest(input.next_refresh_token)]);
   const read=()=>db.prepare(`SELECT d.*,u.name,u.email FROM orna_device_session d JOIN user u ON u.id=d.user_id
     WHERE d.legacy_hash=? AND d.client_id=? AND d.access_hash=? AND d.refresh_hash=? AND u.emailVerified=1`).bind(legacy,officialId,access,refresh).first();
-  const replay=await read();if(replay)return deviceResponse(replay,input.next_access_token,input.next_refresh_token);
-  const session=await db.prepare(`SELECT s.expiresAt FROM extension_session e JOIN session s ON s.id=e.session_id
+  const replay=await read();if(replay)return lease&&!await renewOnlineLease(db,replay.user_id,replay.id,now)?leaseDenied:deviceResponse(replay,input.next_access_token,input.next_refresh_token);
+  const session=await db.prepare(`SELECT s.expiresAt,s.userId FROM extension_session e JOIN session s ON s.id=e.session_id
     JOIN user u ON u.id=s.userId WHERE e.token_hash=? AND e.client_id=? AND e.expires_at>? AND u.emailVerified=1`).bind(legacy,officialId,now).first();
   if(!session||!(new Date(session.expiresAt).getTime()>now))return null;
+  const capacity=lease?leaseCapacity(session.userId,now):null;
   await db.batch([
-    db.prepare(`INSERT INTO orna_device_session(id,user_id,client_id,refresh_hash,access_hash,access_expires_at,legacy_hash,created_at)
-      SELECT ?,s.userId,e.client_id,?,?,?,?,? FROM extension_session e JOIN session s ON s.id=e.session_id JOIN user u ON u.id=s.userId
-      WHERE e.token_hash=? AND e.client_id=? AND e.expires_at>? AND s.expiresAt=? AND u.emailVerified=1 ON CONFLICT(legacy_hash) DO NOTHING`)
-      .bind(crypto.randomUUID(),refresh,access,now+ACCESS_TTL,legacy,now,legacy,officialId,now,session.expiresAt),
+    db.prepare(`INSERT INTO orna_device_session(id,user_id,client_id,refresh_hash,access_hash,access_expires_at,legacy_hash,created_at${lease?',lease_expires_at,last_active_at,browser,platform':''})
+      SELECT ?,s.userId,e.client_id,?,?,?,?,?${lease?',?,?,?,?':''} FROM extension_session e JOIN session s ON s.id=e.session_id JOIN user u ON u.id=s.userId
+      WHERE e.token_hash=? AND e.client_id=? AND e.expires_at>? AND s.expiresAt=? AND u.emailVerified=1 ${lease?'AND '+capacity.sql:''} ON CONFLICT(legacy_hash) DO NOTHING`)
+      .bind(crypto.randomUUID(),refresh,access,now+ACCESS_TTL,legacy,now,...(lease?[now+LEASE_TTL,now,lease.browser,lease.platform]:[]),legacy,officialId,now,session.expiresAt,...(capacity?.args??[])),
     db.prepare(`DELETE FROM extension_session WHERE token_hash=? AND EXISTS
       (SELECT 1 FROM orna_device_session WHERE legacy_hash=? AND refresh_hash=? AND access_hash=?)`).bind(legacy,legacy,refresh,access)
   ]);
-  const row=await read();return row?deviceResponse(row,input.next_access_token,input.next_refresh_token):null;
+  const row=await read();return row?deviceResponse(row,input.next_access_token,input.next_refresh_token):lease?leaseDenied:null;
 }
 // The client must durably persist both proposed secrets before sending. A CAS
 // rotates once; retry of exactly the same proposal returns the same credentials
 // and expiry, even after a long outage. Previous refresh alone is never valid.
-export async function refreshDevice(db,input,officialId,now=Date.now()){
+export async function refreshDevice(db,input,officialId,now=Date.now(),lease=false){
   if(!approvedClient(input?.client_id,officialId)||!validToken(input.refresh_token)||!proposed(input)||
     input.refresh_token===input.next_refresh_token||input.refresh_token===input.next_access_token)return null;
   const [old,access,refresh]=await Promise.all([digest(input.refresh_token),digest(input.next_access_token),digest(input.next_refresh_token)]);
+  const candidate=lease?await db.prepare('SELECT id,user_id FROM orna_device_session WHERE refresh_hash=? AND client_id=?').bind(old,officialId).first():null;
+  const capacity=candidate?leaseCapacity(candidate.user_id,now):null;
   const changed=await db.prepare(`UPDATE orna_device_session SET previous_refresh_hash=refresh_hash,
     previous_access_hash=access_hash,previous_access_expires_at=access_expires_at,
-    refresh_hash=?,access_hash=?,access_expires_at=? WHERE refresh_hash=? AND client_id=?
+    refresh_hash=?,access_hash=?,access_expires_at=?${lease?",lease_expires_at=?,last_active_at=?":""} WHERE refresh_hash=? AND client_id=?
+    ${lease?(capacity?"AND (lease_expires_at>? OR ("+capacity.sql+"))":"AND 0"):""}
     AND EXISTS (SELECT 1 FROM user WHERE id=orna_device_session.user_id AND emailVerified=1)
     AND access_hash NOT IN (?,?) AND (previous_access_hash IS NULL OR previous_access_hash NOT IN (?,?))
     AND (previous_refresh_hash IS NULL OR previous_refresh_hash NOT IN (?,?)) RETURNING id`)
-    .bind(refresh,access,now+ACCESS_TTL,old,officialId,access,refresh,access,refresh,access,refresh).first();
+    .bind(refresh,access,now+ACCESS_TTL,...(lease?[now+LEASE_TTL,now]:[]),old,officialId,...(capacity?[now,...capacity.args]:[]),access,refresh,access,refresh,access,refresh).first();
   const row=changed?await deviceRow(db,changed.id):await db.prepare(`SELECT d.*,u.name,u.email FROM orna_device_session d
     JOIN user u ON u.id=d.user_id WHERE previous_refresh_hash=? AND refresh_hash=? AND access_hash=? AND client_id=? AND u.emailVerified=1`)
     .bind(old,refresh,access,officialId).first();
   // A subsequent rotation or revocation racing this request must not return
   // credentials for a different generation.
-  return row?.refresh_hash===refresh&&row.access_hash===access?deviceResponse(row,input.next_access_token,input.next_refresh_token):null;
+  if(row?.refresh_hash===refresh&&row.access_hash===access){
+    if(lease&&!changed&&!await renewOnlineLease(db,row.user_id,row.id,now))return leaseDenied;
+    return deviceResponse(row,input.next_access_token,input.next_refresh_token);
+  }
+  // Distinguish a valid blocked refresh from malformed, stale or revoked credentials.
+  if(lease&&candidate){
+    const valid=await db.prepare(`SELECT 1 FROM orna_device_session d JOIN user u ON u.id=d.user_id
+      WHERE d.id=? AND d.refresh_hash=? AND u.emailVerified=1 AND d.access_hash NOT IN (?,?)
+      AND (d.previous_access_hash IS NULL OR d.previous_access_hash NOT IN (?,?))
+      AND (d.previous_refresh_hash IS NULL OR d.previous_refresh_hash NOT IN (?,?))`)
+      .bind(candidate.id,old,access,refresh,access,refresh,access,refresh).first();
+    if(valid)return leaseDenied;
+  }
+  return null;
 }
 export async function extensionPrincipal(db, token, officialId, now=Date.now()) {
   if (!validClientId(officialId) || !validToken(token)) return null;
@@ -126,6 +146,13 @@ async function principalRow(db,hash,officialId,now){
   if(!row||!approvedClient(row.client_id,officialId)||(!row.device_id&&!(new Date(row.expiresAt).getTime()>now)))return null;
   return row;
 }
+export async function admitExtension(db,token,officialId,now=Date.now(),description=null){
+  if(!validToken(token))return null;
+  const row=await principalRow(db,await digest(token),officialId,now);
+  if(!row)return null;
+  if(!row.device_id)return sessionRequired;
+  return await renewOnlineLease(db,row.id,row.device_id,now,description)?publicUser(row):leaseDenied;
+}
 export async function extensionPrincipalByHash(db,hash,officialId,now=Date.now()){
   const row=await principalRow(db,hash,officialId,now);return row?publicUser(row):null;
 }
@@ -136,11 +163,11 @@ export async function extensionSessionScope(db,token,officialId,now=Date.now()){
   const hash=await digest(token),row=await principalRow(db,hash,officialId,now);
   return row?(row.device_id?'device:'+row.device_id:hash):null;
 }
-export async function extensionPrincipalByScope(db,scope,officialId,now=Date.now()){
+export async function extensionPrincipalByScope(db,scope,officialId,now=Date.now(),lease=false){
   if(!validClientId(officialId)||typeof scope!=='string')return null;
-  if(!scope.startsWith('device:'))return extensionPrincipalByHash(db,scope,officialId,now);
+  if(!scope.startsWith('device:'))return lease?null:extensionPrincipalByHash(db,scope,officialId,now);
   const row=await deviceRow(db,scope.slice(7));
-  return row&&approvedClient(row.client_id,officialId)?publicUser(row):null;
+  return row&&approvedClient(row.client_id,officialId)&&(!lease||row.lease_expires_at>now)?publicUser(row):null;
 }
 export async function revokeExtension(db,token,input,officialId){
   const access=validToken(token)?await digest(token):null;

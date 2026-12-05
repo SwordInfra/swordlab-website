@@ -17,7 +17,7 @@ const plan=(id,price,records,bytes,devices,local)=>Object.freeze({
   })
 });
 export const plans=Object.freeze({
-  free:plan('free',0,0,0,0,false),
+  free:plan('free',0,0,0,1,false),
   plus:plan('plus',500,1000,20_000_000_000,3,false),
   pro:plan('pro',1000,null,100_000_000_000,10,true)
 });
