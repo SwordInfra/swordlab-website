@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {bindPaymentIdentity,reconcilePaymentEvent} from '../src/products/orna/payment-reconciliation.mjs';
-import {activateTrial} from '../src/products/orna/billing.mjs';
+import {activateTrial} from './orna-trial-fixture.mjs';
 import {retentionStatement,reconcileCloudRetention,retentionDeadline,CLOUD_RETENTION_MS,cloudAccess} from '../src/products/orna/cloud-retention.mjs';
 
 const DAY=86400000;

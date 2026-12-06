@@ -141,7 +141,7 @@ export async function testCommercialAccessWithoutCheckout(browser,url){
   await page.locator('#billing-details').waitFor({state:'visible'});
   assert.equal(await page.locator('#billing-plan').textContent(),'Orna Pro');
   assert.equal(await page.locator('#billing-price').textContent(),'Complimentary access');
-  assert.equal(await page.locator('#billing-usage').isVisible(),true);
+  assert.equal(await page.locator('#billing-usage').count(),0);
   for(const id of ['purchase','plus','pro','trial','pending','manage'])assert.equal(await page.locator('#billing-'+id).isVisible(),false,id);
   assert.deepEqual(payments,[]);assert.deepEqual(errors,[]);
  }finally{await page.close();}
@@ -175,10 +175,10 @@ export async function testAuthenticatedRetain(browser,url){
     return route.fulfill(owner?{json:{initialize:malformed?{token:'test_fixture',pwCustomer:{id:'ctm_owner'}}:linked?identity:null}}:{status:401,json:{error:'sign_in_required'}});
    }
    if(path==='/api/auth/get-session')return route.fulfill({json:owner?{user:{id:'test',name:'Reader',emailVerified:true}}:null});
-   if(path==='/api/products/orna/settings')return route.fulfill(owner?{json:{sync_mode:'off',sync_local_pdfs:false,store_online_pdfs:false,online_pdf_preference:'source',updated_at:100,providers:[{mode:'off',available:true},{mode:'orna_cloud',available:true}]}}:{status:401,json:{}});
+   if(path==='/api/products/orna/settings')return route.fulfill(owner?{json:{sync_mode:'off',sync_local_pdfs:false,store_online_pdfs:false,online_pdf_preference:'source',updated_at:100,capabilities:{cloud_sync:true,local_pdf_storage:true},providers:[{mode:'off',available:true},{mode:'orna_cloud',available:true}]}}:{status:401,json:{}});
    if(path==='/api/products/orna/devices')return route.fulfill(owner?{json:{plan:'pro',online:0,limit:10,devices:[]}}:{status:401,json:{}});
    if(path.endsWith('/billing/v1/trial'))return route.fulfill({json:{effective_plan:'pro',source:'admin_grant',admin_grant:{ends_at:Date.now()+86400000},eligible:false,subscription:null,entitlements:{limits:{storage_bytes:100000000000,synced_records:null,devices:10}}}});
-   if(path.endsWith('/billing/v1/usage'))return route.fulfill({json:{storage_bytes:0,synced_records:0,devices:0}});
+   if(path.endsWith('/billing/v1/cloud-usage'))return route.fulfill({json:{effective_plan:'pro',storage_bytes:0,synced_records:0,limits:{storage_bytes:100e9,synced_records:null},capabilities:{cloud_sync:true,local_pdf_storage:true},retention:{state:'eligible'}}});
    if(path.includes('/billing/')||route.request().method()!=='GET')payments.push(path);
    return route.fulfill({status:404,json:{}});
   });

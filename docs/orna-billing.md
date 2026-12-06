@@ -8,7 +8,7 @@ SwordLab account identity and Orna cloud settings remain independent.
 The rollout uses independent, fail-closed deployment flags:
 
 - `ORNA_COMMERCIALIZATION_ENABLED=true`: canonical customer entitlement and
-  subscription UI, usage, and explicit no-card trial activation.
+  subscription UI, usage, and automatic no-card trials.
 - `ORNA_CHECKOUT_ENABLED=true`: paid subscription purchase and interactive
   provider management. Requires commercialization and valid live credentials.
 
@@ -21,7 +21,7 @@ Existing accounts are grandfathered; newly registered accounts need an
 invitation. Pricing renders the normal Get Plus / Get Pro links without
 Coming soon. See [closed-beta signup](account.md#closed-beta-invitation-only-registration).
 The real Console shows Free/Plus/Pro, complimentary grants, trial status and
-usage even without Paddle credentials. The public trial is opt-in and has no
+usage even without Paddle credentials. New verified registrations receive an automatic trial with no
 automatic charge. Admin grants remain available through the existing protected
 user management interface; the obsolete preview navigation is removed.
 
@@ -183,7 +183,7 @@ account deletion. The migration is additive and creates no rows:
   identity and reconciliation history are future additive migrations.
 - orna_trials: one trial per user, started_at and ends_at in UTC epoch
   milliseconds; duration exactly 604800000 ms. A row records that an account
-  has consumed its trial. Activation is an authenticated idempotent
+  has consumed its trial. Automatic activation is a transactional registration
   operation; reading entitlements never creates rows.
 
 Subscription, trial and complimentary grant snapshots are read together in a D1 batch. A valid active paid period
@@ -210,42 +210,40 @@ capabilities), trial (status, started_at, ends_at), and subscription
 no-store. 404 when disabled, 401 unauthenticated, 405 wrong method, 403 wrong
 origin, 503 entitlements_unavailable when the database/state cannot be read.
 
-## Explicit Pro trial (phase 2)
+## Automatic Pro trial
+
+New accounts created after migration 0031 receive one seven-day Pro trial
+when their email is first verified. Registration and email verification are
+atomic with trial eligibility and entitlement creation. No card, Paddle
+transaction, or automatic subscription is required. Existing accounts are not
+backfilled. Any existing subscription snapshot prevents a new trial, and
+reverification never restarts a trial. Existing trials, paid entitlements and
+administrator grants retain their precedence.
 
 - GET /api/products/orna/billing/v1/trial (verified web session)
-- POST /api/products/orna/billing/v1/trial (same session and same-origin check)
 - GET /api/orna/v1/billing/trial (existing extension bearer token)
-- POST /api/orna/v1/billing/trial (same bearer token)
+- Legacy POST requests on either route accept the existing confirmation body
+  but never create or extend a trial. A missing trial returns 409; a present
+  trial returns its original snapshot. Status includes `eligible: false` and
+  an explanatory reason (automatic_trial_only, trial_used, subscription_exists,
+  or account_ineligible). Routes remain unavailable while commercialization is off.
 
-All four endpoints are unavailable (404) while the commercialization gate
-is off. Status reads, login, registration and installation never start a trial.
-Activation requires an explicit JSON body `{"confirm":true}`; account ID and
-timestamps are never supplied by the client. GET returns the same entitlement
-snapshot plus `eligible` and `reason` (null, trial_used, subscription_exists).
-A verified account with no trial and no subscription snapshot is eligible;
-existing and newly registered accounts follow the same rule. This is the
-proposed launch policy, subject to owner approval before the gate is enabled.
-Any subscription snapshot, including canceled/pending, blocks first-time
-activation (409); payment integration must preserve subscription history for
-eligibility. The account must still be verified when activation executes.
+Expiry uses the server clock and the exact end timestamp. With no other active
+entitlement the account returns to Free; retained cloud data follows the
+60-day retention policy. The 0031 migration must be applied before release;
+it marks only new accounts and seeds the retention journal when verified.
 
-The server clock starts a seven-day interval (604800000 ms). The D1 transaction
-conditionally inserts one row with the account primary key, then reads its
-entitlements. Concurrent requests or retries return the original interval,
-including after expiry, and cannot extend it. Active paid subscriptions take
-precedence. Expiry is evaluated at read time: absent active paid entitlement,
-the account resolves Free at the exact end timestamp. No payment method,
-checkout, automatic billing, cloud deletion or quota enforcement occurs here.
-The entitlement journal requires migrations 0021 and 0025 in addition to 0013. See [complimentary access](admin.md#complimentary-account-access).
-The existing-account transition belongs to phase 6. Physical expiry cleanup is deferred; this release must only enforce logical inaccessibility.
+## Console usage
 
-HTTP errors: 400 invalid consent/body, 401 unauthenticated, 403 invalid
-origin/ineligible account, 405 unsupported method, 409 existing subscription,
-503 unavailable. All responses are no-store.
-
-The public feature rollout permits explicit free trial activation, independent
-of paid checkout. Test the activation contract with isolated D1; production
-activation consumes the real account trial. See #106 for route inventory.
+Subscription shows the current plan, renewal or entitlement expiry, pending
+checkout, and payment controls only. The Cloud Sync page displays its own
+storage and synchronized record usage above a separate settings section.
+Free accounts have no zero-denominator meters. Retained data uses the real
+retention deadline, and unlimited records show a count without a progress
+bar. The device page owns its online-device meter and management list.
+GET /api/products/orna/billing/v1/cloud-usage returns account-scoped usage,
+effective plan, limits, capabilities and retention status; the older combined
+usage endpoint remains compatible.
 
 ## Deployment / rollback
 

@@ -110,18 +110,18 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await request(trialPath)).status,401);
     const trialBefore=await request(trialPath,undefined,{cookie});
     assert.equal(trialBefore.status,200);
-    assert.equal((await trialBefore.json()).eligible,true);
+    assert.equal((await trialBefore.json()).eligible,false);
     assert.equal((await request(trialPath,{confirm:true},{cookie,origin:'https://evil.test'})).status,403);
     assert.equal((await request(trialPath,{confirm:true,user_id:'other'},{cookie})).status,400);
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_trials').first()).n,0);
-    const activated=await request(trialPath,{confirm:true},{cookie});
-    assert.equal(activated.status,200,await activated.clone().text());
-    const trialResult=await activated.json();
-    assert.equal(trialResult.effective_plan,'pro');
-    const trialRetry=await request(trialPath,{confirm:true},{cookie});
-    assert.equal(trialRetry.status,200);
-    assert.equal((await trialRetry.json()).trial.started_at,trialResult.trial.started_at);
-    assert.equal((await (await request(billingPath,undefined,{cookie})).json()).effective_plan,'pro');
+    const deniedTrial=await request(trialPath,{confirm:true},{cookie});
+    assert.equal(deniedTrial.status,409);
+    assert.equal((await deniedTrial.json()).reason,'automatic_trial_only');
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_trials').first()).n,0);
+    const usage=await (await request('/api/products/orna/billing/v1/cloud-usage',undefined,{cookie})).json();
+    assert.equal(usage.effective_plan,'free');
+    assert.equal(usage.limits.storage_bytes,0);
+    assert.equal(usage.retention.state,'unentitled');
     env.ORNA_COMMERCIALIZATION_ENABLED='false';
     assert.equal((await request(trialPath,{confirm:true},{cookie})).status,404);
     assert.equal((await request(billingPath,undefined,{cookie})).status,404);
@@ -449,9 +449,21 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal(await (await request('/api/auth/get-session',undefined,{cookie:passwordCookie})).json(),null);
     assert.notEqual((await request('/api/auth/sign-in/email',{email:credentials.email,password:newPassword})).status,200);
     assert.equal((await request('/api/auth/sign-in/email',{email:credentials.email,password:finalPassword})).status,200);
+    // Apply the new-registration-only migration after exercising legacy accounts.
+    const autoTrialSql=(await readFile(new URL('../migrations/auth/0031_orna_automatic_trial.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
+    for(const stmt of autoTrialSql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
     const secondRegistration=await request('/api/auth/sign-up/email',{name:'Second Reader',email:'second@example.test',password:credentials.password,turnstileToken:'valid'});
     assert.equal(secondRegistration.status,200,await secondRegistration.clone().text());
     assert.equal(messages.at(-1).to,'second@example.test');
+    const secondAccount=await db.prepare("SELECT id FROM user WHERE email='second@example.test'").first();
+    assert.equal(await db.prepare('SELECT * FROM orna_trials WHERE user_id=?').bind(secondAccount.id).first(),null);
+    const secondVerification=messages.at(-1).text.match(/https:\/\/[^\s]+/)[0];
+    assert.equal((await worker.fetch(new Request(secondVerification),env,ctx)).status,302);
+    const autoTrial=await db.prepare('SELECT * FROM orna_trials WHERE user_id=?').bind(secondAccount.id).first();
+    assert.equal(autoTrial.ends_at-autoTrial.started_at,604800000);
+    assert.equal((await db.prepare('SELECT eligible_until FROM orna_cloud_retention WHERE user_id=?').bind(secondAccount.id).first()).eligible_until,autoTrial.ends_at);
+    await Promise.all(tasks);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_trials').first()).n,1);
 
   }finally{globalThis.fetch=oldFetch;await mf.dispose();}
 });

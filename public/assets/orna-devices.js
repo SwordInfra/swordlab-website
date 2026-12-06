@@ -20,6 +20,7 @@ function render(data){
   $('device-content').hidden=false;
   setCopy($('device-count'),'{0} / {1}',data.online,data.limit);
   $('device-plan').textContent={free:'Free',plus:'Plus',pro:'Pro'}[data.plan]||'';
+  $('device-progress').classList.toggle('quota-full',data.online>=data.limit);$('device-capacity').classList.toggle('quota-full',data.online>=data.limit);
   $('device-progress').max=data.limit;$('device-progress').value=Math.min(data.online,data.limit);
   if(data.online>=data.limit)setCopy($('device-capacity'),data.online>data.limit?'Above device limit':'Device limit reached');
   else setCopy($('device-capacity'),'{0} available slots',data.limit-data.online);

@@ -39,9 +39,9 @@ illustrative and have no billing backend.
 The approved draft is USD $0/$5/$10 monthly, Plus 20 GB / 1,000 synced records /
 3 devices; Pro 100 GB / unlimited synced records / 10 devices plus local PDF
 cloud sync and progress. Free is local-only and never requires an account.
-A new eligible account may explicitly start a seven-day Pro trial, without a
+A new verified account automatically receives a seven-day Pro trial, without a
 card or automatic billing; on expiration without a paid plan return to Free,
-with a planned 30-day cloud retention window.
+with a 60-day cloud retention window.
 
 Before public launch, connect authoritative subscription, trial, quota,
 downgrade, retention and device APIs, localize the strings, enforce entitlements
