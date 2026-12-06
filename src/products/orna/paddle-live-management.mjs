@@ -1,4 +1,4 @@
-import {commercializationEnabled,getEntitlements} from './billing.mjs';
+import {checkoutEnabled,getEntitlements} from './billing.mjs';
 import {liveConfiguration,readLivePrice} from './paddle-live.mjs';
 import {liveProviderRequest,normalizeLiveSubscription,readLiveCurrent} from './paddle-live-checkout.mjs';
 import {reconcilePaymentEvent} from './payment-reconciliation.mjs';
@@ -6,7 +6,7 @@ export const liveManagementPath='/api/products/orna/billing/v1/subscription/';
 const provider='paddle_live';
 const ready=env=>!!env.AUTH_DB&&liveConfiguration(env).ready;
 const id=(value,prefix)=>typeof value==='string'&&value.startsWith(prefix+'_')&&/^[A-Za-z0-9_]{4,100}$/.test(value);
-const enabled=env=>{if(!commercializationEnabled(env))throw Error('live_management_disabled');if(!ready(env))throw Error('live_configuration');};
+const enabled=env=>{if(!checkoutEnabled(env))throw Error('live_management_disabled');if(!ready(env))throw Error('live_configuration');};
 async function bound(env,user){
   if(!ready(env))throw Error('live_configuration');
   const link=await env.AUTH_DB.prepare('SELECT provider,customer_id,subscription_id FROM orna_payment_identities WHERE user_id=? AND provider=?').bind(user,provider).first();
