@@ -6,6 +6,7 @@ import {testInvitations} from './account-invitations-browser-test.mjs';
 import {testPublicBilling} from './orna-public-billing-browser-test.mjs';
 import {testConsoleLayout} from './orna-console-layout-browser-test.mjs';
 import {testLiveBilling} from './orna-live-billing-browser-test.mjs';
+import {testBillingStateMatrix} from './orna-billing-state-browser-test.mjs';
 import {testSiteLocales} from './i18n-browser-test.mjs';
 import {testCrxWizard} from './crx-wizard-browser-test.mjs';
 import {testPaddleCheckout,testPaddleManagement} from './paddle-browser-test.mjs';
@@ -771,6 +772,7 @@ try {
   await testInvitations(browser,url);
   await testPublicBilling(browser,url);
   await testLiveBilling(browser,url);
+  await testBillingStateMatrix(browser,url);
   await testConsoleLayout(browser,url);
   await testCrxWizard(browser,url);
   await testPaddleCheckout(browser);
