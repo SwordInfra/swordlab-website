@@ -13,7 +13,7 @@ test('online leases atomically admit logins, expire, renew, and release on revoc
     const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
     for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
   };
-  for(const name of ['0001_auth','0002_extension','0004_orna_settings','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0021_orna_cloud_retention','0023_orna_paddle_live_management','0025_orna_admin_grants'])await migrate(name);
+  for(const name of ['0001_auth','0002_extension','0004_orna_settings','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0021_orna_cloud_retention','0023_orna_paddle_live_management','0025_orna_admin_grants','0029_orna_online_leases'])await migrate(name);
   const env={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:id,BETTER_AUTH_SECRET:'s'.repeat(48)};
   for(const user of ['a','b','free']){
     await db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();
@@ -29,17 +29,16 @@ test('online leases atomically admit logins, expire, renew, and release on revoc
   };
   const ok=async r=>{assert.equal(r.status,200,await r.clone().text());return r.json();};
   const count=async user=>(await db.prepare('SELECT COUNT(*) AS n FROM orna_device_session WHERE user_id=? AND lease_expires_at>?').bind(user,Date.now()).first()).n;
-  // A predeployment session may exist without a lease, and the staged gate is off.
-  const pre=await ok(await login('a'));
-  assert.equal((await req('me',pre.access_token)).status,200);
-  try{await migrate('0029_orna_online_leases');}catch(e){if(e.code!=='ENOENT')throw e;}
-  env.ORNA_DEVICE_LEASES_ENABLED='true';
+  // Previously persisted credentials without a lease must compete for a slot.
+  const pre={access_token:randomToken(),device_id:crypto.randomUUID()};
+  await db.prepare('INSERT INTO orna_device_session(id,user_id,client_id,refresh_hash,access_hash,access_expires_at,created_at) VALUES (?,?,?,?,?,?,?)')
+    .bind(pre.device_id,'a',id,await digest(randomToken()),await digest(pre.access_token),now+3600000,now).run();
   const attempts=await Promise.all(Array.from({length:5},()=>login('a')));
   assert.deepEqual(attempts.map(r=>r.status).sort(),[200,200,200,409,409]);
   const logged=await Promise.all(attempts.filter(r=>r.ok).map(r=>r.json()));
   for(const r of attempts.filter(r=>!r.ok))assert.equal((await r.json()).error,'device_limit_reached');
   assert.equal(await count('a'),3);
-  assert.equal((await req('me',pre.access_token)).status,409,'pre-gate session cannot bypass full quota');
+  assert.equal((await req('me',pre.access_token)).status,409,'unleased session cannot bypass full quota');
   const free=await ok(await login('free'));
   assert.equal((await login('free')).status,409);
   assert.equal(await count('free'),1);
@@ -68,7 +67,7 @@ test('online leases atomically admit logins, expire, renew, and release on revoc
   const before=(await db.prepare('SELECT lease_expires_at FROM orna_device_session WHERE id=?').bind(logged[1].device_id).first()).lease_expires_at;
   await db.prepare('UPDATE orna_device_session SET lease_expires_at=? WHERE id=?').bind(Date.now()-1,logged[1].device_id).run();
   assert.equal(await count('a'),2);
-  assert.equal(await extensionPrincipalByScope(db,'device:'+logged[1].device_id,id,Date.now(),true),null);
+  assert.equal(await extensionPrincipalByScope(db,'device:'+logged[1].device_id,id,Date.now()),null);
   assert.equal((await login('a')).status,200);
   assert.equal((await req('heartbeat',logged[1].access_token,{})).status,409);
   assert.equal((await req('refresh',null,{client_id:id,refresh_token:logged[1].refresh_token,next_access_token:randomToken(),next_refresh_token:randomToken()})).status,409);
@@ -87,8 +86,8 @@ test('online leases atomically admit logins, expire, renew, and release on revoc
   assert.equal((await login('a')).status,409);
   assert.equal((await req('heartbeat',pre.access_token,{})).status,200,'existing live lease not silently evicted');
   assert.equal(await count('a'),10);
-  env.ORNA_DEVICE_LEASES_ENABLED='false';
-  assert.equal((await login('a')).status,200,'rollback preserves legacy login');
+  env.ORNA_COMMERCIALIZATION_ENABLED='false';env.ORNA_CHECKOUT_ENABLED='false';
+  assert.equal((await login('a')).status,409,'commercial switches cannot disable admission');
   assert.equal((await req('me',other.access_token)).status,200);
  }finally{await mf.dispose();}
 });

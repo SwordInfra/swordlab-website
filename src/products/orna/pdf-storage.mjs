@@ -1,4 +1,3 @@
-import {leasesEnabled} from './online-leases.mjs';
 import {SignJWT,jwtVerify} from 'jose';
 import {cloudAccess,cloudAccessCondition} from './cloud-retention.mjs';
 import {cloudEntitlementsEnabled,effectivePlanSql,getEntitlements} from './billing.mjs';
@@ -251,7 +250,7 @@ async function ticketUser(env,request,key){
   try{
     const {payload}=await jwtVerify(ticket,ticketKey(env.BETTER_AUTH_SECRET),{algorithms:['HS256'],issuer:'swordlab-orna-pdf',audience:'orna-pdf-reader'});
     if(payload.key!==key||typeof payload.session!=='string')return null;
-    const user=await extensionPrincipalByScope(env.AUTH_DB,payload.session,env.ORNA_CRX_EXTENSION_ID,Date.now(),leasesEnabled(env));
+    const user=await extensionPrincipalByScope(env.AUTH_DB,payload.session,env.ORNA_CRX_EXTENSION_ID,Date.now());
     return user?.id===payload.sub?user:null;
   }catch{return null;}
 }

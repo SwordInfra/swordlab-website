@@ -1,3 +1,4 @@
+import {seedDevice} from './device-session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -14,7 +15,7 @@ test('trial activation is explicit, atomic, single use, server-clock based and n
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'trial'},compatibilityDate:'2026-10-26'}));
   try {
     const db=await mf.getD1Database('AUTH_DB');
-    for(const file of ['0001_auth.sql','0002_extension.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0021_orna_cloud_retention.sql','0025_orna_admin_grants.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0021_orna_cloud_retention.sql','0023_orna_paddle_live_management.sql','0025_orna_admin_grants.sql','0029_orna_online_leases.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -25,10 +26,10 @@ test('trial activation is explicit, atomic, single use, server-clock based and n
       const created=new Date(id==='a'?now-365*86400000:Date.now()).toISOString();
       await db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,?,?,?)').bind(id,id,id+'@example.test',verified,created,created).run();
       await db.prepare('INSERT INTO session(id,expiresAt,token,createdAt,updatedAt,userId) VALUES (?,?,?,?,?,?)').bind(id,expires,id,created,created,id).run();
-      await db.prepare('INSERT INTO extension_session VALUES (?,?,?,?)').bind(await digest(id.repeat(43)),env.ORNA_CRX_EXTENSION_ID,id,Date.now()+3600000).run();
+      await seedDevice(db,id.repeat(43),env.ORNA_CRX_EXTENSION_ID,id,Date.now()+3600000);
     }
     const row=id=>db.prepare('SELECT * FROM orna_trials WHERE user_id=?').bind(id).first();
-    const sub=async(id,status,start,end)=>db.prepare("INSERT INTO orna_subscriptions VALUES (?,'plus',?,?,?,?,?)").bind(id,status,start,end,0,now).run();
+    const sub=async(id,status,start,end)=>db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES (?,'plus',?,?,?,?,?)").bind(id,status,start,end,0,now).run();
     const request=(path,user='a',method='GET',body,headers={},host=origin)=>worker.fetch(new Request(host+path,{method,headers:{...(user?{authorization:'Bearer '+user.repeat(43)}:{}),...(body!==undefined?{'content-type':'application/json'}:{}),...headers},...(body!==undefined?{body:JSON.stringify(body)}:{})}),env,{});
     const status=await getTrialStatus(db,'a',now);
     assert.equal(status.eligible,true);

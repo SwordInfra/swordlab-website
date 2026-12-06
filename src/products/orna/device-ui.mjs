@@ -1,4 +1,3 @@
-import {leasesEnabled} from './online-leases.mjs';
 const root='/console/orna/devices';
 const script='<script type="module" src="/assets/orna-coming-soon.js"></script>';
 const panel=`<section class="settings-card billing-subscription" aria-label="Devices" data-online-devices>
@@ -18,7 +17,7 @@ const panel=`<section class="settings-card billing-subscription" aria-label="Dev
 </dialog>`;
 export async function deviceManagementAsset(request,env){
   const url=new URL(request.url);
-  if(!leasesEnabled(env)||request.method!=='GET'||url.origin!==(env.AUTH_ORIGIN||'https://swordlab.dev')||!env.AUTH_DB||!(env.BETTER_AUTH_SECRET?.length>=32)||![root,root+'/',root+'/index.html'].includes(url.pathname))return null;
+  if(request.method!=='GET'||url.origin!==(env.AUTH_ORIGIN||'https://swordlab.dev')||!env.AUTH_DB||!(env.BETTER_AUTH_SECRET?.length>=32)||![root,root+'/',root+'/index.html'].includes(url.pathname))return null;
   const headers=new Headers(request.headers);headers.delete('if-none-match');headers.delete('if-modified-since');
   const res=await env.ASSETS.fetch(new Request(request,{headers}));
   if(res.status!==200||!res.headers.get('content-type')?.includes('text/html'))return res;

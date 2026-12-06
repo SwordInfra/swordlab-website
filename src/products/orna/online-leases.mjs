@@ -1,6 +1,5 @@
 import {effectivePlanSql,plans} from './billing.mjs';
 export const LEASE_TTL=180000;
-export const leasesEnabled=env=>env?.ORNA_DEVICE_LEASES_ENABLED==='true';
 export const leaseDenied=Object.freeze({error:'device_limit_reached'});
 export const sessionRequired=Object.freeze({error:'device_session_required'});
 export const leaseCapacity=(userId,now)=>({
