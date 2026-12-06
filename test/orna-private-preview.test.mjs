@@ -1,44 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {generateKeyPair,exportJWK,SignJWT} from 'jose';
 import worker from '../src/index.mjs';
-import {privatePreviewRequest, previewBase} from '../src/products/orna/private-preview.mjs';
-const asset=async path=>new Response(await readFile(new URL('../public'+path+'index.html',import.meta.url),'utf8'));
-const env={ASSETS:{fetch:async request=>asset(new URL(request.url).pathname)}};
-const req=(path,method='GET')=>new Request('https://swordlab.dev'+path,{method});
-const page=async path=>{
-  const response=await privatePreviewRequest(req(path),env);
-  assert.equal(response.status,200);
-  assert.equal(response.headers.get('cache-control'),'private, no-store');
-  assert.match(response.headers.get('x-robots-tag'),/noindex/);
-  return response.text();
-};
-test('preview pages and CSS render only from private server routes; commercial actions are inert',async()=>{
-  const hub=await page(previewBase);
-  for(const name of ['pricing','install','subscription']) assert.ok(hub.includes(previewBase+name+'/'));
-  const pricing=await page(previewBase+'pricing/');
-  assert.match(pricing,/\$5/);
-  assert.match(pricing,/<button[^>]*disabled[^>]*>Get Pro/);
-  assert.match(pricing,/href="\/admin\/orna\/preview\/install\/"/);
-  const install=await page(previewBase+'install/');
-  assert.match(install,/7 days of Orna Pro/);
-  assert.doesNotMatch(install,/src="\/assets\/orna-crx-install/);
-  const subscription=await page(previewBase+'subscription/');
-  assert.match(subscription,/Preview plan/);
-  assert.match(subscription,/data-preview-usage/);
-  assert.match(subscription,/disabled>Manage plan/);
-  assert.doesNotMatch(subscription,/6\.4 \/ 20 GB|328 \/ 1,000/);
-  const css=await page(previewBase+'billing.css');
-  assert.match(css,/\.billing-plan/);
-  assert.equal((await privatePreviewRequest(req(previewBase+'pricing/','POST'),env)).status,405);
-  assert.equal((await privatePreviewRequest(req(previewBase+'unknown/'),env)).status,404);
-});
-test('without Access, commercial preview cannot read public assets or database',async()=>{
-  const inaccessible={AUTH_DB:{prepare(){throw Error('must not read');}},ADMIN_ACCESS_TEAM_DOMAIN:'https://example.cloudflareaccess.com',ADMIN_ACCESS_AUD:'a'.repeat(64),ASSETS:{fetch(){throw Error('must not read');}}};
-  for(const path of [previewBase,previewBase+'pricing/',previewBase+'install/',previewBase+'subscription/',previewBase+'billing.css',previewBase+'usage']){
-    const r=await worker.fetch(req(path),inaccessible,{});
-    assert.equal(r.status,403,path);
+
+const root='/admin/orna/preview/';
+const origin='https://swordlab.dev';
+test('retired previews fail closed; only the separate Access-protected Paddle sandbox survives',async()=>{
+ const env={AUTH_DB:{prepare(){assert.fail('retired preview must not read the database');}},ASSETS:{fetch(){assert.fail('retired preview must not fetch assets');}},ADMIN_ACCESS_TEAM_DOMAIN:'https://retired-preview.cloudflareaccess.com',ADMIN_ACCESS_AUD:'a'.repeat(64)};
+ const oldFetch=globalThis.fetch;
+ const {publicKey,privateKey}=await generateKeyPair('RS256');
+ const jwk={...await exportJWK(publicKey),kid:'retired',alg:'RS256',use:'sig'};
+ globalThis.fetch=async(input,init)=>String(input)===env.ADMIN_ACCESS_TEAM_DOMAIN+'/cdn-cgi/access/certs'?Response.json({keys:[jwk]}):oldFetch(input,init);
+ try{
+  const token=await new SignJWT({}).setProtectedHeader({alg:'RS256',kid:'retired'}).setIssuer(env.ADMIN_ACCESS_TEAM_DOMAIN).setAudience(env.ADMIN_ACCESS_AUD).setSubject('operator').setIssuedAt().setExpirationTime('5m').sign(privateKey);
+  const request=(path,method='GET',authorized=false,host=origin)=>worker.fetch(new Request(host+path,{method,headers:authorized?{'cf-access-jwt-assertion':token}:{}}),env,{});
+  for(const path of [root.slice(0,-1),root,root+'pricing/',root+'install/',root+'subscription/?user_id=other',root+'billing.css',root+'unknown/']){
+   assert.equal((await request(path)).status,403,path);
+   for(const method of ['GET','HEAD','POST']){
+    const response=await request(path,method,true);
+    assert.equal(response.status,404,path+' '+method);
+    assert.match(response.headers.get('cache-control'),/no-store/);
+   }
   }
-  const wrongHost=await worker.fetch(new Request('https://preview.example.test'+previewBase),inaccessible,{});
-  assert.equal(wrongHost.status,403);
+  assert.equal((await request(root,'GET',true,'https://preview.example.test')).status,403);
+  assert.equal((await request(root+'paddle/')).status,403);
+  const sandbox=await request(root+'paddle/','GET',true);
+  assert.equal(sandbox.status,200);
+  assert.match(sandbox.headers.get('cache-control'),/no-store/);
+  assert.equal((await request(root+'paddle/status','GET',true)).status,401);
+ }finally{globalThis.fetch=oldFetch;}
 });

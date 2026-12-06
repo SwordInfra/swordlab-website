@@ -2,7 +2,6 @@ import {inviteRequired,claimInvitation,issueInvitation,listInvitations,revokeInv
 import brandAssets,{fixturePage} from './brand-assets.mjs';
 import {crxInstallRelease} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
-import {privatePreviewRequest,previewBase} from './products/orna/private-preview.mjs';
 import {paddleSandboxBase,paddleSandboxWebhook,sandboxPageRequest,processSandboxWebhook,reconcileSandboxSubscriptions} from './products/orna/paddle-sandbox.mjs';
 import {liveWebhookPath,liveCheckoutPath,liveWebhookRequest,liveCheckoutStatus,createLiveCheckout,processLiveEvents,scanLiveAdjustments,recoverLiveCheckout,abandonLiveCheckout,resolveLivePaymentLink} from './products/orna/paddle-live-checkout.mjs';
 import {liveManagementPath,createLivePortal,cancelLiveSubscription,resumeLiveSubscription,syncLiveSubscription,reconcileLiveSubscriptions,previewLivePlanChange,applyLivePlanChange} from './products/orna/paddle-live-management.mjs';
@@ -141,16 +140,10 @@ async function handle(request,env,ctx) {
       const session=env.BETTER_AUTH_SECRET?.length>=32?await createAuth(env,origin,ctx).api.getSession({headers:request.headers}):null;
       return sandboxPageRequest(request,env,session?.user.emailVerified?session.user.id:null);
     }
-    if(path===previewBase.slice(0,-1)||path.startsWith(previewBase)){
-      // Only the verified Access administrator can reach the preview. A
-      // separate verified SwordLab session is required for personal usage.
-      let userId=null;
-      if(path===previewBase+'subscription/'&&['GET','HEAD'].includes(request.method)&&env.BETTER_AUTH_SECRET?.length>=32){
-        const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
-        if(session?.user.emailVerified)userId=session.user.id;
-      }
-      return privatePreviewRequest(request,env,userId);
-    }
+    // The design-only commercial previews are retired. Never let their
+    // former URLs fall through to the static asset handler. The independently
+    // protected Paddle sandbox above remains available for payment acceptance.
+    if(path==='/admin/orna/preview'||path.startsWith('/admin/orna/preview/'))return error(404,'not_found');
     if(!['GET','HEAD'].includes(request.method))return error(405,'method_not_allowed');
     if(path==='/admin'||path==='/admin/')return new Response(null,{status:302,headers:{Location:'/admin/orna/','Cache-Control':'no-store'}});
     const response=await env.ASSETS.fetch(request);
