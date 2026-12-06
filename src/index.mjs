@@ -6,13 +6,13 @@ import {paddleSandboxBase,paddleSandboxWebhook,sandboxPageRequest,processSandbox
 import {liveWebhookPath,liveCheckoutPath,liveWebhookRequest,liveCheckoutStatus,createLiveCheckout,processLiveEvents,scanLiveAdjustments,recoverLiveCheckout,abandonLiveCheckout,resolveLivePaymentLink} from './products/orna/paddle-live-checkout.mjs';
 import {liveManagementPath,createLivePortal,cancelLiveSubscription,resumeLiveSubscription,syncLiveSubscription,reconcileLiveSubscriptions,previewLivePlanChange,applyLivePlanChange} from './products/orna/paddle-live-management.mjs';
 import {liveRetainInitialization} from './products/orna/paddle-live.mjs';
-import {liveBillingAsset,getBillingUsage} from './products/orna/live-billing-ui.mjs';
+import {liveBillingAsset,getBillingUsage,getCloudUsage} from './products/orna/live-billing-ui.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
 import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
-import {commercializationEnabled,checkoutEnabled,cloudEntitlementsEnabled,isCommercialRoute,isPrelaunchPage,getEntitlements,getTrialStatus,activateTrial} from './products/orna/billing.mjs';
+import {commercializationEnabled,checkoutEnabled,cloudEntitlementsEnabled,isCommercialRoute,isPrelaunchPage,getEntitlements,getTrialStatus} from './products/orna/billing.mjs';
 import {reconcileCloudRetention,cloudAccess} from './products/orna/cloud-retention.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice, admitExtension } from './shared/auth/extension.mjs';
@@ -44,6 +44,7 @@ async function settingsRequest(request,env,userId,requireVersion=false){
     sync_mode:allowed?settings.sync_mode:'off',
     store_online_pdfs:allowed&&settings.store_online_pdfs&&capabilities.online_pdf_storage,
     sync_local_pdfs:allowed&&settings.sync_local_pdfs&&capabilities.local_pdf_storage,
+    ...(!requireVersion?{capabilities}:{}),
     local_pdf_progress_sync:allowed&&settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync}:settings;
   if(request.method==='GET')return json(view(await getSettings(env.AUTH_DB,userId)));
   let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
@@ -264,11 +265,11 @@ async function handle(request,env,ctx) {
     if(!user?.emailVerified)return error(401,'sign_in_required');
     try{return json(await liveRetainInitialization(env,user.id));}catch{return error(503,'live_retain_unavailable');}
   }
-  if(path==='/api/products/orna/billing/v1/usage'){
+  if(['/api/products/orna/billing/v1/usage','/api/products/orna/billing/v1/cloud-usage'].includes(path)){
     if(request.method!=='GET')return error(405,'method_not_allowed');
     const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
-    try{return json(await getBillingUsage(env.AUTH_DB,user.id));}catch{return error(503,'billing_usage_unavailable');}
+    try{return json(await (path.endsWith('/cloud-usage')?getCloudUsage:getBillingUsage)(env.AUTH_DB,user.id));}catch{return error(503,'billing_usage_unavailable');}
   }
   if(path===liveCheckoutPath){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
@@ -336,8 +337,8 @@ async function handle(request,env,ctx) {
     if(!user||(path.startsWith('/api/products/')&&!user.emailVerified))return error(401,'sign_in_required');
     try{return json(await getEntitlements(env.AUTH_DB,user.id));}catch{return error(503,'entitlements_unavailable');}
   }
-  // Trial reads never activate an account. Mutations require explicit consent
-  // and the same production gate as entitlement reads.
+  // Trials are granted at verified registration. Legacy POST is read-only
+  // and cannot create or extend a trial.
   if(path==='/api/products/orna/billing/v1/trial'||path==='/api/orna/v1/billing/trial'){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
     const web=path.startsWith('/api/products/');
@@ -350,9 +351,9 @@ async function handle(request,env,ctx) {
       if(input.confirm!==true||Object.keys(input).length!==1)return error(400,'invalid_request');
     }
     try{
-      const result=await (request.method==='POST'?activateTrial:getTrialStatus)(env.AUTH_DB,user.id);
+      const result=await getTrialStatus(env.AUTH_DB,user.id);
       if(result.reason==='account_ineligible')return error(403,'trial_ineligible');
-      return json(result,request.method==='POST'&&result.reason==='subscription_exists'?409:200);
+      return json(result,request.method==='POST'&&result.trial.status==='not_started'?409:200);
     }catch{return error(503,'trial_unavailable');}
   }
   if(path==='/api/products/orna/settings'){

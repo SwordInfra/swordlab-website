@@ -1,39 +1,35 @@
 import {pdfUsageSql} from './storage-quota.mjs';
-import {commercializationEnabled,checkoutEnabled} from './billing.mjs';
+import {commercializationEnabled,checkoutEnabled,getEntitlements} from './billing.mjs';
+import {cloudAccess} from './cloud-retention.mjs';
 import {liveConfiguration,liveCheckoutOptions} from './paddle-live.mjs';
 
 const pricing='/products/orna/pricing',subscription='/console/orna/subscription',install='/products/orna/download';
 const exact=(path,base)=>[base,base+'/',base+'/index.html'].includes(path);
 const placeholderStart='<!-- billing-prelaunch:start -->',placeholderEnd='<!-- billing-prelaunch:end -->';
 const module='<script type="module" src="/assets/orna-coming-soon.js"></script>';
-const activeSubscription=`<section class="settings-card billing-subscription" data-live-billing aria-label="Subscription">
+const activeSubscription=`<section class="billing-subscription" data-live-billing aria-label="Subscription">
         <p id="billing-message" role="status" aria-live="polite">Loading subscription…</p>
         <button id="billing-retry" type="button" class="secondary" hidden>Retry</button>
         <div id="billing-details" hidden>
-          <div class="billing-subscription-head"><div><p>Current plan</p><h2 id="billing-plan"></h2><p id="billing-price"></p><p id="billing-period"></p></div><a class="secondary" href="/products/orna/pricing/">View plans</a></div>
-          <div id="billing-usage" hidden>
-            <div class="billing-usage"><div><span>Cloud storage</span><span id="billing-storage-value"></span></div><progress id="billing-storage" aria-label="Cloud storage" max="1" value="0"></progress></div>
-            <div class="billing-usage"><div><span>Synced records</span><span id="billing-records-value"></span></div><progress id="billing-records" aria-label="Synced records" max="1" value="0"></progress></div>
-            <div class="billing-usage"><div><span>Online devices</span><span id="billing-devices-value"></span></div><progress id="billing-devices" aria-label="Online devices" max="1" value="0"></progress></div>
-          </div>
-          <p id="billing-usage-unavailable" hidden>Cloud usage is temporarily unavailable.</p>
+          <section class="settings-card"><div class="billing-subscription-head"><div><p>Current plan</p><div class="billing-plan-title"><h2 id="billing-plan"></h2><span class="entitlement-label" id="billing-trial-badge" hidden>Trial active</span></div><p id="billing-price"></p><p id="billing-period"></p></div><a class="secondary" href="/products/orna/pricing/">View plans</a></div>
+          <p id="billing-trial-note" class="settings-hint" hidden>Your trial ends automatically without charge.</p>
           <div id="billing-purchase" class="billing-actions" hidden>
             <button id="billing-plus" type="button" class="primary">Get Plus</button>
             <button id="billing-pro" type="button" class="secondary">Get Pro</button>
-            <button id="billing-trial" type="button" class="secondary" hidden>Start 7-day Pro trial</button>
           </div>
-          <div id="billing-pending" hidden><p id="billing-pending-copy"></p><div class="billing-actions">
+          </section>
+          <section id="billing-pending" class="settings-card" hidden><div class="cloud-usage-head"><h2>Pending order</h2><span id="billing-pending-status" class="pending-order-status">Awaiting payment</span></div><p id="billing-pending-copy"></p><div class="billing-actions">
             <button id="billing-resume" type="button" class="primary" hidden>Resume checkout</button>
             <button id="billing-recover" type="button" class="secondary" hidden>Recover checkout</button>
             <button id="billing-abandon" type="button" class="secondary" hidden>Cancel unpaid checkout</button>
-          </div></div>
-          <div id="billing-manage" class="billing-actions" hidden>
+          </div></section>
+          <section id="billing-manage" class="settings-card" hidden><h2>Billing and payment</h2><div class="billing-actions">
             <button id="billing-change" type="button" class="primary" hidden>Change plan</button>
             <button id="billing-portal" type="button" class="secondary">Manage billing</button>
             <button id="billing-resume-subscription" type="button" class="primary" hidden>Resume subscription</button>
             <button id="billing-cancel" type="button" class="secondary" hidden>Cancel subscription</button>
             <button id="billing-sync" type="button" class="secondary">Refresh status</button>
-          </div>
+          </div></section>
         </div>
       </section>
       <dialog id="billing-confirmation" class="billing-dialog" aria-labelledby="billing-confirm-title">
@@ -52,7 +48,7 @@ export function liveBillingPage(path,html,{checkout=false}={}){
   if(exact(path,install)){
     const offer='<div><h2 id="trial-title">7-day Pro trial is coming soon</h2><p>Experience Orna Pro for free when subscriptions launch. No credit card required.</p></div>';
     if(html.split(offer).length!==2)return null;
-    return html.replace(offer,'<div><h2 id="trial-title">7-day Pro trial</h2><p>Try Orna Pro for seven days. No credit card or automatic subscription.</p><a href="/console/orna/subscription/">Start 7-day Pro trial</a></div>');
+    return html.replace(offer,'<div><h2 id="trial-title">7-day Pro trial</h2><p>New accounts automatically receive seven days of Pro after email verification. No credit card or automatic subscription.</p></div>');
   }
   if(exact(path,subscription)){
     const start=html.indexOf(placeholderStart),end=html.indexOf(placeholderEnd);
@@ -115,4 +111,12 @@ export async function getBillingUsage(db,userId,now=Date.now()){
     FROM user u WHERE u.id=?`).bind(now,userId).first();
   if(!row||!['storage_bytes','synced_records','devices'].every(k=>Number.isSafeInteger(row[k])&&row[k]>=0))throw Error('billing_usage_unavailable');
   return row;
+}
+
+// The cloud page owns cloud metrics; the existing combined usage contract is unchanged.
+export async function getCloudUsage(db,userId,now=Date.now()){
+  const [usage,view,access]=await Promise.all([getBillingUsage(db,userId,now),getEntitlements(db,userId,now),cloudAccess(db,userId,now)]);
+  return {storage_bytes:usage.storage_bytes,synced_records:usage.synced_records,
+    effective_plan:view.effective_plan,limits:view.entitlements.limits,capabilities:view.entitlements.capabilities,
+    retention:access.state==='retained'?{state:access.state,deadline:access.deadline}:{state:access.state}};
 }

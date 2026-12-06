@@ -6,22 +6,30 @@ const read=path=>readFile(new URL('../public/'+path,import.meta.url),'utf8');
 const base={sync_mode:'off',sync_local_pdfs:false,store_online_pdfs:false,online_pdf_preference:'source'};
 const providers=['off','orna_cloud','google_drive','evernote'].map(mode=>({mode,available:['off','orna_cloud'].includes(mode)}));
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-async function setup(){
+async function setup({capabilities,usage,usageStatus=200}={}){
   const radios=providers.map(({mode})=>({value:mode,checked:false}));
   const mode={get value(){return radios.find(r=>r.checked)?.value||'';}};
   const local={checked:false},online={checked:false},preference={value:'source'};
   const form={elements:{sync_mode:mode,sync_local_pdfs:local,store_online_pdfs:online,online_pdf_preference:preference},querySelectorAll:()=>radios};
-  const nodes=Object.fromEntries(['online-pdf-preference','sync-options','pdf-storage-options','sync-save','sync-retry','sync-message','pdf-privacy','sync-panel','sync-confirm','sync-confirm-title','sync-confirm-copy','sync-confirm-warning','sync-confirm-extra','sync-confirm-action','sync-confirm-cancel'].map(id=>[id,{dataset:{}}]));
+  const nodes=Object.fromEntries(['online-pdf-preference','sync-options','pdf-storage-options','sync-save','sync-retry','sync-message','pdf-privacy','sync-panel','sync-confirm','sync-confirm-title','sync-confirm-copy','sync-confirm-warning','sync-confirm-extra','sync-confirm-action','sync-confirm-cancel','local-pdf-entitlement','cloud-entitlement','cloud-usage','cloud-plan','cloud-usage-message','cloud-usage-metrics','cloud-retained','cloud-retained-value','cloud-retained-deadline','cloud-storage','cloud-storage-value','cloud-storage-note','cloud-records','cloud-records-value','cloud-records-note'].map(id=>[id,{dataset:{},classList:{toggle(){}}}]));
   nodes['sync-form']=form;
+  const storageCard={hidden:false};
+  nodes['pdf-storage-options'].closest=selector=>{assert.equal(selector,'.settings-card');return storageCard;};
   const dialog=nodes['sync-confirm'];
   dialog.showModal=()=>{dialog.open=true;};dialog.close=()=>{dialog.open=false;};
   nodes['sync-confirm-cancel'].focus=()=>{};
-  const posts=[];
+  const posts=[],reads=[];
   let retainCalls=0;
   let stored={...base,updated_at:null};
   const fetch=async(path,options)=>{
-    if(options.method==='GET')return Response.json({...stored,providers});
-    return new Promise(resolve=>posts.push({data:JSON.parse(options.body),complete(ok=true){if(ok)stored={...stored,...this.data,updated_at:(stored.updated_at??0)+1};resolve(ok?Response.json({...stored,providers}):new Response(null,{status:503}));}}));
+    if(path.endsWith('/cloud-usage')){
+      reads.push(path);assert.equal(options.method??'GET','GET');
+      return Response.json(usage??{},{status:usageStatus});
+    }
+    assert.equal(path,'/api/products/orna/settings');
+    const offered=providers.map(p=>({...p,available:p.available&&(p.mode==='off'||capabilities?.cloud_sync!==false)}));
+    if(options.method==='GET')return Response.json({...stored,providers:offered,...(capabilities?{capabilities}:{})});
+    return new Promise(resolve=>posts.push({data:JSON.parse(options.body),complete(ok=true){if(ok)stored={...stored,...this.data,updated_at:(stored.updated_at??0)+1};resolve(ok?Response.json({...stored,providers:offered,...(capabilities?{capabilities}:{})}):new Response(null,{status:503}));}}));
   };
   const timers=new Map();let nextTimer=0;
   const setTimer=(fn,ms)=>{const id=++nextTimer;timers.set(id,{fn,ms});return id;};
@@ -30,10 +38,10 @@ async function setup(){
     .replace(/^import \{initializeAuthenticatedRetain\} from '\.\/orna-retain\.js';\n/m,'')
     .replace(/^import \{setCopy\} from '\.\/site-copy\.mjs';\n/m,'');
   const run=new Function('document','fetch','location','setTimeout','clearTimeout','setCopy','initializeAuthenticatedRetain','return (async()=>{'+source+'})()');
-  await run({getElementById:id=>nodes[id]},fetch,{replace(){throw Error('unexpected redirect');}},setTimer,clearTimer,setCopy,()=>{retainCalls++;return Promise.resolve();});
+  await run({getElementById:id=>nodes[id],documentElement:{lang:'en'}},fetch,{replace(){throw Error('unexpected redirect');}},setTimer,clearTimer,setCopy,()=>{retainCalls++;return Promise.resolve();});
   assert.equal(retainCalls,1,'Retain initializes after authenticated settings load');
   const change=()=>form.onchange();
-  return {nodes,posts,local,online,preference,change,timers,select(value){for(const r of radios)r.checked=r.value===value;change();}};
+  return {nodes,posts,reads,storageCard,local,online,preference,change,timers,select(value){for(const r of radios)r.checked=r.value===value;change();}};
 }
 test('Orna settings contain no manual save, compatibility disclaimer or redundant navigation label',async()=>{
   const html=await read('console/orna/index.html');
@@ -121,4 +129,45 @@ test('online PDF preference is hidden while disabled and autosaves source or clo
   ui.posts[2].complete();await tick();
   ui.online.checked=false;ui.change();
   assert.equal(ui.nodes['online-pdf-preference'].hidden,true);
+});
+
+test('Plus retains the Pro badge even when cloud usage fails; settings remain usable',async()=>{
+  const ui=await setup({capabilities:{cloud_sync:true,local_pdf_storage:false},usageStatus:503});
+  await tick();
+  assert.equal(ui.reads.length,1);
+  assert.equal(ui.nodes['local-pdf-entitlement'].hidden,false);
+  assert.equal(ui.local.hidden,true);
+  assert.equal(ui.local.disabled,true);
+  assert.equal(ui.nodes['cloud-entitlement'].hidden,true);
+  assert.equal(ui.storageCard.hidden,false);
+  assert.equal(ui.nodes['cloud-usage-message'].textContent,'Cloud usage is temporarily unavailable.');
+  ui.select('orna_cloud');ui.nodes['sync-confirm-action'].onclick();
+  assert.equal(ui.posts.length,1);
+  assert.equal(ui.posts[0].data.sync_local_pdfs,false);
+  ui.posts[0].complete();await tick();
+  assert.equal(ui.nodes['sync-message'].textContent,'Changes saved.');
+});
+
+test('Free shows retained cloud data without zero-denominator meters or unavailable PDF controls',async()=>{
+  const capabilities={cloud_sync:false,local_pdf_storage:false};
+  const ui=await setup({capabilities,usage:{effective_plan:'free',capabilities,limits:{storage_bytes:0,synced_records:0},storage_bytes:220000000,synced_records:8,retention:{state:'retained',deadline:Date.UTC(2027,1,4)}}});
+  await tick();
+  assert.equal(ui.nodes['cloud-entitlement'].hidden,false);
+  assert.equal(ui.storageCard.hidden,true);
+  assert.equal(ui.nodes['cloud-usage-metrics'].hidden,true);
+  assert.equal(ui.nodes['cloud-retained'].hidden,false);
+  assert.match(ui.nodes['cloud-retained-value'].textContent,/0.22 GB.*8 records/);
+  ui.select('orna_cloud');
+  assert.equal(ui.posts.length,0);
+});
+
+test('Pro displays unlimited synchronized records without a quota bar',async()=>{
+  const capabilities={cloud_sync:true,local_pdf_storage:true};
+  const ui=await setup({capabilities,usage:{effective_plan:'pro',capabilities,limits:{storage_bytes:100e9,synced_records:null},storage_bytes:2e9,synced_records:2486,retention:{state:'eligible'}}});
+  await tick();
+  assert.equal(ui.nodes['cloud-usage-metrics'].hidden,false);
+  assert.equal(ui.nodes['cloud-records'].hidden,true);
+  assert.equal(ui.nodes['cloud-records-value'].textContent,'2,486');
+  assert.equal(ui.nodes['local-pdf-entitlement'].hidden,true);
+  assert.equal(ui.local.hidden,false);
 });
