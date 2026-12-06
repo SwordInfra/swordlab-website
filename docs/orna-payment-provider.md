@@ -464,6 +464,17 @@ Paddle API references: [create transaction](https://developer.paddle.com/api-ref
 
 ### Live purchase and subscription UI
 
+Closed-beta release (owner decision 2026-12-06): all existing verified users
+and newly invited verified users use the canonical Live flow. There is no
+test-only Checkout route or alternate identity model. Require deployed
+invitation enforcement (#179), least-privilege runtime key (#148), and green
+CI before enabling paid checkout; do not conflate this with general availability
+or completed Retain acceptance. #177 records the owner-operated zero-cost
+Live checkout and #178 records immediate cancellation and discount cleanup.
+The owner must review the actual final amount and submit any Live checkout
+personally. No automatic test charge or renewal is authorized.
+
+
 The canonical Install and Console Subscription pages expose real entitlement
 and no-card trial UI when `ORNA_COMMERCIALIZATION_ENABLED=true`, independently
 of Paddle readiness. Paid Pricing buttons and interactive checkout require

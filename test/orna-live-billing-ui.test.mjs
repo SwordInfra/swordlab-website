@@ -81,3 +81,18 @@ test('purchase gate is explicit opt-in even if all Paddle configuration is ready
  assert.equal(checkoutEnabled({...env,ORNA_CHECKOUT_ENABLED:'true',ORNA_COMMERCIALIZATION_ENABLED:'false'}),false);
  for(const call of [()=>createLiveCheckout(env,'u','plus'),()=>recoverLiveCheckout(env,'u'),()=>resolveLivePaymentLink(env,'u','txn_a'),()=>abandonLiveCheckout(env,'u'),()=>createLivePortal(env,'u'),()=>previewLivePlanChange(env,'u','pro'),()=>applyLivePlanChange(env,'u',{}),()=>resumeLiveSubscription(env,'u')])await assert.rejects(call(),/disabled/);
 });
+
+test('deployment flags select beta registration and canonical paid pricing without Coming soon',async()=>{
+ const {vars}=JSON.parse(await readFile(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
+ const env={...config,...vars,AUTH_DB:{},ASSETS:assets};
+ const response=await worker.fetch(new Request(origin+pricing),env,{});
+ assert.equal(response.status,200);
+ const html=await response.text();
+ const account=await worker.fetch(new Request(origin+'/api/account/config'),env,{});
+ assert.equal((await account.json()).inviteRequired,vars.ACCOUNT_INVITE_ONLY==='true');
+ if(vars.ORNA_CHECKOUT_ENABLED==='true'&&vars.ORNA_COMMERCIALIZATION_ENABLED==='true'){
+  assert.doesNotMatch(html,/coming soon/i);
+  assert.match(html,/href="\/console\/orna\/subscription\/\?plan=plus">Get Plus<\/a>/);
+  assert.match(html,/href="\/console\/orna\/subscription\/\?plan=pro">Get Pro<\/a>/);
+ }else assert.match(html,/disabled>Coming soon/);
+});
