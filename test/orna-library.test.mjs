@@ -1,3 +1,4 @@
+import {seedDevice} from './device-session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -16,7 +17,7 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},compatibilityDate:'2026-10-26'}));
   try {
     const db=await mf.getD1Database('AUTH_DB');
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0019_orna_library_field_times.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0019_orna_library_field_times.sql','0023_orna_paddle_live_management.sql','0025_orna_admin_grants.sql','0029_orna_online_leases.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -25,7 +26,7 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
     for(const user of ['a','b']){
       await db.prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();
       await db.prepare('INSERT INTO session (id,expiresAt,token,createdAt,updatedAt,userId) VALUES (?,?,?,?,?,?)').bind(user,expires,user,expires,expires,user).run();
-      await db.prepare('INSERT INTO extension_session VALUES (?,?,?,?)').bind(await digest(user.repeat(43)),'a'.repeat(32),user,now+3600000).run();
+      await seedDevice(db,user.repeat(43),'a'.repeat(32),user,now+3600000);
     }
     const req=(op,body,user='a')=>worker.fetch(new Request('https://swordlab.dev/api/orna/v1/library/'+op,{method:'POST',headers:{'content-type':'application/json',...(user?{authorization:'Bearer '+user.repeat(43)}:{})},body:JSON.stringify(body)}),env,{});
     const read=async(op,body,user='a')=>{const r=await req(op,body,user);assert.equal(r.status,200,await r.clone().text());return r.json();};
@@ -155,7 +156,7 @@ test('commercial Plus active record quota is atomic and excludes categories/tomb
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'quota'},compatibilityDate:'2026-10-26'}));
   try{
     const db=await mf.getD1Database('AUTH_DB');
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0017_orna_progress_operation_time.sql','0019_orna_library_field_times.sql','0021_orna_cloud_retention.sql','0023_orna_paddle_live_management.sql','0025_orna_admin_grants.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0017_orna_progress_operation_time.sql','0019_orna_library_field_times.sql','0021_orna_cloud_retention.sql','0023_orna_paddle_live_management.sql','0025_orna_admin_grants.sql','0029_orna_online_leases.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -164,7 +165,7 @@ test('commercial Plus active record quota is atomic and excludes categories/tomb
     for(const user of ['a','b']){
       await db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();
       await db.prepare('INSERT INTO session(id,expiresAt,token,createdAt,updatedAt,userId) VALUES (?,?,?,?,?,?)').bind(user,expires,user,expires,expires,user).run();
-      await db.prepare('INSERT INTO extension_session VALUES (?,?,?,?)').bind(await digest(user.repeat(43)),'a'.repeat(32),user,now+3600000).run();
+      await seedDevice(db,user.repeat(43),'a'.repeat(32),user,now+3600000);
       await db.prepare("INSERT INTO orna_settings(user_id,sync_mode,updated_at) VALUES (?,'orna_cloud',?)").bind(user,now).run();
       await db.prepare('INSERT INTO orna_library_state(user_id,consent_version,consented_at,sequence) VALUES (?,1,?,1001)').bind(user,now).run();
       await db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES (?,'plus','active',?,?,0,?)").bind(user,now-1000,now+3600000,now).run();

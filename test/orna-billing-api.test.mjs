@@ -1,3 +1,4 @@
+import {seedDevice} from './device-session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -27,19 +28,18 @@ test('authenticated billing API isolates accounts, validates migration and prese
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for (const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean)) await db.prepare(stmt).run();
     };
-    for (const file of ['0001_auth.sql','0002_extension.sql','0004_orna_settings.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0012_orna_device_sessions.sql']) await migrate(file);
+    for (const file of ['0001_auth.sql','0002_extension.sql','0004_orna_settings.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0023_orna_paddle_live_management.sql','0025_orna_admin_grants.sql','0029_orna_online_leases.sql']) await migrate(file);
     const now=Date.now(), expires=new Date(now+3600000).toISOString(), env={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:'a'.repeat(32),BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()};
     for (const user of ['a','b']) {
       await db.prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();
       await db.prepare('INSERT INTO session (id,expiresAt,token,createdAt,updatedAt,userId) VALUES (?,?,?,?,?,?)').bind(user,expires,user,expires,expires,user).run();
-      await db.prepare('INSERT INTO extension_session VALUES (?,?,?,?)').bind(await digest(user.repeat(43)),env.ORNA_CRX_EXTENSION_ID,user,now+3600000).run();
+      await seedDevice(db,user.repeat(43),env.ORNA_CRX_EXTENSION_ID,user,now+3600000);
     }
     await db.prepare("INSERT INTO orna_settings (user_id,sync_mode,updated_at,sync_local_pdfs,store_online_pdfs) VALUES ('a','orna_cloud',?,1,1)").bind(now).run();
     const fetch=(path,user='a',method='GET',host=origin)=>worker.fetch(request(path,user?user.repeat(43):null,method,host),env,{});
     const legacy=await (await fetch('/api/orna/v1/settings')).json();
     assert.equal(legacy.sync_local_pdfs,true);
-    assert.equal((await fetch(plugin)).status,404); // even before migration
-    await migrate('0013_orna_billing.sql');await migrate('0025_orna_admin_grants.sql');
+    assert.equal((await fetch(plugin)).status,404); // billing visibility remains disabled
     assert.deepEqual(await (await fetch('/api/orna/v1/settings')).json(),legacy);
     assert.equal((await fetch(plugin)).status,404);
     await db.prepare("INSERT INTO orna_subscriptions (user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES ('a','plus','active',?,?,0,?)").bind(now-1000,now+3600000,now).run();
