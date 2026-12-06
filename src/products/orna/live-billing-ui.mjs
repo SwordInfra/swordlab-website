@@ -1,5 +1,5 @@
 import {pdfUsageSql} from './storage-quota.mjs';
-import {commercializationEnabled} from './billing.mjs';
+import {commercializationEnabled,checkoutEnabled} from './billing.mjs';
 import {liveConfiguration,liveCheckoutOptions} from './paddle-live.mjs';
 
 const pricing='/products/orna/pricing',subscription='/console/orna/subscription',install='/products/orna/download';
@@ -40,10 +40,11 @@ const activeSubscription=`<section class="settings-card billing-subscription" da
         <h2 id="billing-confirm-title"></h2><p id="billing-confirm-copy"></p>
         <div class="billing-actions"><button id="billing-confirm" type="button" class="primary">Confirm</button><button id="billing-back" type="button" class="secondary">Back</button></div>
       </dialog>`;
-export function liveBillingPage(path,html){
+export function liveBillingPage(path,html,{checkout=false}={}){
   if(exact(path,pricing)){
     const buttons=['primary','secondary'].map(c=>`<button class="${c} billing-cta" disabled>Coming soon</button>`);
     if(buttons.some(b=>html.split(b).length!==2))return null;
+    if(!checkout)return html;
     return html.replace(buttons[0],`<a class="primary billing-cta" href="${subscription}/?plan=plus">Get Plus</a>`)
       .replace(buttons[1],`<a class="secondary billing-cta" href="${subscription}/?plan=pro">Get Pro</a>`)
       .replace('Compare Orna Free, Plus and Pro plans. Paid subscriptions are coming soon.','Compare Orna Free, Plus and Pro plans.');
@@ -56,7 +57,7 @@ export function liveBillingPage(path,html){
   if(exact(path,subscription)){
     const start=html.indexOf(placeholderStart),end=html.indexOf(placeholderEnd);
     if(start<0||end<=start||html.split(module).length!==2)return null;
-    return (html.slice(0,start)+activeSubscription+html.slice(end+placeholderEnd.length)).replace(module,'<script type="module" src="/assets/orna-live-billing.js"></script>');
+    return (html.slice(0,start)+activeSubscription.replace('data-live-billing','data-live-billing data-checkout-enabled='+JSON.stringify(String(checkout)))+html.slice(end+placeholderEnd.length)).replace(module,'<script type="module" src="/assets/orna-live-billing.js"></script>');
   }
   return null;
 }
@@ -95,13 +96,13 @@ export async function liveBillingAsset(request,env){
   const url=new URL(request.url);
   const verification=await retainVerificationAsset(request,env,url);
   if(verification)return verification;
-  if(request.method!=='GET'||url.origin!==(env.AUTH_ORIGIN||'https://swordlab.dev')||!commercializationEnabled(env)||!env.AUTH_DB||!(env.BETTER_AUTH_SECRET?.length>=32)||!liveConfiguration(env).ready||(!exact(url.pathname,pricing)&&!exact(url.pathname,subscription)&&!exact(url.pathname,install)))return null;
+  if(request.method!=='GET'||url.origin!==(env.AUTH_ORIGIN||'https://swordlab.dev')||!commercializationEnabled(env)||!env.AUTH_DB||!(env.BETTER_AUTH_SECRET?.length>=32)||(!exact(url.pathname,pricing)&&!exact(url.pathname,subscription)&&!exact(url.pathname,install)))return null;
   // No conditional response or stale cached enabled markup. Static prelaunch
   // assets remain unchanged and are the only HTML returned while disabled.
   const headers=new Headers(request.headers);headers.delete('if-none-match');headers.delete('if-modified-since');
   const response=await env.ASSETS.fetch(new Request(request,{headers}));
   if(response.status!==200||!response.headers.get('content-type')?.includes('text/html'))return response;
-  const original=await response.text(),html=liveBillingPage(url.pathname,original);
+  const original=await response.text(),html=liveBillingPage(url.pathname,original,{checkout:checkoutEnabled(env)&&liveConfiguration(env).ready});
   const resultHeaders=new Headers(response.headers);
   for(const key of ['content-length','content-encoding','etag','last-modified'])resultHeaders.delete(key);
   resultHeaders.set('Cache-Control','no-store');

@@ -1,4 +1,4 @@
-import {commercializationEnabled} from './billing.mjs';
+import {checkoutEnabled} from './billing.mjs';
 import {liveConfiguration,liveCheckoutOptions,readLivePrice,verifyLiveWebhook} from './paddle-live.mjs';
 import {bindPaymentIdentity,reconcilePaymentEvent} from './payment-reconciliation.mjs';
 import {reconcileLiveAdjustment,scanAdjustments} from './paddle-live-adjustments.mjs';
@@ -39,7 +39,7 @@ export async function liveCheckoutStatus(env,user){
     initialize:liveCheckoutOptions(env,linked?.provider===provider?linked.customer_id:null)};
 }
 const assertCheckoutEnabled=env=>{
-  if(!commercializationEnabled(env))throw Error('live_checkout_disabled');
+  if(!checkoutEnabled(env))throw Error('live_checkout_disabled');
   if(!ready(env))throw Error('live_configuration');
 };
 const sameAttempt=(tx,checkout,env)=>id(tx?.id,'txn')&&tx.collection_mode==='automatic'&&tx.currency_code==='USD'&&tx.custom_data?.orna_live_attempt===checkout.attempt_id&&Array.isArray(tx.items)&&tx.items.length===1&&tx.items[0].price?.id===priceId(env,checkout.requested_plan)&&tx.items[0].quantity===1&&(!checkout.bound_customer_id||tx.customer_id===checkout.bound_customer_id);

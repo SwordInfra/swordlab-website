@@ -2,6 +2,7 @@ import {setCopy} from './site-copy.mjs';
 
 const $=id=>document.getElementById('billing-'+id);
 const root='/api/products/orna/billing/v1/';
+const checkoutEnabled=document.querySelector('[data-live-billing]')?.dataset.checkoutEnabled==='true';
 const plans=['plus','pro'];
 const planName=plan=>({free:'Free',plus:'Plus',pro:'Pro'}[plan]||'Free');
 const params=new URLSearchParams(location.search),requested=params.get('plan');
@@ -56,7 +57,7 @@ async function session(){
 }
 async function refresh(){
   if(!await session())return false;
-  const [nextView,nextCheckout,nextUsage]=await Promise.all([api('trial'),api('checkout'),api('usage').catch(()=>null)]);
+  const [nextView,nextCheckout,nextUsage]=await Promise.all([api('trial'),checkoutEnabled?api('checkout'):Promise.resolve({ready:true,checkout:null}),api('usage').catch(()=>null)]);
   if(!nextCheckout.ready||!['free','plus','pro'].includes(nextView.effective_plan)||!nextView.entitlements?.limits)throw Error('billing_unavailable');
   view=nextView;checkout=nextCheckout;usage=nextUsage;
   render();
@@ -90,8 +91,9 @@ function render(){
   const validUsage=usage&&['storage_bytes','synced_records','devices'].every(k=>Number.isSafeInteger(usage[k])&&usage[k]>=0);
   visible('usage',validUsage);visible('usage-unavailable',!validUsage);
   if(validUsage){const l=view.entitlements.limits;meter('storage',usage.storage_bytes,l.storage_bytes,1e9,'GB');meter('records',usage.synced_records,l.synced_records);meter('devices',usage.devices,l.devices);}
-  const canPurchase=!pending&&(!sub||checkout.can_resubscribe===true)&&(!linked||checkout.can_resubscribe===true);
-  visible('purchase',canPurchase);visible('trial',canPurchase&&view.eligible===true);
+  const canPurchase=checkoutEnabled&&!pending&&(!sub||checkout.can_resubscribe===true)&&(!linked||checkout.can_resubscribe===true);
+  const canTrial=view.eligible===true&&view.effective_plan==='free';
+  visible('purchase',canPurchase||canTrial);visible('plus',canPurchase);visible('pro',canPurchase);visible('trial',canTrial);
   if(preferredPlan&&canPurchase){$('plus').className=preferredPlan==='plus'?'primary':'secondary';$('pro').className=preferredPlan==='pro'?'primary':'secondary';}
   visible('pending',!!pending);
   if(pending){
@@ -100,7 +102,7 @@ function render(){
     visible('recover',true);copy('recover',pending.status==='creating'?'Recover checkout':'Refresh status');
     visible('abandon',pending.status==='awaiting_payment');
   }
-  visible('manage',linked&&!pending);visible('change',linked&&active&&!sub.cancel_at_period_end);
+  visible('manage',checkoutEnabled&&linked&&!pending);visible('change',linked&&active&&!sub.cancel_at_period_end);
   visible('cancel',linked&&active&&!sub.cancel_at_period_end);
   visible('resume-subscription',linked&&active&&sub.cancel_at_period_end);
   if(active)copy('change',sub.pending_plan==='plus'?'Keep Pro':sub.plan==='plus'?'Upgrade to Pro':'Downgrade to Plus');
@@ -183,6 +185,7 @@ async function initializeSdk(init){
   try{return await task;}finally{if(sdkInit===task)sdkInit=null;}
 }
 async function openCheckout(result){
+  if(!checkoutEnabled)throw Error('checkout_disabled');
   if(result.result==='processing'){await verifyPayment();return;}
   if(result.result==='canceled'){message('The previous checkout was canceled. Choose a plan to continue.');return;}
   if(!/^txn_[A-Za-z0-9_]{1,96}$/.test(result.transaction_id||''))throw Error('invalid checkout');
@@ -216,10 +219,10 @@ $('change').onclick=()=>void (async()=>{
 async function load(){if(busy)return;busy=true;syncDisabled();message('Loading subscription…');try{
     if(await refresh()){
       message();
-      if(paymentLink){
+      if(checkoutEnabled&&paymentLink){
         const transaction_id=paymentLink;paymentLink=null;
         try{await openCheckout(await api('checkout/link',{transaction_id}));}catch(error){failure(error);}
-      }else if(payment.length&&paymentLink===null)message('This payment link is unavailable for your account. Manage billing or contact support.','error');
+      }else if(checkoutEnabled&&payment.length&&paymentLink===null)message('This payment link is unavailable for your account. Manage billing or contact support.','error');
     }
   }catch(error){visible('details',false);visible('retry',true);failure(error);}finally{busy=false;syncDisabled();}}
 $('retry').onclick=load;

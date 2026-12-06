@@ -59,6 +59,7 @@ export async function testPublicBilling(browser,url){
     assert.deepEqual(unexpected.filter(path=>path.includes('/billing')),[],'No commercial API calls in prelaunch UI');
   }finally{await page.close();}
   await testRetainVerification(browser,url);
+  await testCommercialAccessWithoutCheckout(browser,url);
 }
 
 
@@ -112,5 +113,35 @@ export async function testRetainVerification(browser,url){
   assert.equal(loads,6);
   assert.deepEqual(apiCalls.filter(u=>u.includes('/billing/')),[]);
   assert.deepEqual(errors,[]);
+ }finally{await page.close();}
+}
+
+export async function testCommercialAccessWithoutCheckout(browser,url){
+ const page=await browser.newPage({locale:'en-US'}),path='/console/orna/subscription/';
+ const html=await readFile(new URL('../public'+path+'index.html',import.meta.url),'utf8');
+ const env={ORNA_COMMERCIALIZATION_ENABLED:'true',ORNA_CHECKOUT_ENABLED:'false',BETTER_AUTH_SECRET:'fixture-only-test-secret-at-least-32-bytes',AUTH_DB:{},ASSETS:{fetch:async()=>new Response(html,{headers:{'Content-Type':'text/html'}})}};
+ const errors=[],payments=[];
+ try{
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('https://cdn.paddle.com/**',route=>{payments.push('sdk');return route.abort();});
+  await page.route('**/api/**',route=>{
+   const path=new URL(route.request().url()).pathname;
+   if(path==='/api/auth/get-session')return route.fulfill({json:{user:{id:'test',name:'Reader',emailVerified:true}}});
+   if(path.endsWith('/billing/v1/trial'))return route.fulfill({json:{effective_plan:'pro',source:'admin_grant',admin_grant:{ends_at:Date.now()+86400000},eligible:true,subscription:null,entitlements:{limits:{storage_bytes:100000000000,synced_records:null,devices:10}}}});
+   if(path.endsWith('/billing/v1/usage'))return route.fulfill({json:{storage_bytes:1000000000,synced_records:4,devices:1}});
+   if(path.includes('/billing/'))payments.push(path);
+   return route.fulfill({status:404,json:{}});
+  });
+  await page.route(url+path+'**',async route=>{
+   const u=new URL(route.request().url());const response=await worker.fetch(new Request('https://swordlab.dev'+u.pathname+u.search),env,{});
+   return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+  });
+  await page.goto(url+path+'?plan=pro&_ptxn=txn_foreign');
+  await page.locator('#billing-details').waitFor({state:'visible'});
+  assert.equal(await page.locator('#billing-plan').textContent(),'Orna Pro');
+  assert.equal(await page.locator('#billing-price').textContent(),'Complimentary access');
+  assert.equal(await page.locator('#billing-usage').isVisible(),true);
+  for(const id of ['purchase','plus','pro','trial','pending','manage'])assert.equal(await page.locator('#billing-'+id).isVisible(),false,id);
+  assert.deepEqual(payments,[]);assert.deepEqual(errors,[]);
  }finally{await page.close();}
 }

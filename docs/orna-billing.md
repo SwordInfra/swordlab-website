@@ -5,39 +5,34 @@ SwordLab account identity and Orna cloud settings remain independent.
 
 ## Commercialization release gate
 
-The payment/checkout/trial release configuration is
-`ORNA_COMMERCIALIZATION_ENABLED`. Only the exact string `true` enables
-commercialization. Missing or malformed values are disabled. The committed
-production configuration in wrangler.jsonc is explicitly `false`.
+The rollout uses independent, fail-closed deployment flags:
 
-While disabled, commercial APIs and non-allowlisted commercial routes return
-404 with no-store before accessing auth, D1 or website assets:
+- `ORNA_COMMERCIALIZATION_ENABLED=true`: canonical customer entitlement and
+  subscription UI, usage, and explicit no-card trial activation.
+- `ORNA_CHECKOUT_ENABLED=true`: paid subscription purchase and interactive
+  provider management. Requires commercialization and valid live credentials.
+- `ORNA_DEVICE_LEASES_ENABLED=true`: concurrent online device enforcement
+  and device management, independent of checkout.
 
-- `/api/products/orna/billing[/...]` (web)
-- `/api/orna/v1/billing[/...]` (extension)
-- any non-allowlisted subroute or mutation under the pricing, subscription
-  and device namespaces.
+The owner-approved feature rollout enables commercialization and device leases
+but leaves checkout explicitly false. Pricing retains Coming soon buttons.
+The real Console shows Free/Plus/Pro, complimentary grants, trial status and
+usage even without Paddle credentials. The public trial is opt-in and has no
+automatic charge. Admin grants remain available through the existing protected
+user management interface; the obsolete preview navigation is removed.
 
-The owner-approved prelaunch UI is public at
-[Pricing](https://swordlab.dev/products/orna/pricing/).
-Only exact GET/HEAD HTML entries are allowed for pricing,
-`/console/orna/subscription/` and `/console/orna/devices/`. Console pages
-retain the verified-session check and expose no personal billing data.
-Paid plan buttons are disabled and marked Coming soon; the 7-day Pro
-trial offer is informational only. No checkout or activation code is
-shipped in these public pages. The independent server flag
-`ORNA_CLOUD_ENTITLEMENTS_ENABLED=true` enforces plan capabilities and cloud
-record limits before checkout launch. Either flag enables cloud enforcement;
-only the commercialization flag enables billing and trials. With both flags
-off, legacy cloud behavior remains unchanged. No trial or payment is activated. The private preview remains
-Access-protected and can show future illustrative designs separately.
+Checkout and interactive payment management routes return 404 before accessing
+D1 or Paddle when the purchase gate is off. Direct service calls are gated
+too. Previously issued provider links are not invalidated by these flags;
+signed webhooks and scheduled reconciliation remain independent. Final paid
+launch requires #200 acceptance and explicit approval of the purchase gate.
 
-Future phases must keep activation and purchase controls disabled until
-an authoritative enabled response. UI visibility alone never enables
-commercialization. Trial, checkout, webhook and enforcement entry points
-must validate authorization and the server gate. Full live billing UI,
-device controls, retention and quota enforcement require separate release
-approval.
+When commercialization is off, billing APIs and non-allowlisted commercial
+routes return 404. Exact static informational Pricing, Subscription and Devices
+HTML remains available. Cloud entitlement enforcement also has its independent
+flag `ORNA_CLOUD_ENTITLEMENTS_ENABLED`. Disabling checkout does not disable
+cloud access checks or erase existing records. Roll back the commercial and
+device flags independently if a feature rollout regression occurs.
 
 Paddle domain review can use these public legal pages:
 [Terms and Conditions](https://swordlab.dev/terms/),
@@ -71,7 +66,7 @@ Plus active-record quota in the [library protocol](orna-library.md).
 Storage quota enforcement counts original PDF bytes only, as described below. A device
 is an authenticated extension session with an unexpired online lease, not a physical
 machine, fingerprint or permanent installation ID. The independent device-enforcement
-gate remains off pending extension and Console integration.
+gate is enabled with the staged feature rollout after #195 acceptance.
 
 The additive capability fields `local_pdf_progress_sync` and
 `local_pdf_storage` distinguish page synchronization from archive access.
@@ -87,8 +82,8 @@ issued direct R2 read URLs can remain usable until their signed expiry.
 
 `ORNA_DEVICE_LEASES_ENABLED=true` enables admission independently of billing and
 Cloud Sync. Apply additive migration `0029_orna_online_leases.sql` first.
-The production flag is initially false. No existing session is deleted by the
-migration. Existing extension sessions acquire a lease on their next online request.
+The production flag is enabled for the staged feature rollout; migration 0029
+has already been applied. No existing session is deleted by the migration. Existing extension sessions acquire a lease on their next online request.
 Offline and unauthenticated local reading remains unlimited; website/Console
 sessions are not counted.
 
@@ -117,8 +112,8 @@ sessions are not counted.
   Session-scoped PDF tickets also require a current lease; direct signed R2
   URLs already issued remain valid until their expiry.
 
-Do not enable enforcement until extension heartbeat/error handling and the
-Console management page have been integrated and accepted. The Console
+The extension heartbeat/error handling and Console management page were
+accepted in #195 (Website #167, Orna #227/#228). The Console
 page uses existing secondary buttons and a confirmation dialog with an
 explicit destructive action; it refreshes the current list every 15 seconds. No historical
 device registration or fingerprint is retained.
@@ -245,18 +240,17 @@ HTTP errors: 400 invalid consent/body, 401 unauthenticated, 403 invalid
 origin/ineligible account, 405 unsupported method, 409 existing subscription,
 503 unavailable. All responses are no-store.
 
-Production stays disabled until final launch acceptance; these API contracts
-can be exercised with an isolated test D1 and enabled local configuration.
-Do not activate a production trial merely to review the private UI. See #106
-for the final route and consumer inventory.
+The public feature rollout permits explicit free trial activation, independent
+of paid checkout. Test the activation contract with isolated D1; production
+activation consumes the real account trial. See #106 for route inventory.
 
 ## Deployment / rollback
 
-Merge only after tests and CI succeed. Keep the production gate false. The
-additive migration can be applied while disabled through the normal controlled
-D1 migration process, after approval. Do not enable until phase 9 acceptance
-and explicit release authorization. Before enabling, ensure schema present,
-provider credentials and all downstream checks are ready. Roll back application
+Merge only after tests and CI succeed. The feature rollout is approved, but
+keep the production checkout gate false until phase 9 paid-launch acceptance
+and explicit authorization. Confirm the schema is present and the release
+client is available before enabling feature enforcement. Before paid launch,
+verify provider credentials and all downstream checks. Roll back application
 code or disable gate without dropping tables or deleting existing cloud data.
 After launch, disable behavior must be reviewed against paid-customer and
 webhook obligations in phases 3/6/9; switching off this gate alone must not

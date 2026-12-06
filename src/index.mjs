@@ -11,7 +11,7 @@ import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
 import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
-import {commercializationEnabled,cloudEntitlementsEnabled,isCommercialRoute,isPrelaunchPage,getEntitlements,getTrialStatus,activateTrial} from './products/orna/billing.mjs';
+import {commercializationEnabled,checkoutEnabled,cloudEntitlementsEnabled,isCommercialRoute,isPrelaunchPage,getEntitlements,getTrialStatus,activateTrial} from './products/orna/billing.mjs';
 import {reconcileCloudRetention,cloudAccess} from './products/orna/cloud-retention.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice, admitExtension } from './shared/auth/extension.mjs';
@@ -107,6 +107,10 @@ async function handle(request,env,ctx) {
   if(ambiguousProtectedPath(path)||path==='/api')return error(404,'not_found');
   // Only exact, read-only prelaunch UI routes may be public while billing is off.
   if(!commercializationEnabled(env)&&isCommercialRoute(path)&&!isPrelaunchPage(path,request.method))return error(404,'not_found');
+  // Deny purchase, transaction recovery and payment mutations before any
+  // database or Paddle access. Webhook and scheduled reconciliation remain independent.
+  if(!checkoutEnabled(env)&&(path===liveCheckoutPath||path.startsWith(liveCheckoutPath+'/')||
+    path.startsWith(liveManagementPath)||path===liveManagementPath.slice(0,-1)))return error(404,'not_found');
   const fixture=/^\/products\/orna\/download\/ci\/([a-f0-9]{32})\/$/.exec(path);
   if(fixture&&url.origin==='https://swordlab.dev')return fixturePage(request,env,fixture[1]);
   const adminPage=path==='/admin'||path.startsWith('/admin/');

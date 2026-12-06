@@ -137,7 +137,7 @@ is sent to Paddle; custom data contains an opaque random attempt ID.
 5. Visit the private acceptance page. Access and a verified SwordLab
    session are required for the checkout API. The status endpoint reports
    only configuration booleans (not secret values). Keep
-   ORNA_COMMERCIALIZATION_ENABLED=false.
+   ORNA_CHECKOUT_ENABLED=false.
 
 The checkout server verifies that the configured price is active, USD,
 exactly 500/1000 cents, monthly and without a Paddle trial. It creates
@@ -298,7 +298,7 @@ The live account is separate from Sandbox. The first production adapter
 (`src/products/orna/paddle-live.mjs`) only implements configuration validation,
 read-only catalog verification, Paddle.js initialization options, and webhook
 ingress authentication. It creates no transactions, opens no checkout, and
-registers no webhook route. Keep `ORNA_COMMERCIALIZATION_ENABLED=false` until
+registers no webhook route. Keep `ORNA_CHECKOUT_ENABLED=false` until
 owner-approved launch acceptance. All existing sandbox routes, credentials,
 and state remain separate and unchanged.
 
@@ -464,13 +464,14 @@ Paddle API references: [create transaction](https://developer.paddle.com/api-ref
 
 ### Live purchase and subscription UI
 
-The existing Pricing, Install and Console Subscription pages stay in their
-prelaunch form unless `ORNA_COMMERCIALIZATION_ENABLED=true`, the account
-service is configured, and the isolated Live credentials pass configuration
-validation. Only the Worker can select the enabled HTML; URL parameters do
-not enable the UI. Enabled HTML is not cached. The static prelaunch assets
-are unchanged in behavior. The enabled Install page links to the no-card
-trial action.
+The canonical Install and Console Subscription pages expose real entitlement
+and no-card trial UI when `ORNA_COMMERCIALIZATION_ENABLED=true`, independently
+of Paddle readiness. Paid Pricing buttons and interactive checkout require
+`ORNA_CHECKOUT_ENABLED=true` plus complete live configuration. The Worker
+alone selects enabled markup; query parameters cannot override the flags.
+While purchases are disabled, the Console reads the trial/entitlement and usage
+contracts without calling Paddle or initializing Checkout. Verified webhooks
+and scheduled reconciliation continue regardless of the purchase flag.
 
 - Pricing links to the verified-account Subscription page with an optional
   fixed Plus/Pro intent. Account sign-in returns there through a fixed
