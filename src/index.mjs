@@ -1,3 +1,4 @@
+import {inviteRequired,claimInvitation,issueInvitation,listInvitations,revokeInvitation} from './shared/auth/invitations.mjs';
 import brandAssets,{fixturePage} from './brand-assets.mjs';
 import {crxInstallRelease} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
@@ -122,6 +123,17 @@ async function handle(request,env,ctx) {
     if(!env.AUTH_DB||!config)return error(503,'admin_unavailable');
     const actor=await accessAllowed(request,config);
     if(!actor)return error(403,'access_required');
+    if(path==='/admin/api/account/invitations'){
+      try{
+        if(request.method==='GET')return json(await listInvitations(env.AUTH_DB,Number(url.searchParams.get('limit')??50),Number(url.searchParams.get('page')??1)));
+        if(request.method!=='POST')return error(405,'method_not_allowed');
+        if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+        let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
+        if(Object.keys(input).length===1&&Object.hasOwn(input,'days'))return json(await issueInvitation(env.AUTH_DB,actor,input.days),201);
+        if(Object.keys(input).length===1&&typeof input.revoke==='string')return await revokeInvitation(env.AUTH_DB,input.revoke,actor)?json({ok:true}):error(404,'not_found');
+        return error(400,'invalid_request');
+      }catch(e){return e.message==='invalid_invitation'?error(400,'invalid_request'):error(503,'invitations_unavailable');}
+    }
     if(path==='/admin/api'||path.startsWith('/admin/api/'))return adminRequest(request,env.AUTH_DB,actor);
     if(path.startsWith(paddleSandboxBase)){
       const session=env.BETTER_AUTH_SECRET?.length>=32?await createAuth(env,origin,ctx).api.getSession({headers:request.headers}):null;
@@ -157,7 +169,7 @@ async function handle(request,env,ctx) {
   // paths before touching account or storage bindings.
   if(path.startsWith('/api/products/orna/install/')||path.startsWith('/api/products/orna/download/'))return error(404,'not_found');
   const accountAvailable=!!(env.AUTH_DB&&env.BETTER_AUTH_SECRET?.length>=32);
-  if(path==='/api/account/config')return json({accountAvailable,registrationAvailable:!!(accountAvailable&&env.EMAIL?.send&&env.TURNSTILE_SECRET_KEY&&env.TURNSTILE_SITE_KEY),turnstileSiteKey:env.TURNSTILE_SITE_KEY||null});
+  if(path==='/api/account/config')return json({accountAvailable,registrationAvailable:!!(accountAvailable&&env.EMAIL?.send&&env.TURNSTILE_SECRET_KEY&&env.TURNSTILE_SITE_KEY),turnstileSiteKey:env.TURNSTILE_SITE_KEY||null,inviteRequired:inviteRequired(env)});
   if(!accountAvailable)return error(503,'account_unavailable');
   // Do not trust arbitrary Host headers for auth links. Preview requires an explicitly configured origin.
   if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
@@ -186,6 +198,7 @@ async function handle(request,env,ctx) {
         if(typeof body.name!=='string'||body.name.trim().length<2||body.name.trim().length>64||typeof body.password!=='string'||body.password.length<12||body.password.length>128)return error(400,'invalid_request');
         const failure=await human(body.turnstileToken,env,request);
         if(failure)return error(failure.status,failure.code);
+        if(inviteRequired(env)&&!await claimInvitation(env.AUTH_DB,body.inviteCode,body.email))return error(403,'invitation_required');
         body={name:body.name.trim(),email:body.email,password:body.password,callbackURL:'/account/?verified=1'};
       }else{
         body=endpoint==='send-verification-email'?{email:body.email,callbackURL:'/account/?verified=1'}:{email:body.email,redirectTo:origin+'/account/'};

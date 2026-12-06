@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
+import worker from '../src/index.mjs';
+import {generateKeyPair,exportJWK,SignJWT} from 'jose';
+
+test('invite-only signup enforces single-email redemption, preserves retries and existing users',async()=>{
+ const {issueInvitation,revokeInvitation,claimInvitation,listInvitations}=await import('../src/shared/auth/invitations.mjs');
+ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'invitations'},compatibilityDate:'2026-11-28'}));
+ const oldFetch=globalThis.fetch;
+ try{
+  const db=await mf.getD1Database('AUTH_DB');
+  for(const file of ['0001_auth.sql','0030_account_invitations.sql']){
+   const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
+   for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
+  }
+  const origin='https://swordlab.dev',env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),EMAIL:{send:async()=>{}},TURNSTILE_SECRET_KEY:'test',TURNSTILE_SITE_KEY:'test',ACCOUNT_INVITE_ONLY:'true'};
+  const tasks=[],ctx={waitUntil:p=>tasks.push(p)};
+  globalThis.fetch=async(input,init)=>String(input).includes('challenges.cloudflare.com/turnstile/v0/siteverify')?Response.json({success:true,hostname:'swordlab.dev'}):oldFetch(input,init);
+  const request=(path,body)=>worker.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{origin,'cf-connecting-ip':'198.51.100.10','content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)}),env,ctx);
+  const admin='/admin/api/account/invitations';
+  env.ADMIN_ACCESS_TEAM_DOMAIN='https://invite-test.cloudflareaccess.com';
+  env.ADMIN_ACCESS_AUD='a'.repeat(64);
+  const {publicKey,privateKey}=await generateKeyPair('RS256');
+  const jwk={...await exportJWK(publicKey),kid:'invites',alg:'RS256',use:'sig'};
+  const previousFetch=globalThis.fetch;
+  globalThis.fetch=async(input,init)=>String(input)===env.ADMIN_ACCESS_TEAM_DOMAIN+'/cdn-cgi/access/certs'?Response.json({keys:[jwk]}):previousFetch(input,init);
+  const token=await new SignJWT({}).setProtectedHeader({alg:'RS256',kid:'invites'}).setIssuer(env.ADMIN_ACCESS_TEAM_DOMAIN).setAudience(env.ADMIN_ACCESS_AUD).setSubject('operator').setIssuedAt().setExpirationTime('5m').sign(privateKey);
+  const adminRequest=(body,override={})=>worker.fetch(new Request(origin+admin,{method:body===undefined?'GET':'POST',headers:{origin,'content-type':'application/json','cf-access-jwt-assertion':token,...override},body:body===undefined?undefined:JSON.stringify(body)}),env,ctx);
+  assert.equal((await request(admin)).status,403);
+  assert.equal((await adminRequest({days:7},{origin:'https://evil.test'})).status,403);
+  assert.equal((await adminRequest({days:31})).status,400);
+  const issued=await adminRequest({days:7});
+  assert.equal(issued.status,201);
+  const adminInvite=await issued.json();
+  assert.equal((await adminRequest()).status,200);
+  assert.ok(!JSON.stringify(await (await adminRequest()).json()).includes(adminInvite.code));
+  assert.equal((await adminRequest({revoke:adminInvite.id})).status,200);
+  assert.equal(await claimInvitation(db,adminInvite.code,'admin-test@example.test'),false);
+  const signup=(email,inviteCode)=>request('/api/auth/sign-up/email',{name:'Reader',email,password:'invite-fixture-password-123',turnstileToken:'valid',...(inviteCode?{inviteCode}:{})});
+  assert.equal((await (await request('/api/account/config')).json()).inviteRequired,true);
+  assert.equal((await signup('missing@example.test')).status,403);
+  assert.equal((await signup('invalid@example.test','WRONG')).status,403);
+  const invitation=await issueInvitation(db,'admin',7);
+  assert.match(invitation.code,/^[A-Z2-9]{24}$/);
+  assert.ok(!(JSON.stringify(await listInvitations(db)).includes(invitation.code)));
+  const now=Date.now(),expires=now+1000;
+  const race=await issueInvitation(db,'admin',7);
+  const claims=await Promise.all([claimInvitation(db,race.code,'one@example.test',now),claimInvitation(db,race.code,'two@example.test',now)]);
+  assert.equal(claims.filter(Boolean).length,1);
+  const winner=claims[0]?'one@example.test':'two@example.test';
+  assert.equal(await claimInvitation(db,race.code,winner.toUpperCase(),now+1),true);
+  const expired=await issueInvitation(db,'admin',1,now-2*86400000);
+  assert.equal(await claimInvitation(db,expired.code,'a@example.test',now),false);
+  const revoked=await issueInvitation(db,'admin',7);
+  assert.equal(await revokeInvitation(db,revoked.id,'admin'),true);
+  assert.equal(await claimInvitation(db,revoked.code,'a@example.test',now),false);
+  const good=await signup('new@example.test',invitation.code);
+  assert.equal(good.status,200,await good.clone().text());
+  assert.equal((await signup('another@example.test',invitation.code)).status,403);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM user").first()).n,1);
+  await db.prepare("UPDATE user SET emailVerified=1 WHERE email='new@example.test'").run();
+  const signedIn=await request('/api/auth/sign-in/email',{email:'new@example.test',password:'invite-fixture-password-123'});
+  assert.equal(signedIn.status,200);
+  const cookie=signedIn.headers.getSetCookie().map(x=>x.split(';')[0]).join('; ');
+  const session=await worker.fetch(new Request(origin+'/api/auth/get-session',{headers:{cookie}}),env,ctx);
+  assert.equal((await session.json()).user.emailVerified,true);
+  env.ACCOUNT_INVITE_ONLY='false';
+  assert.equal((await (await request('/api/account/config')).json()).inviteRequired,false);
+  assert.equal((await signup('public@example.test')).status,200);
+  env.ACCOUNT_INVITE_ONLY='true';
+  assert.equal((await request('/api/auth/sign-in/email',{email:'new@example.test',password:'invite-fixture-password-123'})).status,200);
+  await Promise.all(tasks);
+ }finally{globalThis.fetch=oldFetch;await mf.dispose();}
+});
