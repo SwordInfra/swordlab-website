@@ -16,7 +16,7 @@ test('live UI is selected by server gate; purchase additionally requires checkou
   const res=await worker.fetch(new Request(origin+path),{...config,ASSETS:assets,AUTH_DB:{}},{});
   assert.equal(res.status,200);assert.equal(res.headers.get('cache-control'),'no-store');assert.equal(res.headers.get('etag'),null);
   const html=await res.text();assert.doesNotMatch(html,/Coming soon|trial is coming soon|pdl_live_apikey_fixture|live_fixture|fixture-live-signing-secret|orna-coming-soon\.js/);
-  assert.match(html,path===pricing?/subscription\/\?plan=plus/:path===install?/Start 7-day Pro trial/:/orna-live-billing\.js/);
+  assert.match(html,path===pricing?/subscription\/\?plan=plus/:path===install?/New accounts automatically receive seven days of Pro/:/orna-live-billing\.js/);
  }
 });
 test('live page transformation fails closed if expected prelaunch anchors are absent',()=>{
@@ -64,7 +64,7 @@ test('commercial features open without Paddle or purchase access; direct payment
  assert.match(html,/data-checkout-enabled="false"/);
  assert.doesNotMatch(html,/orna-coming-soon\.js/);
  assert.match(await (await get(pricing)).text(),/billing-cta" disabled>Coming soon/);
- assert.match(await (await get(install)).text(),/Start 7-day Pro trial/);
+ assert.match(await (await get(install)).text(),/New accounts automatically receive seven days of Pro/);
  for(const suffix of ['checkout','checkout/link','checkout/recover','checkout/abandon','subscription/portal','subscription/change','subscription/resume','subscription/preview','subscription/cancel','subscription/sync']){
   for(const method of ['GET','POST'])assert.equal((await worker.fetch(new Request(origin+'/api/products/orna/billing/v1/'+suffix,{method}),env,{})).status,404,suffix);
  }

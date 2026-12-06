@@ -15,13 +15,12 @@ const signIn='/account/?product=orna&billing=subscription'+(paymentLink?'&paymen
 // an unverified transaction; only a transaction returned to this session
 // by our authenticated API may be passed to Checkout.open.
 history.replaceState(null,'',location.pathname);
-let view=null,checkout=null,usage=null,accountId=null,busy=false,checkoutOpen=false,processing=false,confirmAction=null,sdkIdentity=null,sdkInit=null,checkoutMode=null,retainInit=null;
+let view=null,checkout=null,accountId=null,busy=false,checkoutOpen=false,processing=false,confirmAction=null,sdkIdentity=null,sdkInit=null,checkoutMode=null,retainInit=null;
 const dialog=$('confirmation'),actions=[...document.querySelectorAll('[data-live-billing] button')];
 const copy=(id,source,...args)=>setCopy($(id),source,...args);
 const visible=(id,value)=>{$(id).hidden=!value;};
 const date=value=>new Intl.DateTimeFormat(document.documentElement.lang||'en',{dateStyle:'medium'}).format(value);
 const money=value=>new Intl.NumberFormat(document.documentElement.lang||'en',{style:'currency',currency:'USD',currencyDisplay:'code'}).format(value/100);
-const number=value=>new Intl.NumberFormat(document.documentElement.lang||'en',{maximumFractionDigits:2}).format(value);
 function message(source='',tone='',...args){copy('message',source,...args);$('message').dataset.tone=tone;}
 function syncDisabled(){for(const b of actions)b.disabled=busy||checkoutOpen||processing;$('confirm').disabled=busy;$('back').disabled=busy;}
 function failure(error){
@@ -64,20 +63,15 @@ async function refresh(){
     .then(options=>options?initializeSdk(options):null)
     .catch(()=>{retainInit=null;});
 
-  const [nextView,nextCheckout,nextUsage]=await Promise.all([api('trial'),checkoutEnabled?api('checkout'):Promise.resolve({ready:true,checkout:null}),api('usage').catch(()=>null)]);
+  const [nextView,nextCheckout]=await Promise.all([api('trial'),checkoutEnabled?api('checkout'):Promise.resolve({ready:true,checkout:null})]);
   if(!nextCheckout.ready||!['free','plus','pro'].includes(nextView.effective_plan)||!nextView.entitlements?.limits)throw Error('billing_unavailable');
-  view=nextView;checkout=nextCheckout;usage=nextUsage;
+  view=nextView;checkout=nextCheckout;
   render();
   // Retain needs the verified bound customer on the subscription page,
   // not a client-supplied email, URL or account ID. A provider load failure
   // must not prevent read-only account and subscription management.
   if(checkout.initialize?.pwCustomer?.id&&!checkoutOpen&&!paymentLink)void initializeSdk(checkout.initialize).catch(()=>{});
   return true;
-}
-function meter(id,value,limit,divisor=1,unit=''){
-  const text=number(value/divisor)+(unit?' '+unit:'');
-  copy(id+'-value',limit==null?'{0} / Unlimited': '{0} / {1}',text,number((limit??0)/divisor)+(unit?' '+unit:''));
-  const bar=$(id);bar.max=Math.max(1,limit==null?value:limit);bar.value=Math.min(value,bar.max);
 }
 function render(){
   const sub=view.subscription,pending=checkout.checkout&&['creating','awaiting_payment'].includes(checkout.checkout.status)?checkout.checkout:null;
@@ -95,15 +89,13 @@ function render(){
     copy('price',view.effective_plan==='free'?'Free forever':'');
     copy('period',sub?.status==='past_due'?'Payment overdue. Update your payment method.':sub?.status==='canceled'?'Subscription ended.':sub?'Subscription inactive.':'');
   }
-  const validUsage=usage&&['storage_bytes','synced_records','devices'].every(k=>Number.isSafeInteger(usage[k])&&usage[k]>=0);
-  visible('usage',validUsage);visible('usage-unavailable',!validUsage);
-  if(validUsage){const l=view.entitlements.limits;meter('storage',usage.storage_bytes,l.storage_bytes,1e9,'GB');meter('records',usage.synced_records,l.synced_records);meter('devices',usage.devices,l.devices);}
+  visible('trial-note',view.source==='trial');visible('trial-badge',view.source==='trial');
   const canPurchase=checkoutEnabled&&!pending&&(!sub||checkout.can_resubscribe===true)&&(!linked||checkout.can_resubscribe===true);
-  const canTrial=view.eligible===true&&view.effective_plan==='free';
-  visible('purchase',canPurchase||canTrial);visible('plus',canPurchase);visible('pro',canPurchase);visible('trial',canTrial);
+  visible('purchase',canPurchase);visible('plus',canPurchase);visible('pro',canPurchase);
   if(preferredPlan&&canPurchase){$('plus').className=preferredPlan==='plus'?'primary':'secondary';$('pro').className=preferredPlan==='pro'?'primary':'secondary';}
   visible('pending',!!pending);
   if(pending){
+    copy('pending-status',pending.status==='creating'?'Verifying order':'Awaiting payment');
     copy('pending-copy',pending.status==='creating'?'A previous checkout needs verification.':'A checkout for Orna {0} is pending.',planName(pending.plan));
     visible('resume',pending.status==='awaiting_payment');
     visible('recover',true);copy('recover',pending.status==='creating'?'Recover checkout':'Refresh status');
@@ -203,7 +195,6 @@ for(const plan of plans)$(plan).onclick=()=>void run(async()=>openCheckout(await
 $('resume').onclick=()=>void run(async()=>openCheckout(await api('checkout',{plan:checkout.checkout.plan})));
 $('recover').onclick=()=>void run(async()=>{const result=await api('checkout/recover',{});if(result.result==='recovered'){message('Checkout recovered. Resume it to continue.');return;}await openCheckout(result);});
 $('abandon').onclick=()=>ask('Cancel unpaid checkout','Cancel this unpaid checkout? No paid subscription will be canceled.',[],async()=>{await api('checkout/abandon',{confirm:true});message('Unpaid checkout canceled.');});
-$('trial').onclick=()=>ask('Start 7-day Pro trial','Try Orna Pro for seven days. No credit card or automatic subscription.',[],async()=>{await api('trial',{confirm:true});message('Your Pro trial is active.');});
 $('sync').onclick=()=>void run(async()=>{await api('subscription/sync',{});message('Subscription status refreshed.');});
 $('cancel').onclick=()=>ask('Cancel subscription','Your paid access continues until {0}. Your subscription will not renew.',[date(view.subscription.period_end_at)],async()=>{await api('subscription/cancel',{confirm:true});message('Cancellation scheduled.');});
 $('resume-subscription').onclick=()=>ask('Resume subscription','Restore automatic renewal on {0}. No charge today.',[date(view.subscription.period_end_at)],async()=>{await api('subscription/resume',{confirm:true});message('Automatic renewal restored.');});

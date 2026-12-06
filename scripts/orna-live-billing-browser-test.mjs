@@ -60,8 +60,7 @@ export async function testLiveBilling(browser,url){
     await page.getByRole('heading',{name:'Orna Free',exact:true}).waitFor();
     await page.getByText('This payment link is unavailable for your account. Manage billing or contact support.').waitFor();
     assert.equal(linkCalls,1);assert.equal(providerLoads,0);assert.deepEqual(writes,[]);assert.equal(new URL(page.url()).search,'');
-    await page.getByRole('button',{name:'Start 7-day Pro trial',exact:true}).click();assert.equal(writes.length,0);
-    await page.getByRole('button',{name:'Back',exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'Start 7-day Pro trial',exact:true}).count(),0);assert.equal(writes.length,0);
     await page.getByRole('button',{name:'Get Plus',exact:true}).click();
     await page.waitForFunction(()=>window.checkoutOptions?.transactionId==='txn_owner');
     const options=await page.evaluate(()=>window.checkoutOptions);

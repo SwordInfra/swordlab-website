@@ -114,8 +114,8 @@ export async function getEntitlementsMany(db,userIds,now=Date.now()){
   const [subscriptions,trials,grants]=results.map(r=>new Map(r.results.map(row=>[row.user_id,row])));
   return new Map(userIds.map(id=>[id,resolveEntitlements(subscriptions.get(id),trials.get(id),now,grants.get(id))]));
 }
-export async function getEntitlements(db,userId){
-  return (await getEntitlementsMany(db,[userId])).get(userId);
+export async function getEntitlements(db,userId,now=Date.now()){
+  return (await getEntitlementsMany(db,[userId],now)).get(userId);
 }
 
 // Internal trusted mutation. Paid subscriptions are reconciled separately by
@@ -140,10 +140,8 @@ export async function setAccountGrant(db,userId,{plan,ends_at,reason=''},actor,n
   return logged.meta.changes===1;
 }
 
-// Eligibility policy: verified existing and newly registered accounts may
-// claim once, provided they have never had a subscription snapshot. A paid,
-// pending or canceled subscription does not create a second trial opportunity.
-// The activation transaction has no provider calls or payment side effects.
+// Trial status is read-only. New verified registrations receive an automatic
+// trial through the database migration; legacy accounts cannot manually claim.
 function trialQueries(db,userId){
   return [
     db.prepare('SELECT emailVerified FROM user WHERE id=?').bind(userId),
@@ -155,30 +153,9 @@ function trialQueries(db,userId){
 function trialStatus(results,now){
   const [account,subscription,trial,grant]=results.map(r=>r.results[0]??null);
   const view=resolveEntitlements(subscription,trial,now,grant);
-  const reason=account?.emailVerified!==1?'account_ineligible':trial?'trial_used':subscription?'subscription_exists':null;
+  const reason=account?.emailVerified!==1?'account_ineligible':trial?'trial_used':subscription?'subscription_exists':'automatic_trial_only';
   return {...view,eligible:reason===null,reason};
 }
 export async function getTrialStatus(db,userId,now=Date.now()){
   return trialStatus(await db.batch(trialQueries(db,userId)),now);
-}
-export async function activateTrial(db,userId,now){
-  const startedAt=now===undefined?Date.now():now;
-  if(!isTime(startedAt)||!isTime(startedAt+TRIAL_DURATION_MS))throw Error('invalid_server_time');
-  // Check eligibility and insert in a single statement; the PK and conflict
-  // handling serialize concurrent activations, including cross-device retries.
-  // D1 batches are transactional: return the committed snapshot from this batch.
-  // Observe the preceding entitlement loss before creating a new grant.
-  // A late first trial must not erase an expired retention window.
-  const [,,, ...results]=await db.batch([
-    retentionStatement(db,userId,startedAt),
-    db.prepare(`INSERT INTO orna_trials(user_id,started_at,ends_at)
-      SELECT id,?,? FROM user WHERE id=? AND emailVerified=1
-      AND NOT EXISTS (SELECT 1 FROM orna_subscriptions WHERE user_id=user.id)
-      ON CONFLICT(user_id) DO NOTHING`).bind(startedAt,startedAt+TRIAL_DURATION_MS,userId),
-    retentionStatement(db,userId,startedAt),
-    ...trialQueries(db,userId)
-  ]);
-  // Resolve at response time in production, including concurrent retries.
-  // The optional explicit clock is used only by deterministic service tests.
-  return trialStatus(results,now===undefined?Date.now():now);
 }

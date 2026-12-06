@@ -93,3 +93,32 @@
 .device-note{margin:16px 0 0}.device-empty{font-size:14px;text-align:center;padding:20px 0;color:var(--muted)}
 #device-message:empty{display:none}
 @media(max-width:600px){.device-row{grid-template-columns:36px minmax(0,1fr);gap:10px}.device-icon{width:36px;height:36px}.device-remove{grid-column:2;justify-self:start}.device-summary strong{font-size:26px}}
+
+/* Keep status separate from controls, using the production Console theme. */
+.orna-settings-main .settings-card h2:not(#billing-plan){color:var(--ink)}
+.orna-settings-main{--quota-warning:#e3b775}
+html[data-theme="light"] .orna-settings-main{--quota-warning:#92601b}
+.cloud-usage-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.cloud-usage-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin-top:16px}
+.cloud-stat.billing-usage{margin:0;min-width:0}
+.cloud-stat+ .cloud-stat{border-left:1px solid var(--line);padding-left:22px}
+.cloud-stat>span,.cloud-stat>p{color:var(--muted);font-size:13px;margin:0}
+.cloud-stat>strong{display:block;color:var(--ink);font-size:23px;line-height:1.5;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.sync-settings-divider{display:flex;align-items:center;gap:12px;color:var(--muted-strong);font-size:14px;margin:26px 0 12px}
+.sync-settings-divider::after{content:"";flex:1;height:1px;background:var(--line)}
+.entitlement-label{display:inline-flex;align-items:center;align-self:center;flex:none;white-space:nowrap;font-weight:600;font-size:12px;color:var(--accent);background:var(--accent-soft);border:1px solid var(--line-strong);padding:3px 8px;border-radius:6px;margin-left:auto}
+.sync-panel .sync-option:has(.entitlement-label:not([hidden])){opacity:1;cursor:default}
+.billing-usage progress.quota-full::-webkit-progress-value{background:var(--quota-warning)}
+.billing-usage progress.quota-full::-moz-progress-bar{background:var(--quota-warning)}
+.cloud-stat p.quota-full,#device-capacity.quota-full{color:var(--quota-warning)}
+#billing-pending{border:1px solid var(--line-strong);margin-top:0;padding:22px}
+#billing-pending h2{color:var(--ink)}
+[data-live-billing] .billing-subscription-head{border:0;padding-bottom:0;margin-bottom:0}
+#billing-trial-note{margin:14px 0 0}
+.device-usage{margin-bottom:0}
+#device-list-title{margin-bottom:12px}
+@media(max-width:600px){.cloud-usage-grid{grid-template-columns:1fr;gap:12px}.cloud-stat+.cloud-stat{border-left:0;border-top:1px solid var(--line);padding:12px 0 0}#billing-pending{padding:12px}.entitlement-label{font-size:11px}}
+
+.billing-plan-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.billing-plan-title .entitlement-label{margin-left:0}
+.pending-order-status{font-size:12px;color:var(--quota-warning)}

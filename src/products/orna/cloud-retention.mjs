@@ -73,7 +73,7 @@ export async function cloudAccess(db,userId,now=Date.now()){
   if(row.expired_at!=null||(loss!=null&&loss+CLOUD_RETENTION_MS<=now))
     return {allowed:false,state:'expired'};
   if(row.until_at!=null)return {allowed:true,state:'eligible',until:row.until_at};
-  if(row.user_id!=null)return {allowed:false,state:'retained'};
+  if(row.user_id!=null)return {allowed:false,state:'retained',deadline:loss==null?null:loss+CLOUD_RETENTION_MS};
   return {allowed:false,state:'unentitled'};
 }
 

@@ -4,6 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {testInvitations} from './account-invitations-browser-test.mjs';
 import {testPublicBilling} from './orna-public-billing-browser-test.mjs';
+import {testConsoleLayout} from './orna-console-layout-browser-test.mjs';
 import {testLiveBilling} from './orna-live-billing-browser-test.mjs';
 import {testSiteLocales} from './i18n-browser-test.mjs';
 import {testCrxWizard} from './crx-wizard-browser-test.mjs';
@@ -770,6 +771,7 @@ try {
   await testInvitations(browser,url);
   await testPublicBilling(browser,url);
   await testLiveBilling(browser,url);
+  await testConsoleLayout(browser,url);
   await testCrxWizard(browser,url);
   await testPaddleCheckout(browser);
   await testPaddleManagement(browser);

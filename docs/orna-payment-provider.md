@@ -501,8 +501,8 @@ and scheduled reconciliation continue regardless of the purchase flag.
   API. Plan changes display the current provider quote and require explicit
   confirmation; cancellation is scheduled at the paid-period boundary.
   The Customer Portal URL is used only after validating the Live portal
-  origin. The seven-day Pro trial requires explicit confirmation, does not
-  collect a card and never automatically starts a paid subscription.
+  origin. New verified accounts automatically receive a seven-day Pro trial;
+  it does not collect a card or automatically start a paid subscription.
 - The proposed default payment link is
   `https://swordlab.dev/console/orna/subscription/`. Do not configure it
   until this PR is deployed and the live-mode flow is verified; an incoming
