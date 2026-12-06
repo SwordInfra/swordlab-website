@@ -41,7 +41,7 @@ export async function testLiveBilling(browser,url){
       return route.fulfill({status:500,json:{error:'unexpected_route'}});
     });
     for(const path of [pricing,subscription])await page.route(url+path+'**',async route=>{
-      const html=await readFile(new URL('../public'+path+'index.html',import.meta.url),'utf8');return route.fulfill({contentType:'text/html',body:liveBillingPage(path,html)});
+      const html=await readFile(new URL('../public'+path+'index.html',import.meta.url),'utf8');return route.fulfill({contentType:'text/html',body:liveBillingPage(path,html,{checkout:true})});
     });
     await page.goto(url+pricing);
     assert.equal(await page.getByRole('link',{name:'Get Plus',exact:true}).getAttribute('href'),subscription+'?plan=plus');
