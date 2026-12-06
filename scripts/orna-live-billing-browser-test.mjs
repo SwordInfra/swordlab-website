@@ -45,6 +45,9 @@ export async function testLiveBilling(browser,url){
     });
     await page.goto(url+pricing);
     assert.equal(await page.getByRole('link',{name:'Get Plus',exact:true}).getAttribute('href'),subscription+'?plan=plus');
+    assert.equal(await page.getByRole('link',{name:'Get Pro',exact:true}).getAttribute('href'),subscription+'?plan=pro');
+    assert.equal(await page.getByText('Coming soon',{exact:true}).count(),0);
+    assert.doesNotMatch(await page.locator('meta[name=description]').getAttribute('content'),/coming soon/i);
     await page.goto(url+subscription+'?plan=plus',{waitUntil:'commit'});
     // Removing the untrusted query via replaceState precedes the sign-in
     // navigation; observe the eventual URL rather than the aborted old load.

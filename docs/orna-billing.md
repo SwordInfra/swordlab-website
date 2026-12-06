@@ -15,8 +15,11 @@ The rollout uses independent, fail-closed deployment flags:
 Concurrent online device enforcement and device management are permanent,
 independent of either release flag.
 
-The owner-approved feature rollout enables commercialization
-but leaves checkout explicitly false. Pricing retains Coming soon buttons.
+The owner-approved closed-beta release enables both commercialization and
+paid checkout after invitation-only signup is deployed and verified.
+Existing accounts are grandfathered; newly registered accounts need an
+invitation. Pricing renders the normal Get Plus / Get Pro links without
+Coming soon. See [closed-beta signup](account.md#closed-beta-invitation-only-registration).
 The real Console shows Free/Plus/Pro, complimentary grants, trial status and
 usage even without Paddle credentials. The public trial is opt-in and has no
 automatic charge. Admin grants remain available through the existing protected
@@ -25,8 +28,10 @@ user management interface; the obsolete preview navigation is removed.
 Checkout and interactive payment management routes return 404 before accessing
 D1 or Paddle when the purchase gate is off. Direct service calls are gated
 too. Previously issued provider links are not invalidated by these flags;
-signed webhooks and scheduled reconciliation remain independent. Final paid
-launch requires #200 acceptance and explicit approval of the purchase gate.
+signed webhooks and scheduled reconciliation remain independent. Closed-beta paid activation is explicitly approved, but requires #179 deployed
+and verified and #148 least-privilege Live runtime credential confirmed.
+#200 remains the general-availability acceptance milestone. Rollback sets
+ORNA_CHECKOUT_ENABLED=false; signup remains invitation-only.
 
 When commercialization is off, billing APIs and non-allowlisted commercial
 routes return 404. Exact static informational Pricing, Subscription and Devices
