@@ -44,6 +44,7 @@
     "AUTH_ORIGIN": "https://swordlab.dev",
     "ORNA_CRX_EXTENSION_ID": "hmbfclcffagnfncehlkdmfmiocdnkkge",
     "ORNA_CRX_INSTALL_ENABLED": "true",
+    "ACCOUNT_INVITE_ONLY": "true",
     "ORNA_COMMERCIALIZATION_ENABLED": "true",
     "ORNA_CHECKOUT_ENABLED": "false",
     "ORNA_CLOUD_ENTITLEMENTS_ENABLED": "true",

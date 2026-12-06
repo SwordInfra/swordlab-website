@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+  <title>邀请码 — SwordLab</title>
+  <link rel="icon" href="/assets/swordlab.svg"><script src="/assets/theme.js"></script>
+  <link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="/assets/admin.css">
+  <script type="module" src="/assets/admin-invitations.js"></script>
+</head>
+<body class="admin-page invite-admin">
+<header class="admin-header"><a class="wordmark" href="/admin/"><img src="/assets/swordlab.svg" alt=""><span class="brand-sword">Sword</span>Lab</a><span class="admin-label">管理后台</span><a class="admin-exit" href="/console/">退出后台 ↗</a></header>
+<div class="admin-layout">
+  <aside class="admin-sidebar"><p class="admin-kicker">产品</p><nav aria-label="管理导航"><a href="/admin/orna/"><img src="/assets/orna.png" width="26" height="26" alt=""> Orna <span aria-hidden="true">›</span></a><a href="/admin/orna/preview/paddle/">Paddle 沙盒 <span aria-hidden="true">›</span></a><a href="/admin/account/invitations/" aria-current="page">邀请码 <span aria-hidden="true">›</span></a></nav></aside>
+  <main class="admin-main">
+    <div class="admin-heading"><p class="admin-kicker">SWORDLAB / 内测管理</p><h1>邀请码</h1><p class="admin-muted">向受邀用户开放注册，每个邀请码仅限一个账号使用。</p></div>
+    <section class="admin-panel invite-create">
+      <div class="admin-panel-head"><div><h2>生成邀请码</h2><p class="admin-muted">生成后请立即复制并发送给受邀用户。</p></div>
+      <form id="invite-create"><label>有效期（天）<input name="days" type="number" min="1" max="30" value="7" required></label><button class="primary" type="submit">生成邀请码</button></form></div>
+      <div id="invite-result" class="invite-result" hidden><code id="invite-code"></code><button id="invite-copy" type="button">复制</button></div>
+    </section>
+    <p id="invite-status" role="status" aria-live="polite"></p>
+    <section class="admin-panel"><div class="admin-panel-head"><div><h2>已发放邀请码</h2><p id="invite-total" class="admin-muted"></p></div><button id="invite-refresh" type="button">刷新</button></div>
+      <div class="admin-table-wrap"><table class="invite-table"><thead><tr><th>状态</th><th>生成时间</th><th>有效期至</th><th>注册邮箱</th><th>操作</th></tr></thead><tbody id="invite-rows"></tbody></table></div>
+      <div class="admin-panel-head"><span id="invite-page"></span><div><button id="invite-prev" type="button">上一页</button> <button id="invite-next" type="button">下一页</button></div></div>
+    </section>
+  </main>
+</div>
+</body></html>
