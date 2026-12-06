@@ -92,9 +92,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await request(usagePath)).status,401);
     assert.deepEqual(await (await request(usagePath+'?user_id=other',undefined,{cookie})).json(),{storage_bytes:0,synced_records:0,devices:0});
     const devicesPath='/api/products/orna/devices';
-    assert.equal((await request(devicesPath,undefined,{cookie})).status,404);
-    env.ORNA_DEVICE_LEASES_ENABLED='true';
-    const currentUser=(await session.clone().json()).user.id;
+    const initialSession=await session.clone().json(),currentUser=initialSession.user.id;
     const deviceId=crypto.randomUUID(), deviceToken='d'.repeat(43), leaseNow=Date.now();
     await db.prepare('INSERT INTO orna_device_session(id,user_id,client_id,refresh_hash,access_hash,access_expires_at,created_at,lease_expires_at,last_active_at,browser,platform) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
       .bind(deviceId,currentUser,id,await digest('r'.repeat(43)),await digest(deviceToken),leaseNow+3600000,leaseNow,leaseNow+180000,leaseNow,'edge','mac').run();
@@ -108,7 +106,6 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await request(devicesPath,{device_id:deviceId},{cookie})).status,200);
     assert.equal((await request('/api/orna/v1/account/me',undefined,{Authorization:'Bearer '+deviceToken})).status,401);
     assert.equal((await (await request(devicesPath,undefined,{cookie})).json()).online,0);
-    env.ORNA_DEVICE_LEASES_ENABLED='false';
     const trialPath='/api/products/orna/billing/v1/trial';
     assert.equal((await request(trialPath)).status,401);
     const trialBefore=await request(trialPath,undefined,{cookie});
@@ -167,7 +164,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal(issue.status,200,await issue.clone().text());
     const callback=new URL((await issue.json()).redirect);
     assert.equal(callback.searchParams.get('state'),authorization.state);
-    const payload={client_id:id,redirect_uri,code:callback.searchParams.get('code'),code_verifier:verifier};
+    const payload={client_id:id,redirect_uri,code:callback.searchParams.get('code'),code_verifier:verifier,session_version:2};
     const tokenPath='/api/orna/v1/account/token';
     assert.equal((await request('/api/weblibrary/v1/account/token',payload)).status,404);
     assert.equal((await request('/api/weblibrary/v1/account/me')).status,404);
@@ -181,7 +178,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await request(tokenPath,payload)).status,400);
     const header={authorization:'Bearer '+token};
     // A pre-existing valid code and session issued to a non-official ID must no longer work.
-    const officialRow=await db.prepare('SELECT session_id FROM extension_session WHERE token_hash=?').bind(await digest(token)).first();
+    const officialRow={session_id:initialSession.session.id};
     const foreignCode='f'.repeat(43),foreignToken='g'.repeat(43);
     await db.prepare('INSERT INTO extension_code VALUES (?,?,?,?,?,?)').bind(await digest(foreignCode),foreignId,foreignRedirect,authorization.code_challenge,officialRow.session_id,Date.now()+60000).run();
     assert.equal((await request(tokenPath,{client_id:foreignId,redirect_uri:foreignRedirect,code:foreignCode,code_verifier:verifier})).status,400);
@@ -415,8 +412,8 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await db.prepare('SELECT actor FROM orna_admin_grant_audit WHERE user_id=?').bind(otherUser).first()).actor,'access-user');
     assert.equal((await grantRequest({...access,origin:'https://swordlab.dev'},{plan:'free',ends_at:null,reason:'revoke test'})).status,200);
     await db.prepare('DELETE FROM user WHERE id=?').bind(otherUser).run();
-    const stored=await db.prepare('SELECT token_hash FROM extension_session').first();
-    assert.equal(stored.token_hash,await digest(token));
+    const stored=await db.prepare('SELECT access_hash FROM orna_device_session').first();
+    assert.equal(stored.access_hash,await digest(token));
     assert.equal((await request('/api/orna/v1/account/logout',{},header)).status,200);
     assert.equal((await request('/api/orna/v1/account/me',undefined,header)).status,401);
     const secondIssue=await request('/api/account/authorize',authorization,{cookie});
@@ -425,7 +422,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal(secondExchange.status,200);
     const secondToken=(await secondExchange.json()).access_token;
     assert.equal((await request('/api/auth/sign-out',{},{cookie})).status,200);
-    assert.equal((await request('/api/orna/v1/account/me',undefined,{authorization:'Bearer '+secondToken})).status,401);
+    assert.equal((await request('/api/orna/v1/account/me',undefined,{authorization:'Bearer '+secondToken})).status,200,'web sign-out does not revoke an independent device');
     const reset=await request('/api/auth/request-password-reset',{email:credentials.email});
     assert.equal(reset.status,200,await reset.clone().text());
     const resetMail=messages.find(m=>m.subject==='Reset your SwordLab password');
@@ -438,6 +435,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const newPassword='a-new-password-456';
     const changed=await request('/api/auth/reset-password',{token:resetToken,newPassword});
     assert.equal(changed.status,200,await changed.clone().text());
+    assert.equal((await request('/api/orna/v1/account/me',undefined,{authorization:'Bearer '+secondToken})).status,401,'password reset revokes the device');
     assert.notEqual((await request('/api/auth/reset-password',{token:resetToken,newPassword:'another-password-456'})).status,200);
     assert.equal((await request('/api/auth/sign-in/email',{email:credentials.email,password:newPassword})).status,200);
     const passwordLogin=await request('/api/auth/sign-in/email',{email:credentials.email,password:newPassword});

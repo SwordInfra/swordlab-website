@@ -1,3 +1,4 @@
+import {seedDevice} from './device-session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -12,7 +13,7 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},r2Buckets:['ORNA_STORAGE'],compatibilityDate:'2026-10-26'}));
   try{
     const db=await mf.getD1Database('AUTH_DB'),bucket=await mf.getR2Bucket('ORNA_STORAGE');
-    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0021_orna_cloud_retention','0023_orna_paddle_live_management','0025_orna_admin_grants','0028_orna_pdf_upload_reservations']){
+    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0021_orna_cloud_retention','0023_orna_paddle_live_management','0025_orna_admin_grants','0028_orna_pdf_upload_reservations','0029_orna_online_leases']){
       const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -21,7 +22,7 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     for(const user of ['a','b']){
       await db.prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();
       await db.prepare('INSERT INTO session (id,expiresAt,token,createdAt,updatedAt,userId) VALUES (?,?,?,?,?,?)').bind(user,expires,user,expires,expires,user).run();
-      await db.prepare('INSERT INTO extension_session VALUES (?,?,?,?)').bind(await digest(user.repeat(43)),'a'.repeat(32),user,now+3600000).run();
+      await seedDevice(db,user.repeat(43),'a'.repeat(32),user,now+3600000);
       await db.prepare(`INSERT INTO orna_settings(user_id,sync_mode,updated_at,${flag}) VALUES (?,'orna_cloud',?,1)`).bind(user,now).run();
     }
     const p={kind:'record',source,url:local?'file:///private/example.pdf':'https://example.test/a.pdf',local_id:local?crypto.randomUUID():null,content_hash:null,title:'我的 PDF',category_id:null,reading_status:'reading',created_at:100};
@@ -142,7 +143,7 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     assert.deepEqual(await usage(),{storage_bytes:Buffer.byteLength(pdf)});
     assert.equal((await meta({page_count:123,cover:jpeg.toString('base64')})).status,200);
     const revokeToken='r'.repeat(43);
-    await db.prepare('INSERT INTO extension_session VALUES (?,?,?,?)').bind(await digest(revokeToken),'a'.repeat(32),'a',now+3600000).run();
+    await seedDevice(db,revokeToken,'a'.repeat(32),'a',now+3600000);
     const issued=await worker.fetch(new Request('https://swordlab.dev/api/orna/v1/'+path+'/open',{method:'POST',headers:{authorization:'Bearer '+revokeToken}}),env,{});
     assert.equal(issued.status,200);
     const revokedUrl=(await issued.json()).url;
@@ -172,7 +173,7 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     // Two authenticated devices, including a pre-issued native reader ticket.
     // The rollout gate protects existing cloud users before commercialization.
     const deviceToken='d'.repeat(43);
-    await db.prepare('INSERT INTO extension_session VALUES (?,?,?,?)').bind(await digest(deviceToken),'a'.repeat(32),'a',now+3600000).run();
+    await seedDevice(db,deviceToken,'a'.repeat(32),'a',now+3600000);
     const deviceOpen=await request(path+'/open','POST',undefined,'d');
     assert.equal(deviceOpen.status,200);
     const deviceUrl=(await deviceOpen.json()).url;
