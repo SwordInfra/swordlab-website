@@ -91,7 +91,13 @@ export async function testBillingStateMatrix(browser,url){
   // Authentication UI has its own browser suite; capture only the canonical
   // redirect destination here, without starting unrelated signup requests.
   await page.route(url+'/account/**',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Sign-in destination</title>'}));
-  signedIn=false;await page.goto(url+path,{waitUntil:'commit'});await page.waitForURL('**/account/?product=orna&billing=subscription');
+  signedIn=false;await page.goto(url+path,{waitUntil:'commit'});
+  // The session check can replace the location while the old document is
+  // still loading. Match the committed destination rather than waiting for
+  // the canceled navigation's load event (as in testLiveBilling).
+  const loginURL=()=>page.url()===url+'/account/?product=orna&billing=subscription';
+  for(let attempt=0;attempt<100&&!loginURL();attempt++)await new Promise(resolve=>setTimeout(resolve,100));
+  assert.ok(loginURL(),'signed-out subscription redirect: '+page.url());
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
   console.log('PASS canonical subscription state matrix: 10 entitlement states, four locales, light/dark, quota and unavailable usage');
  }finally{await page.close();}
