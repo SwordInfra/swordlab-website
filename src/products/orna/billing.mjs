@@ -167,7 +167,10 @@ export async function activateTrial(db,userId,now){
   // Check eligibility and insert in a single statement; the PK and conflict
   // handling serialize concurrent activations, including cross-device retries.
   // D1 batches are transactional: return the committed snapshot from this batch.
-  const [,, ...results]=await db.batch([
+  // Observe the preceding entitlement loss before creating a new grant.
+  // A late first trial must not erase an expired retention window.
+  const [,,, ...results]=await db.batch([
+    retentionStatement(db,userId,startedAt),
     db.prepare(`INSERT INTO orna_trials(user_id,started_at,ends_at)
       SELECT id,?,? FROM user WHERE id=? AND emailVerified=1
       AND NOT EXISTS (SELECT 1 FROM orna_subscriptions WHERE user_id=user.id)
