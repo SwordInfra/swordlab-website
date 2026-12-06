@@ -60,6 +60,7 @@ export async function testPublicBilling(browser,url){
   }finally{await page.close();}
   await testRetainVerification(browser,url);
   await testCommercialAccessWithoutCheckout(browser,url);
+  await testAuthenticatedRetain(browser,url);
 }
 
 
@@ -143,5 +144,94 @@ export async function testCommercialAccessWithoutCheckout(browser,url){
   assert.equal(await page.locator('#billing-usage').isVisible(),true);
   for(const id of ['purchase','plus','pro','trial','pending','manage'])assert.equal(await page.locator('#billing-'+id).isVisible(),false,id);
   assert.deepEqual(payments,[]);assert.deepEqual(errors,[]);
+ }finally{await page.close();}
+}
+
+// Retain's authenticated-page contract is independent of the paid checkout
+// gate, including for existing paid users while new sales are suspended.
+export async function testAuthenticatedRetain(browser,url){
+ const page=await browser.newPage({locale:'en-US'});
+ const root='/console/orna/',routes=[root,root+'subscription/',root+'devices/'];
+ const retain='/api/products/orna/retain/v1/initialize';
+ const identity={token:'live_fixture',pwCustomer:{id:'ctm_owner'}};
+ let owner=true,linked=true,malformed=false,providerLoads=0,retainReads=0,failSdk=false;
+ const errors=[],payments=[];
+ const env={ORNA_COMMERCIALIZATION_ENABLED:'true',ORNA_CHECKOUT_ENABLED:'false',ORNA_DEVICE_LEASES_ENABLED:'true',BETTER_AUTH_SECRET:'fixture-only-test-secret-at-least-32-bytes',AUTH_DB:{},ASSETS:{fetch:async request=>{
+  const path=new URL(request.url).pathname;
+  return new Response(await readFile(new URL('../public'+path+'index.html',import.meta.url),'utf8'),{headers:{'Content-Type':'text/html'}});
+ }}};
+ try{
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('https://cdn.paddle.com/paddle/v2/paddle.js',route=>{
+   providerLoads++;
+   if(failSdk)return route.abort();
+   return route.fulfill({contentType:'application/javascript',body:`window.Paddle={Initialize(o){window.retainOptions=o;window.retainInitializations=(window.retainInitializations||0)+1;},Checkout:{open(){throw Error('must never open checkout');}}};`});
+  });
+  await page.route('**/api/**',route=>{
+   const path=new URL(route.request().url()).pathname;
+   if(path===retain){
+    retainReads++;assert.equal(route.request().method(),'GET');
+    assert.equal(new URL(route.request().url()).search,'');
+    return route.fulfill(owner?{json:{initialize:malformed?{token:'test_fixture',pwCustomer:{id:'ctm_owner'}}:linked?identity:null}}:{status:401,json:{error:'sign_in_required'}});
+   }
+   if(path==='/api/auth/get-session')return route.fulfill({json:owner?{user:{id:'test',name:'Reader',emailVerified:true}}:null});
+   if(path==='/api/products/orna/settings')return route.fulfill(owner?{json:{sync_mode:'off',sync_local_pdfs:false,store_online_pdfs:false,online_pdf_preference:'source',updated_at:100,providers:[{mode:'off',available:true},{mode:'orna_cloud',available:true}]}}:{status:401,json:{}});
+   if(path==='/api/products/orna/devices')return route.fulfill(owner?{json:{plan:'pro',online:0,limit:10,devices:[]}}:{status:401,json:{}});
+   if(path.endsWith('/billing/v1/trial'))return route.fulfill({json:{effective_plan:'pro',source:'admin_grant',admin_grant:{ends_at:Date.now()+86400000},eligible:false,subscription:null,entitlements:{limits:{storage_bytes:100000000000,synced_records:null,devices:10}}}});
+   if(path.endsWith('/billing/v1/usage'))return route.fulfill({json:{storage_bytes:0,synced_records:0,devices:0}});
+   if(path.includes('/billing/')||route.request().method()!=='GET')payments.push(path);
+   return route.fulfill({status:404,json:{}});
+  });
+  for(const path of routes)await page.route(url+path+'**',async route=>{
+   const u=new URL(route.request().url());
+   if(u.pathname!==path)return route.fallback();
+   const response=await worker.fetch(new Request('https://swordlab.dev'+u.pathname+u.search),env,{});
+   return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+  });
+  const panels=['#sync-panel','#billing-details','#device-content'];
+  for(const [i,path] of routes.entries()){
+   await page.goto(url+path);
+   await page.locator(panels[i]).waitFor({state:'visible'});
+   await page.waitForFunction(()=>window.retainOptions?.pwCustomer?.id==='ctm_owner');
+   const options=await page.evaluate(()=>({token:window.retainOptions.token,pwCustomer:window.retainOptions.pwCustomer,initializations:window.retainInitializations}));
+   assert.deepEqual(options,{...identity,initializations:1},path);
+   assert.equal(providerLoads,i+1);
+   assert.equal(retainReads,i+1);
+  }
+  // No identity or malformed data must never trigger a provider SDK load.
+  linked=false;
+  for(const [i,path] of routes.entries()){
+   const read=page.waitForResponse(r=>new URL(r.url()).pathname===retain);
+   await page.goto(url+path);
+   await read;
+   await page.locator(panels[i]).waitFor({state:'visible'});
+   assert.equal(await page.evaluate(()=>!!window.Paddle),false,path);
+  }
+  assert.equal(providerLoads,3);
+  linked=true;malformed=true;
+  const bad=page.waitForResponse(r=>new URL(r.url()).pathname===retain);
+  await page.goto(url+root);await bad;
+  await page.locator('#sync-panel').waitFor({state:'visible'});
+  assert.equal(await page.evaluate(()=>!!window.Paddle),false);
+  malformed=false;
+  // Do not interpret an untrusted transaction URL as a checkout.
+  for(const [i,path] of routes.entries()){
+   await page.goto(url+path+'?_ptxn=txn_foreign');
+   await page.locator(panels[i]).waitFor({state:'visible'});
+   assert.equal(await page.evaluate(()=>!!window.Paddle),false,path);
+  }
+  assert.equal(providerLoads,3);
+  // An unavailable CDN must not block account or settings UI.
+  failSdk=true;
+  const failed=page.waitForRequest(r=>r.url()==='https://cdn.paddle.com/paddle/v2/paddle.js');
+  await page.goto(url+root);await failed;
+  await page.locator('#sync-panel').waitFor({state:'visible'});
+  assert.equal(await page.evaluate(()=>!!window.Paddle),false);
+  failSdk=false;owner=false;
+  await page.goto(url+root);
+  await page.waitForURL('**/account/?product=orna');
+  assert.equal(providerLoads,4);
+  assert.deepEqual(payments,[]);
+  assert.deepEqual(errors,[]);
  }finally{await page.close();}
 }

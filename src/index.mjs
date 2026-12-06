@@ -5,6 +5,7 @@ import {privatePreviewRequest,previewBase} from './products/orna/private-preview
 import {paddleSandboxBase,paddleSandboxWebhook,sandboxPageRequest,processSandboxWebhook,reconcileSandboxSubscriptions} from './products/orna/paddle-sandbox.mjs';
 import {liveWebhookPath,liveCheckoutPath,liveWebhookRequest,liveCheckoutStatus,createLiveCheckout,processLiveEvents,scanLiveAdjustments,recoverLiveCheckout,abandonLiveCheckout,resolveLivePaymentLink} from './products/orna/paddle-live-checkout.mjs';
 import {liveManagementPath,createLivePortal,cancelLiveSubscription,resumeLiveSubscription,syncLiveSubscription,reconcileLiveSubscriptions,previewLivePlanChange,applyLivePlanChange} from './products/orna/paddle-live-management.mjs';
+import {liveRetainInitialization} from './products/orna/paddle-live.mjs';
 import {liveBillingAsset,getBillingUsage} from './products/orna/live-billing-ui.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
@@ -246,6 +247,16 @@ async function handle(request,env,ctx) {
   }
   if(path==='/api/orna/v1/account/me'&&request.method==='GET'){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);return user?json({user}):error(401,'sign_in_required');
+  }
+  // Retain's existing-customer notifications must survive a disabled
+  // purchase gate. This endpoint never opens checkout or writes provider data.
+  if(path==='/api/products/orna/retain/v1/initialize'){
+    if(request.method!=='GET')return error(405,'method_not_allowed');
+    if(request.headers.has('origin')&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+    if(url.search)return error(400,'invalid_request');
+    const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+    if(!user?.emailVerified)return error(401,'sign_in_required');
+    try{return json(await liveRetainInitialization(env,user.id));}catch{return error(503,'live_retain_unavailable');}
   }
   if(path==='/api/products/orna/billing/v1/usage'){
     if(request.method!=='GET')return error(405,'method_not_allowed');

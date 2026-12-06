@@ -665,3 +665,47 @@ customer initialization and payment-link validation. No real payment
 is needed for the installation checker.
 
 References: https://developer.paddle.com/paddle-js/about/include-paddlejs/#public-facing-pages and https://developer.paddle.com/build/transactions/default-payment-link/
+
+
+### Authenticated Retain initialization
+
+For logged-in application pages, Paddle's official integration additionally
+requires the bound Live customer ID in `pwCustomer.id` (prefix `ctm_`).
+The Orna Console Cloud Sync, Subscription, and Devices pages obtain the
+configuration through the read-only endpoint:
+
+```http
+GET /api/products/orna/retain/v1/initialize
+```
+
+The verified web session is the sole identity source. No query parameters,
+client-selected user/customer IDs, extension bearer credentials, or cross-origin
+requests are accepted. The endpoint looks up the caller's existing
+`paddle_live` identity in `orna_payment_identities` and returns a no-store
+JSON response: `{"initialize":null}` if there is no Live binding, otherwise
+`{"initialize":{"token":"live_...","pwCustomer":{"id":"ctm_..."}}}`.
+Invalid configuration or identity fails closed. No Paddle API call, account
+creation, transaction, additional permission, or migration is required.
+A complimentary grant, free trial, or sandbox customer is not a Live identity.
+
+The three Console pages use the same Paddle CDN SDK and documented
+`Paddle.Initialize({token,pwCustomer:{id}})` configuration. On Subscription,
+the existing billing SDK coordinator retains its checkout callback and
+identity-transition protections. Other pages initialize at most once per
+document after a successful authenticated API read. Retain is optional to
+rendering: missing or failing SDK/identity lookup must not interrupt settings.
+Transaction-bearing URLs are not allowed to bypass the authenticated
+payment-link route. The read-only Retain API is independent of both
+commercialization and the paid checkout gate; this does not enable purchases,
+provider mutations, or the Sandbox Retain features.
+
+Acceptance: unit/authentication tests and a browser fixture cover all three
+pages, gate off, ownership and Sandbox exclusion, unbound/free accounts,
+malformed identity, transaction URL exclusion, and optional CDN failure.
+Real Live installation still needs a legitimate bound Paddle customer and
+confirmation in the Retain dashboard; the demo and mocked test identities
+cannot establish that status. Do not create artificial customers or real
+payments to bypass it. Track dashboard configuration under #152 and
+end-to-end recovery acceptance under #153.
+
+Reference: https://developer.paddle.com/paddle-js/about/include-paddlejs/#manual-initialize-paddlejs-retain

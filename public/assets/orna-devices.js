@@ -1,3 +1,4 @@
+import {initializeAuthenticatedRetain} from './orna-retain.js';
 import {setCopy} from './site-copy.mjs';
 const $=id=>document.getElementById(id);
 const path='/api/products/orna/devices',dialog=$('device-dialog'),list=$('device-list');
@@ -44,7 +45,7 @@ function render(data){
 async function load(){
   if(busy)return;busy=true;$('device-retry').hidden=true;
   if(!current)say('Loading devices…');
-  try{const value=await request();if(value){busy=false;render(value);say();}}
+  try{const value=await request();if(value){busy=false;render(value);say();void initializeAuthenticatedRetain();}}
   catch{say('Unable to load devices. Please retry.');$('device-retry').hidden=false;}
   finally{busy=false;}
 }
