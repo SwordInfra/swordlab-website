@@ -1,3 +1,4 @@
+import {initializeAuthenticatedRetain} from './orna-retain.js';
 import {setCopy} from './site-copy.mjs';
 const $=id=>document.getElementById(id);
 const form=$('sync-form'), options=$('sync-options'), storage=$('pdf-storage-options'), retry=$('sync-retry'), message=$('sync-message');
@@ -46,7 +47,7 @@ function render(value){
 }
 async function load(){
   if(loading||saving)return;loading=true;refresh();retry.hidden=true;say('Loading settings…');
-  try{const value=await request();if(value){render(value);uncertain=false;stale=false;say('');}}
+  try{const value=await request();if(value){render(value);uncertain=false;stale=false;say('');void initializeAuthenticatedRetain();}}
   catch{current=null;say('Unable to load settings. Please try again.','error');retry.hidden=false;}
   finally{loading=false;refresh();}
 }

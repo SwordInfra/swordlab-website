@@ -17,6 +17,7 @@ async function setup(){
   dialog.showModal=()=>{dialog.open=true;};dialog.close=()=>{dialog.open=false;};
   nodes['sync-confirm-cancel'].focus=()=>{};
   const posts=[];
+  let retainCalls=0;
   let stored={...base,updated_at:null};
   const fetch=async(path,options)=>{
     if(options.method==='GET')return Response.json({...stored,providers});
@@ -25,9 +26,12 @@ async function setup(){
   const timers=new Map();let nextTimer=0;
   const setTimer=(fn,ms)=>{const id=++nextTimer;timers.set(id,{fn,ms});return id;};
   const clearTimer=id=>timers.delete(id);
-  const source=(await read('assets/orna-settings.js')).replace(/^import \{setCopy\} from '\.\/site-copy\.mjs';\n/,'');
-  const run=new Function('document','fetch','location','setTimeout','clearTimeout','setCopy','return (async()=>{'+source+'})()');
-  await run({getElementById:id=>nodes[id]},fetch,{replace(){throw Error('unexpected redirect');}},setTimer,clearTimer,setCopy);
+  const source=(await read('assets/orna-settings.js'))
+    .replace(/^import \{initializeAuthenticatedRetain\} from '\.\/orna-retain\.js';\n/m,'')
+    .replace(/^import \{setCopy\} from '\.\/site-copy\.mjs';\n/m,'');
+  const run=new Function('document','fetch','location','setTimeout','clearTimeout','setCopy','initializeAuthenticatedRetain','return (async()=>{'+source+'})()');
+  await run({getElementById:id=>nodes[id]},fetch,{replace(){throw Error('unexpected redirect');}},setTimer,clearTimer,setCopy,()=>{retainCalls++;return Promise.resolve();});
+  assert.equal(retainCalls,1,'Retain initializes after authenticated settings load');
   const change=()=>form.onchange();
   return {nodes,posts,local,online,preference,change,timers,select(value){for(const r of radios)r.checked=r.value===value;change();}};
 }

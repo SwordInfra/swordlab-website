@@ -1,4 +1,5 @@
 import {setCopy} from './site-copy.mjs';
+import {getRetainInitialization,loadPaddleSdk} from './orna-retain.js';
 
 const $=id=>document.getElementById('billing-'+id);
 const root='/api/products/orna/billing/v1/';
@@ -14,7 +15,7 @@ const signIn='/account/?product=orna&billing=subscription'+(paymentLink?'&paymen
 // an unverified transaction; only a transaction returned to this session
 // by our authenticated API may be passed to Checkout.open.
 history.replaceState(null,'',location.pathname);
-let view=null,checkout=null,usage=null,accountId=null,busy=false,checkoutOpen=false,processing=false,confirmAction=null,sdkLoad=null,sdkIdentity=null,sdkInit=null,checkoutMode=null;
+let view=null,checkout=null,usage=null,accountId=null,busy=false,checkoutOpen=false,processing=false,confirmAction=null,sdkIdentity=null,sdkInit=null,checkoutMode=null,retainInit=null;
 const dialog=$('confirmation'),actions=[...document.querySelectorAll('[data-live-billing] button')];
 const copy=(id,source,...args)=>setCopy($(id),source,...args);
 const visible=(id,value)=>{$(id).hidden=!value;};
@@ -57,6 +58,12 @@ async function session(){
 }
 async function refresh(){
   if(!await session())return false;
+  // Fetch existing-customer Retain identity independently of checkout.
+  // Let billing own initialization so one SDK instance handles all events.
+  if(!retainInit&&!checkoutOpen&&!paymentLink&&!payment.length)retainInit=getRetainInitialization()
+    .then(options=>options?initializeSdk(options):null)
+    .catch(()=>{retainInit=null;});
+
   const [nextView,nextCheckout,nextUsage]=await Promise.all([api('trial'),checkoutEnabled?api('checkout'):Promise.resolve({ready:true,checkout:null}),api('usage').catch(()=>null)]);
   if(!nextCheckout.ready||!['free','plus','pro'].includes(nextView.effective_plan)||!nextView.entitlements?.limits)throw Error('billing_unavailable');
   view=nextView;checkout=nextCheckout;usage=nextUsage;
@@ -127,13 +134,11 @@ dialog.addEventListener('cancel',()=>{confirmAction=null;});
 $('back').onclick=()=>dialog.close();
 $('confirm').onclick=()=>{const fn=confirmAction;dialog.close();if(fn)void run(fn);};
 async function loadSdk(){
-  if(window.Paddle?.Checkout?.open)return window.Paddle;
-  if(!sdkLoad)sdkLoad=new Promise((resolve,reject)=>{
-    const script=document.createElement('script');script.src='https://cdn.paddle.com/paddle/v2/paddle.js';script.referrerPolicy='no-referrer';
-    script.onload=()=>window.Paddle?.Checkout?.open?resolve(window.Paddle):reject(Error('missing SDK'));
-    script.onerror=()=>reject(Error('SDK load failed'));document.head.append(script);
-  }).catch(error=>{sdkLoad=null;const e=Error(error.message);e.code='checkout_sdk_unavailable';throw e;});
-  return sdkLoad;
+  try{
+    const paddle=await loadPaddleSdk();
+    if(typeof paddle.Checkout?.open!=='function')throw Error('missing Checkout SDK');
+    return paddle;
+  }catch(error){const e=Error(error.message);e.code='checkout_sdk_unavailable';throw e;}
 }
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function verifyPayment(){
