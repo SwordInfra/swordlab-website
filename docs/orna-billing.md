@@ -11,10 +11,11 @@ The rollout uses independent, fail-closed deployment flags:
   subscription UI, usage, and explicit no-card trial activation.
 - `ORNA_CHECKOUT_ENABLED=true`: paid subscription purchase and interactive
   provider management. Requires commercialization and valid live credentials.
-- `ORNA_DEVICE_LEASES_ENABLED=true`: concurrent online device enforcement
-  and device management, independent of checkout.
 
-The owner-approved feature rollout enables commercialization and device leases
+Concurrent online device enforcement and device management are permanent,
+independent of either release flag.
+
+The owner-approved feature rollout enables commercialization
 but leaves checkout explicitly false. Pricing retains Coming soon buttons.
 The real Console shows Free/Plus/Pro, complimentary grants, trial status and
 usage even without Paddle credentials. The public trial is opt-in and has no
@@ -31,8 +32,8 @@ When commercialization is off, billing APIs and non-allowlisted commercial
 routes return 404. Exact static informational Pricing, Subscription and Devices
 HTML remains available. Cloud entitlement enforcement also has its independent
 flag `ORNA_CLOUD_ENTITLEMENTS_ENABLED`. Disabling checkout does not disable
-cloud access checks or erase existing records. Roll back the commercial and
-device flags independently if a feature rollout regression occurs.
+cloud access checks or erase existing records. Roll back the application if an admission regression occurs; disabling either
+commercial switch does not bypass device limits.
 
 Paddle domain review can use these public legal pages:
 [Terms and Conditions](https://swordlab.dev/terms/),
@@ -65,8 +66,7 @@ exclude categories and tombstones. Phase 4 implements the gated, atomic
 Plus active-record quota in the [library protocol](orna-library.md).
 Storage quota enforcement counts original PDF bytes only, as described below. A device
 is an authenticated extension session with an unexpired online lease, not a physical
-machine, fingerprint or permanent installation ID. The independent device-enforcement
-gate is enabled with the staged feature rollout after #195 acceptance.
+machine, fingerprint or permanent installation ID. Device admission is always enforced after #195 acceptance.
 
 The additive capability fields `local_pdf_progress_sync` and
 `local_pdf_storage` distinguish page synchronization from archive access.
@@ -80,10 +80,8 @@ issued direct R2 read URLs can remain usable until their signed expiry.
 
 ### Concurrent online session quotas (phase 5)
 
-`ORNA_DEVICE_LEASES_ENABLED=true` enables admission independently of billing and
-Cloud Sync. Apply additive migration `0029_orna_online_leases.sql` first.
-The production flag is enabled for the staged feature rollout; migration 0029
-has already been applied. No existing session is deleted by the migration. Existing extension sessions acquire a lease on their next online request.
+Admission is always enforced independently of billing and Cloud Sync.
+Additive migration `0029_orna_online_leases.sql` has already been applied. No existing session is deleted by the migration. Existing extension sessions acquire a lease on their next online request.
 Offline and unauthenticated local reading remains unlimited; website/Console
 sessions are not counted.
 
