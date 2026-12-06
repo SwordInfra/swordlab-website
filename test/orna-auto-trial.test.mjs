@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {getEntitlements,TRIAL_DURATION_MS} from '../src/products/orna/billing.mjs';
-import {cloudAccess} from '../src/products/orna/cloud-retention.mjs';
+import {cloudAccess,cloudAccessCondition,CLOUD_RETENTION_MS} from '../src/products/orna/cloud-retention.mjs';
 
 test('new verified registrations get one automatic trial; preexisting and subscribed accounts do not',async()=>{
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'auto-trial'},compatibilityDate:'2026-10-26'}));
@@ -30,6 +30,21 @@ test('new verified registrations get one automatic trial; preexisting and subscr
     assert.equal((await getEntitlements(db,'new')).effective_plan,'pro');
     assert.equal((await cloudAccess(db,'new',first.ends_at-1)).state,'eligible');
     assert.equal((await cloudAccess(db,'new',first.ends_at)).deadline,first.ends_at+60*86400000);
+    // New registrations may have received a complimentary grant before verification.
+    // An expired historical dataset must stay locked even when the trial is valid.
+    for(const [id,age] of [['retained',30],['expired',61]]){
+      await add(id);
+      const ended=Date.now()-age*86400000;
+      await db.prepare('INSERT INTO orna_cloud_retention(user_id,eligible_until,lost_at,expired_at,checked_at) VALUES (?,?,NULL,NULL,?)').bind(id,ended,ended-1000).run();
+      await verify(id);
+      const started=(await trial(id)).started_at;
+      const journal=await db.prepare('SELECT * FROM orna_cloud_retention WHERE user_id=?').bind(id).first();
+      assert.equal(journal.expired_at,age>60?ended+CLOUD_RETENTION_MS:null);
+      assert.equal((await getEntitlements(db,id)).effective_plan,'pro');
+      assert.equal((await cloudAccess(db,id,started)).allowed,age<=60);
+      const gate=cloudAccessCondition(id,started,true);
+      assert.equal(Boolean((await db.prepare('SELECT ('+gate.sql+') AS allowed').bind(...gate.args).first()).allowed),age<=60);
+    }
     await verify('new');
     await db.prepare("UPDATE user SET emailVerified=0 WHERE id='new'").run();
     await verify('new');

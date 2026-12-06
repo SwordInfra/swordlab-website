@@ -232,6 +232,8 @@ Expiry uses the server clock and the exact end timestamp. With no other active
 entitlement the account returns to Free; retained cloud data follows the
 60-day retention policy. The 0031 migration must be applied before release;
 it marks only new accounts and seeds the retention journal when verified.
+The verification trigger preserves an already-expired retention deadline before
+creating trial entitlement, including when no cron reconciliation has run.
 
 ## Console usage
 
@@ -270,8 +272,9 @@ remaining sandbox acceptance. No public payment route is registered yet.
 Turning Cloud Sync Off never starts a retention deadline. An effective paid
 Plus/Pro period or active trial retains cloud data regardless of settings.
 Migration 0021 adds an account-scoped journal of the last known eligible
-interval or its continuous loss time. Production trial activation and payment
-reconciliation update it atomically with entitlement state; the hourly
+interval or its continuous loss time. Production trial activation, complimentary grants and payment
+reconciliation capture the old entitlement and the new entitlement in one
+transaction; the hourly
 commercialization-gated cron reconciles natural expiries and seeds currently
 eligible accounts. A scheduled cancellation retains the active paid interval.
 An overlapping trial delays loss until the last grant ends. Repeated inactive
@@ -292,7 +295,11 @@ URLs are issued after loss of entitlement. Local copies remain readable.
 Renewal before the 60-day deadline restores access without deleting data
 or changing the saved Cloud Sync setting. At the deadline, the retained
 dataset is logically expired; the request-time check does not rely on
-cron. The journal preserves expiry even if a later paid grant arrives.
+cron. The journal preserves expiry even if a later paid grant or first trial arrives.
+All settings clients receive an effective Off state with cloud providers and
+PDF sync disabled for an expired dataset; the stored preferences are not
+rewritten. The entitlement itself remains valid, but does not reopen the old
+dataset.
 A fresh cloud dataset after expiry requires a separate lifecycle decision.
 Physical D1/R2 deletion is deferred. Existing-user rollout and user-facing
 retention notifications remain separate work.

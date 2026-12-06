@@ -39,17 +39,18 @@ async function readBody(request,maxBytes=16384) {
 async function settingsRequest(request,env,userId,requireVersion=false){
   const commercial=cloudEntitlementsEnabled(env);
   const capabilities=commercial?(await getEntitlements(env.AUTH_DB,userId)).entitlements.capabilities:null;
+  const allowed=commercial&&capabilities.cloud_sync&&(await cloudAccess(env.AUTH_DB,userId)).allowed;
   const view=settings=>commercial?{...settings,
-    providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||capabilities.cloud_sync)})),
-    sync_mode:capabilities.cloud_sync?settings.sync_mode:'off',
-    store_online_pdfs:settings.store_online_pdfs&&capabilities.online_pdf_storage,
-    sync_local_pdfs:settings.sync_local_pdfs&&capabilities.local_pdf_storage,
+    providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||allowed)})),
+    sync_mode:allowed?settings.sync_mode:'off',
+    store_online_pdfs:allowed&&settings.store_online_pdfs&&capabilities.online_pdf_storage,
+    sync_local_pdfs:allowed&&settings.sync_local_pdfs&&capabilities.local_pdf_storage,
     ...(!requireVersion?{capabilities}:{}),
-    local_pdf_progress_sync:settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync}:settings;
+    local_pdf_progress_sync:allowed&&settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync}:settings;
   if(request.method==='GET')return json(view(await getSettings(env.AUTH_DB,userId)));
   let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
   if(!(requireVersion?validVersionedSettings(input):validSettings(input)))return error(400,'invalid_sync_mode');
-  if(commercial&&input.sync_mode==='orna_cloud'&&!capabilities.cloud_sync)
+  if(commercial&&input.sync_mode==='orna_cloud'&&!allowed)
     return error(403,'cloud_sync_not_entitled');
   if(commercial&&input.sync_mode==='orna_cloud'&&input.sync_local_pdfs===true&&!capabilities.local_pdf_storage)
     return error(403,'pdf_storage_not_entitled');

@@ -5,6 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import worker from '../src/index.mjs';
+import {setAccountGrant} from '../src/products/orna/billing.mjs';
 import {retentionStatement,CLOUD_RETENTION_MS} from '../src/products/orna/cloud-retention.mjs';
 import {digest} from '../src/shared/auth/extension.mjs';
 
@@ -284,6 +285,20 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     await retentionStatement(db,'a',Date.now()).run();
     const expiry=await db.prepare("SELECT expired_at FROM orna_cloud_retention WHERE user_id='a'").first();
     assert.equal(expiry.expired_at,past+CLOUD_RETENTION_MS);
+    // A new Pro grant after expiry must not advertise an active cloud mode
+    // or unlock the old dataset, including previously issued Worker tickets.
+    await setAccountGrant(db,'a',{plan:'pro',ends_at:Date.now()+86400000},'fixture');
+    for(const who of ['a','d']){
+      const config=await (await request('settings','GET',undefined,who)).json();
+      assert.equal(config.sync_mode,'off');
+      assert.equal(config.store_online_pdfs,false);
+      assert.equal(config.sync_local_pdfs,false);
+      assert.equal(config.local_pdf_progress_sync,false);
+      assert.deepEqual(config.providers.filter(p=>p.available).map(p=>p.mode),['off']);
+    }
+    assert.equal((await db.prepare("SELECT sync_mode FROM orna_settings WHERE user_id='a'").first()).sync_mode,'orna_cloud','never erase original preference');
+    await denied();
+
     assert.equal((await request(path+'/content','GET',undefined,'b')).status,409);
 
   }finally{await mf.dispose();}

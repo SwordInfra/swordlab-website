@@ -4,7 +4,8 @@ import {readFile} from 'node:fs/promises';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {bindPaymentIdentity,reconcilePaymentEvent} from '../src/products/orna/payment-reconciliation.mjs';
 import {activateTrial} from './orna-trial-fixture.mjs';
-import {retentionStatement,reconcileCloudRetention,retentionDeadline,CLOUD_RETENTION_MS,cloudAccess} from '../src/products/orna/cloud-retention.mjs';
+import {setAccountGrant} from '../src/products/orna/billing.mjs';
+import {retentionStatement,reconcileCloudRetention,retentionDeadline,CLOUD_RETENTION_MS,cloudAccess,cloudAccessCondition} from '../src/products/orna/cloud-retention.mjs';
 
 const DAY=86400000;
 test('production entitlement transitions track retention atomically; never-entitled accounts are not expired',async()=>{
@@ -97,5 +98,38 @@ test('production entitlement transitions track retention atomically; never-entit
     await db.prepare("DELETE FROM user WHERE id='trial'").run();
     assert.equal(await row('trial'),null);
 
+  }finally{await mf.dispose();}
+});
+
+
+test('first trial after complimentary access expiry cannot reopen an expired dataset, even without cron',async()=>{
+  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'trial-retention'},compatibilityDate:'2026-10-26'}));
+  try{
+    const db=await mf.getD1Database('AUTH_DB'),start=Date.now()-100*DAY,end=start+DAY,deadline=end+CLOUD_RETENTION_MS;
+    for(const file of ['0001_auth.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0021_orna_cloud_retention.sql','0025_orna_admin_grants.sql']){
+      const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
+      for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
+    }
+    const row=id=>db.prepare('SELECT * FROM orna_cloud_retention WHERE user_id=?').bind(id).first();
+    const sqlAllowed=async(id,now)=>{
+      const gate=cloudAccessCondition(id,now,true);
+      return Boolean((await db.prepare('SELECT ('+gate.sql+') AS allowed').bind(...gate.args).first()).allowed);
+    };
+    for(const [id,offset] of [['before',-1],['exact',0],['late',1]]){
+      await db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(id,id,id+'@example.test',start,start).run();
+      assert.equal(await setAccountGrant(db,id,{plan:'plus',ends_at:end},'fixture',start),true);
+      assert.equal((await row(id)).eligible_until,end);
+      assert.equal((await row(id)).lost_at,null,'no expiry scan has run');
+      assert.deepEqual(await cloudAccess(db,id,end-1),{allowed:true,state:'eligible',until:end});
+      assert.equal((await cloudAccess(db,id,end)).state,'retained');
+      assert.equal((await cloudAccess(db,id,deadline+offset)).state,offset<0?'retained':'expired');
+      const trial=await activateTrial(db,id,deadline+offset);
+      assert.equal(trial.effective_plan,'pro','new trial entitlement is still valid');
+      assert.equal((await row(id)).expired_at,offset<0?null:deadline);
+      assert.equal((await cloudAccess(db,id,deadline+offset)).allowed,offset<0);
+      assert.equal(await sqlAllowed(id,deadline+offset),offset<0);
+      await activateTrial(db,id,deadline+offset+1);
+      assert.equal((await row(id)).expired_at,offset<0?null:deadline,'retry cannot reset expiration');
+    }
   }finally{await mf.dispose();}
 });
