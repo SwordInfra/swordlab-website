@@ -303,3 +303,16 @@ dataset.
 A fresh cloud dataset after expiry requires a separate lifecycle decision.
 Physical D1/R2 deletion is deferred. Existing-user rollout and user-facing
 retention notifications remain separate work.
+
+## Canonical Subscription Console acceptance
+
+The browser CI exercises the actual canonical Subscription page and client
+module with isolated HTTP responses from the production entitlement resolver
+(\`scripts/orna-billing-state-browser-test.mjs\`). The read-only matrix covers
+Free, active and expired trial, complimentary grants, Plus over quota, Pro,
+scheduled downgrade, scheduled cancellation, canceled and past-due states.
+It checks four locales, desktop/mobile light/dark layouts, accurate quota
+meters, unavailable usage and the sign-in redirect, and captures representative
+screenshots in the existing CI artifact. Checkout is disabled in this matrix;
+the separate checkout browser suite and server integration tests cover payment
+actions. No real customer, provider charge or production mutation is involved.
