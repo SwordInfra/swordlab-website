@@ -59,7 +59,7 @@ function subscriptionPreview(html,usage){
     .replace('Illustrative usage · Not connected to an account or billing service.',usage?'Live production usage for your signed-in account. Plan and limits are illustrative; no billing or entitlement changes.':'Sign in to your SwordLab account to view your actual cloud usage. Plan and limits are illustrative.')
     .replace('class="settings-card billing-subscription"','class="settings-card billing-subscription" data-preview-usage');
   if(!usage)fragment=fragment.replace('</section>','<p class="billing-preview-note"><a href="/account/">Sign in to SwordLab</a>, then return to this preview.</p></section>');
-  return html.replace(/<a class="settings-nav-item" href="\/console\/orna\/(?:subscription|devices)\/">[^<]*<\/a>/g,'').replace(/<main\b[\s\S]*?<\/main>/,fragment)
+  return html.replace(/<a class="settings-nav-item" href="\/console\/orna\/(?:subscription|devices)\/">(?:<img[^>]*>)?[^<]*<\/a>/g,'').replace(/<main\b[\s\S]*?<\/main>/,fragment)
     .replace(/<dialog\b[\s\S]*?<\/dialog>/,'')
     .replace(/<script type="module" src="\/assets\/orna-settings.js"><\/script>/,'')
     .replace(/<title>[^<]*<\/title>/,'<title>Orna Subscription — Private preview</title>')
