@@ -178,6 +178,7 @@ the CRX link; query strings are removed before navigation.
 - [Paddle live migration foundation](docs/orna-payment-provider.md#live-migration-isolated-provider-foundation)
 - [Live purchase and subscription UI](docs/orna-payment-provider.md#live-purchase-and-subscription-ui)
 - [Authenticated Retain initialization](docs/orna-payment-provider.md#authenticated-retain-initialization)
+- [Payment operations and acceptance runbook](docs/orna-payment-runbook.md)
 - [Public Pricing](https://swordlab.dev/products/orna/pricing/) · [Terms](https://swordlab.dev/terms/) · [Privacy](https://swordlab.dev/privacy/en/) · [Refund Policy](https://swordlab.dev/refund-policy/)
 
 
