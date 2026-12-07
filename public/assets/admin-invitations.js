@@ -18,7 +18,8 @@ async function load(){
  $('invite-prev').disabled=page<=1;$('invite-next').disabled=page*data.limit>=data.total;
  for(const item of data.invitations){
   const tr=document.createElement('tr');
-  const state=cell(tr,labels[item.status]||'未知');state.className='invite-state';state.dataset.state=item.status;cell(tr,date(item.created_at));cell(tr,date(item.expires_at));cell(tr,item.claimed_email||'—');
+  cell(tr,item.test?'测试':'普通');
+  const state=cell(tr,item.test&&item.status==='available'?'有效':labels[item.status]||'未知');state.className='invite-state';state.dataset.state=item.status;cell(tr,date(item.created_at));cell(tr,item.test?'永久有效':date(item.expires_at));cell(tr,item.claimed_email||'—');
   const action=cell(tr,'');
   if(['available','claimed'].includes(item.status)){
    const button=document.createElement('button');button.type='button';button.textContent='撤销';
@@ -32,8 +33,16 @@ async function run(fn){
  if(busy)return;busy=true;form.querySelector('button[type=submit]').disabled=true;
  try{await fn();}catch{say('操作失败，请刷新后重试。',true);}finally{busy=false;form.querySelector('button[type=submit]').disabled=false;}
 }
+function updateType(){
+ const testing=form.elements.type.value==='test';
+ $('invite-days').hidden=testing;
+ form.elements.days.disabled=testing;
+ $('invite-test-hint').hidden=!testing;
+}
+form.elements.type.onchange=updateType;
+updateType();
 form.onsubmit=e=>{e.preventDefault();void run(async()=>{
- const result=await api({days:Number(form.elements.days.value)});
+ const result=await api(form.elements.type.value==='test'?{test:true}:{days:Number(form.elements.days.value)});
  $('invite-code').textContent=result.code;$('invite-result').hidden=false;
  page=1;await load();say('邀请码已生成，仅在此处显示一次。');
 });};
