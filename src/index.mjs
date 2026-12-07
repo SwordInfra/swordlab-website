@@ -5,7 +5,8 @@ import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.
 import {paddleSandboxBase,paddleSandboxWebhook,sandboxPageRequest,processSandboxWebhook,reconcileSandboxSubscriptions} from './products/orna/paddle-sandbox.mjs';
 import {liveWebhookPath,liveCheckoutPath,liveWebhookRequest,liveCheckoutStatus,createLiveCheckout,processLiveEvents,scanLiveAdjustments,recoverLiveCheckout,abandonLiveCheckout,resolveLivePaymentLink} from './products/orna/paddle-live-checkout.mjs';
 import {liveManagementPath,createLivePortal,cancelLiveSubscription,resumeLiveSubscription,syncLiveSubscription,reconcileLiveSubscriptions,previewLivePlanChange,applyLivePlanChange} from './products/orna/paddle-live-management.mjs';
-import {liveRetainInitialization} from './products/orna/paddle-live.mjs';
+import {liveRetainInitialization,liveConfiguration} from './products/orna/paddle-live.mjs';
+import {monitorLivePayments} from './products/orna/payment-alerts.mjs';
 import {liveBillingAsset,getBillingUsage,getCloudUsage} from './products/orna/live-billing-ui.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
@@ -421,9 +422,17 @@ export default {async scheduled(_event,env,ctx){
   if(env.ORNA_STORAGE)ctx.waitUntil(Promise.all([collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE),collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE)]));
   // Production only: track entitlement loss, never remove account data here.
   if(cloudEntitlementsEnabled(env))ctx.waitUntil(reconcileCloudRetention(env.AUTH_DB).catch(()=>console.warn('cloud_retention_reconciliation_failed')));
-  ctx.waitUntil(processLiveEvents(env).then(result=>{if(result.failed)console.warn('live_event_retry_pending',result.failed);}).catch(()=>console.warn('live_event_processing_failed')));
-  ctx.waitUntil(scanLiveAdjustments(env).catch(()=>console.warn('live_adjustment_scan_failed')));
-  ctx.waitUntil(reconcileLiveSubscriptions(env).then(result=>{if(result.failed)console.warn('live_subscription_reconciliation_failed',result.failed);}).catch(()=>console.warn('live_subscription_reconciliation_failed')));
+  ctx.waitUntil((async()=>{
+    const results=await Promise.allSettled([processLiveEvents(env),scanLiveAdjustments(env),reconcileLiveSubscriptions(env)]);
+    const warnings=['live_event_processing_failed','live_adjustment_scan_failed','live_subscription_reconciliation_failed'];
+    let failed=!!env.ORNA_PAYMENT_ALERT_EMAIL&&!liveConfiguration(env).ready;
+    for(const [i,result] of results.entries()){
+      if(result.status==='rejected'){failed=true;console.warn(warnings[i]);}
+      else if(result.value.failed){failed=true;console.warn(i===0?'live_event_retry_pending':warnings[i],result.value.failed);}
+    }
+    try{await monitorLivePayments(env,{failed},_event?.scheduledTime??Date.now());}
+    catch{console.warn('live_payment_monitor_failed');}
+  })());
   // Independent of storage cleanup and the production billing release gate.
   ctx.waitUntil(reconcileSandboxSubscriptions(env).then(result=>{
     if(result.checked)console.log('sandbox_subscription_reconciliation',result);
