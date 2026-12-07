@@ -1,0 +1,24 @@
+name: Production registration API acceptance
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: production-registration-acceptance
+  cancel-in-progress: false
+jobs:
+  acceptance:
+    if: github.repository == 'SwordInfra/swordlab-website' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Check production registration security and Siteverify
+        env:
+          SWORDLAB_TEST_INVITE_CODE: ${{ secrets.SWORDLAB_TEST_INVITE_CODE }}
+        run: node scripts/production-registration.mjs
