@@ -7,6 +7,20 @@ const pricing='/products/orna/pricing',subscription='/console/orna/subscription'
 const exact=(path,base)=>[base,base+'/',base+'/index.html'].includes(path);
 const placeholderStart='<!-- billing-prelaunch:start -->',placeholderEnd='<!-- billing-prelaunch:end -->';
 const module='<script type="module" src="/assets/orna-coming-soon.js"></script>';
+const hasPaymentQuery=url=>[...url.searchParams.keys()].some(key=>key.toLowerCase()==='_ptxn');
+function publicRetainHtml(html,token){
+  const marker='</head>';
+  if(html.split(marker).length!==2||html.includes('https://cdn.paddle.com/paddle/v2/paddle.js'))return null;
+  // Official public-facing configuration. The client token is publishable.
+  const snippet=`<script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>
+<script type="text/javascript">
+  Paddle.Initialize({
+    token: "${token}",
+  });
+</script>
+`;
+  return html.replace(marker,snippet+marker);
+}
 const activeSubscription=`<section class="billing-subscription" data-live-billing aria-label="Subscription">
         <p id="billing-message" role="status" aria-live="polite">Loading subscription…</p>
         <button id="billing-retry" type="button" class="secondary" hidden>Retry</button>
@@ -62,7 +76,7 @@ export function liveBillingPage(path,html,{checkout=false}={}){
 // parameters. Only exclude the documented automatic Checkout transaction
 // parameter (including encoded and case variants) from this public route.
 async function retainVerificationAsset(request,env,url){
-  if(request.method!=='GET'||url.origin!==(env.AUTH_ORIGIN||'https://swordlab.dev')||url.pathname!=='/products/orna/'||[...url.searchParams.keys()].some(key=>key.toLowerCase()==='_ptxn'))return null;
+  if(request.method!=='GET'||url.origin!==(env.AUTH_ORIGIN||'https://swordlab.dev')||url.pathname!=='/products/orna/'||hasPaymentQuery(url))return null;
   let token;try{({token}=liveCheckoutOptions(env));}catch{return null;}
   const headers=new Headers(request.headers);
   headers.delete('if-none-match');headers.delete('if-modified-since');
@@ -70,18 +84,8 @@ async function retainVerificationAsset(request,env,url){
   const response=await env.ASSETS.fetch(new Request(clean,{headers,method:'GET'}));
   if(response.status!==200||!response.headers.get('content-type')?.includes('text/html'))return response;
   const original=await response.text();
-  const marker='</head>';
-  if(original.split(marker).length!==2)return new Response('Verification unavailable',{status:503,headers:{'Cache-Control':'no-store'}});
-  // Official Paddle.js public-facing initialization, with only the
-  // documented client-side token substituted. No additional JS wrapper.
-  const snippet=`<script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>
-<script type="text/javascript">
-  Paddle.Initialize({
-    token: "${token}",
-  });
-</script>
-`;
-  const html=original.replace(marker,snippet+marker);
+  const html=publicRetainHtml(original,token);
+  if(!html)return new Response('Verification unavailable',{status:503,headers:{'Cache-Control':'no-store'}});
   const out=new Headers(response.headers);
   for(const name of ['content-length','content-encoding','etag','last-modified'])out.delete(name);
   out.set('Cache-Control','no-store');
@@ -98,10 +102,23 @@ export async function liveBillingAsset(request,env){
   const headers=new Headers(request.headers);headers.delete('if-none-match');headers.delete('if-modified-since');
   const response=await env.ASSETS.fetch(new Request(request,{headers}));
   if(response.status!==200||!response.headers.get('content-type')?.includes('text/html'))return response;
-  const original=await response.text(),html=liveBillingPage(url.pathname,original,{checkout:checkoutEnabled(env)&&liveConfiguration(env).ready});
+  const original=await response.text();
+  let html=liveBillingPage(url.pathname,original,{checkout:checkoutEnabled(env)&&liveConfiguration(env).ready});
+  let publicRetain=false;
+  // Pricing is also a public-facing Paddle page per the integration guide.
+  // Keep the existing purchase gate, and never load Paddle.js on a public
+  // transaction-bearing URL (the verified Subscription route owns Checkout).
+  if(html&&exact(url.pathname,pricing)&&!hasPaymentQuery(url)){
+    let token;try{({token}=liveCheckoutOptions(env));}catch{/* provider config unavailable */}
+    if(token){
+      const initialized=publicRetainHtml(html,token);
+      if(initialized){html=initialized;publicRetain=true;}
+    }
+  }
   const resultHeaders=new Headers(response.headers);
   for(const key of ['content-length','content-encoding','etag','last-modified'])resultHeaders.delete(key);
   resultHeaders.set('Cache-Control','no-store');
+  if(publicRetain)resultHeaders.set('Referrer-Policy','no-referrer');
   return new Response(html??original,{status:200,headers:resultHeaders});
 }
 export async function getBillingUsage(db,userId,now=Date.now()){
