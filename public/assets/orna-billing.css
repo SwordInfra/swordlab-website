@@ -103,7 +103,7 @@ html[data-theme="light"] .orna-settings-main{--quota-warning:#92601b}
 .cloud-stat.billing-usage{margin:0;min-width:0}
 .cloud-stat+ .cloud-stat{border-left:1px solid var(--line);padding-left:22px}
 .cloud-stat>span,.cloud-stat>p{color:var(--muted);font-size:13px;margin:0}
-.cloud-stat>strong{display:block;color:var(--ink);font-size:23px;line-height:1.5;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.cloud-stat>strong{display:block;color:var(--accent);font-size:32px;line-height:1.2;letter-spacing:-.04em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin-top:6px}
 .sync-settings-divider{display:flex;align-items:center;gap:12px;color:var(--muted-strong);font-size:14px;margin:26px 0 12px}
 .sync-settings-divider::after{content:"";flex:1;height:1px;background:var(--line)}
 .entitlement-label{display:inline-flex;align-items:center;align-self:center;flex:none;white-space:nowrap;font-weight:600;font-size:12px;color:var(--accent);background:var(--accent-soft);border:1px solid var(--line-strong);padding:3px 8px;border-radius:6px;margin-left:auto}
@@ -122,3 +122,21 @@ html[data-theme="light"] .orna-settings-main{--quota-warning:#92601b}
 .billing-plan-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .billing-plan-title .entitlement-label{margin-left:0}
 .pending-order-status{font-size:12px;color:var(--quota-warning)}
+
+/* Same quota typography and tracks as Devices. Unavailable quota is an
+   explicitly empty track, not a 0% or 100% claim about retained data. */
+.billing-usage progress.quota-unavailable{background:var(--line-strong)}
+.billing-usage progress.quota-unavailable::-webkit-progress-bar{background:var(--line-strong)}
+.cloud-retention-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.cloud-retention-footer .settings-hint{margin:0}
+.cloud-retention-footer .secondary{min-height:36px;padding:6px 14px;border-radius:9px}
+#pdf-storage-options:disabled .pdf-setting:has(.entitlement-label:not([hidden])){opacity:1}
+.pdf-setting:has(.pdf-switch:disabled){cursor:default}
+.pdf-setting .entitlement-label{margin-left:0}
+.pdf-setting .pdf-switch:disabled{opacity:.5}
+@media(max-width:600px){
+  .cloud-stat>strong{font-size:26px}
+  .pdf-setting:has(.entitlement-label:not([hidden])){flex-wrap:wrap}
+  .pdf-setting:has(.entitlement-label:not([hidden])) .pdf-setting-copy{flex-basis:calc(100% - 48px)}
+  .pdf-setting .entitlement-label{order:2;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+}

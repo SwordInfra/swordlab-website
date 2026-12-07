@@ -23,11 +23,13 @@ function refresh(){
   const off=selection().sync_mode==='off';
   options.disabled=loading||saving||uncertain||!current;storage.disabled=loading||stale||!current||off;
   const restricted=settingsCapabilities||cloudUsage?.capabilities;
-  $('local-pdf-entitlement').hidden=restricted?.local_pdf_storage!==false;
-  form.elements.sync_local_pdfs.hidden=restricted?.local_pdf_storage===false;
-  form.elements.sync_local_pdfs.disabled=restricted?.local_pdf_storage===false;
+  const localLocked=restricted?.cloud_sync===false||restricted?.local_pdf_storage===false;
+  const onlineLocked=restricted?.cloud_sync===false||restricted?.online_pdf_storage===false;
+  $('local-pdf-entitlement').hidden=!localLocked;
+  $('online-pdf-entitlement').hidden=!onlineLocked;
+  form.elements.sync_local_pdfs.disabled=localLocked;
+  form.elements.store_online_pdfs.disabled=onlineLocked;
   $('cloud-entitlement').hidden=restricted?.cloud_sync!==false;
-  $('pdf-storage-options').closest('.settings-card').hidden=restricted?.cloud_sync===false;
   $('online-pdf-preference').hidden=off||!selection().store_online_pdfs;
   setCopy($('pdf-privacy'),off?'Enable cloud sync to use PDF storage.':'Saved source URLs, including local PDF paths, are private catalog metadata. PDF files are uploaded only with your consent.');
 }
@@ -57,12 +59,22 @@ const formatNumber=value=>new Intl.NumberFormat(globalThis.SwordLabI18n?.locale|
 function metric(id,value,limit,unit){
   const divisor=unit==='GB'?1e9:1;
   const fmt=n=>formatNumber(n/divisor);
-  const bar=$('cloud-'+id),note=$('cloud-'+id+'-note'),full=limit!==null&&value>=limit;
-  setCopy($('cloud-'+id+'-value'),limit===null?'{0}':unit==='GB'?'{0} / {1} GB':'{0} / {1}',fmt(value),limit===null?'':fmt(limit));
+  const bar=$('cloud-'+id),note=$('cloud-'+id+'-note'),unavailable=limit===0,full=limit!==null&&!unavailable&&value>=limit;
+  const finiteQuota=limit!==null&&!unavailable;
+  if(finiteQuota)setCopy($('cloud-'+id+'-value'),unit==='GB'?'{0} / {1} GB':'{0} / {1}',fmt(value),fmt(limit));
+  else setCopy($('cloud-'+id+'-value'),unit==='GB'?'{0} GB':'{0}',fmt(value));
   bar.hidden=limit===null;
-  if(limit!==null){bar.max=limit;bar.value=Math.min(value,limit);}
+  // Zero allowance is not a percentage. Display an empty, unavailable track,
+  // excluded from the accessibility tree; the actual amount and label remain.
+  bar.classList.toggle('quota-unavailable',unavailable);
+  if(unavailable){bar.max=1;bar.value=0;bar.setAttribute('aria-hidden','true');}
+  else{
+    bar.removeAttribute('aria-hidden');
+    if(finiteQuota){bar.max=limit;bar.value=Math.min(value,limit);}
+  }
   bar.classList.toggle('quota-full',full);note.classList.toggle('quota-full',full);
-  if(limit===null)setCopy(note,'Unlimited');
+  if(unavailable)setCopy(note,'Not included');
+  else if(limit===null)setCopy(note,'Unlimited');
   else if(full)setCopy(note,value>limit?'Above quota':'Quota reached');
   else setCopy(note,unit==='GB'?'{0} GB remaining':'{0} remaining',fmt(limit-value));
 }
@@ -75,15 +87,14 @@ function renderUsage(value){
   $('cloud-plan').hidden=false;
   $('cloud-usage-message').hidden=plan!=='free';
   if(plan==='free')setCopy($('cloud-usage-message'),'Your plan does not include Cloud Sync.');
-  $('cloud-usage-metrics').hidden=plan==='free';
+  $('cloud-usage-metrics').hidden=false;
   const retained=plan==='free'&&retention?.state==='retained'&&(bytes>0||records>0);
   $('cloud-retained').hidden=!retained;
   if(retained){
-    setCopy($('cloud-retained-value'),'Retained cloud data: {0} GB · {1} records',formatNumber(bytes/1e9),formatNumber(records));
     const deadline=$('cloud-retained-deadline');deadline.hidden=!Number.isSafeInteger(retention.deadline);
     if(!deadline.hidden)setCopy(deadline,'Retained until {0}',new Intl.DateTimeFormat(globalThis.SwordLabI18n?.locale||document.documentElement.lang||'en',{dateStyle:'medium'}).format(retention.deadline));
   }
-  if(plan!=='free'){metric('storage',bytes,limits.storage_bytes,'GB');metric('records',records,limits.synced_records,'');}
+  metric('storage',bytes,limits.storage_bytes,'GB');metric('records',records,limits.synced_records,'');
 }
 async function loadUsage(){
   try{

@@ -11,7 +11,7 @@ async function setup({capabilities,usage,usageStatus=200}={}){
   const mode={get value(){return radios.find(r=>r.checked)?.value||'';}};
   const local={checked:false},online={checked:false},preference={value:'source'};
   const form={elements:{sync_mode:mode,sync_local_pdfs:local,store_online_pdfs:online,online_pdf_preference:preference},querySelectorAll:()=>radios};
-  const nodes=Object.fromEntries(['online-pdf-preference','sync-options','pdf-storage-options','sync-save','sync-retry','sync-message','pdf-privacy','sync-panel','sync-confirm','sync-confirm-title','sync-confirm-copy','sync-confirm-warning','sync-confirm-extra','sync-confirm-action','sync-confirm-cancel','local-pdf-entitlement','cloud-entitlement','cloud-usage','cloud-plan','cloud-usage-message','cloud-usage-metrics','cloud-retained','cloud-retained-value','cloud-retained-deadline','cloud-storage','cloud-storage-value','cloud-storage-note','cloud-records','cloud-records-value','cloud-records-note'].map(id=>[id,{dataset:{},classList:{toggle(){}}}]));
+  const nodes=Object.fromEntries(['online-pdf-preference','sync-options','pdf-storage-options','sync-save','sync-retry','sync-message','pdf-privacy','sync-panel','sync-confirm','sync-confirm-title','sync-confirm-copy','sync-confirm-warning','sync-confirm-extra','sync-confirm-action','sync-confirm-cancel','local-pdf-entitlement','online-pdf-entitlement','cloud-entitlement','cloud-usage','cloud-plan','cloud-usage-message','cloud-usage-metrics','cloud-retained','cloud-retained-deadline','cloud-storage','cloud-storage-value','cloud-storage-note','cloud-records','cloud-records-value','cloud-records-note'].map(id=>[id,{dataset:{},classList:{classes:new Set(),toggle(name,on){if(on)this.classes.add(name);else this.classes.delete(name);},contains(name){return this.classes.has(name);}},setAttribute(name,value){this[name]=String(value);},removeAttribute(name){delete this[name];}}]));
   nodes['sync-form']=form;
   const storageCard={hidden:false};
   nodes['pdf-storage-options'].closest=selector=>{assert.equal(selector,'.settings-card');return storageCard;};
@@ -136,7 +136,9 @@ test('Plus retains the Pro badge even when cloud usage fails; settings remain us
   await tick();
   assert.equal(ui.reads.length,1);
   assert.equal(ui.nodes['local-pdf-entitlement'].hidden,false);
-  assert.equal(ui.local.hidden,true);
+  assert.notEqual(ui.local.hidden,true);
+  assert.equal(ui.nodes['online-pdf-entitlement'].hidden,true);
+  assert.equal(ui.online.disabled,false);
   assert.equal(ui.local.disabled,true);
   assert.equal(ui.nodes['cloud-entitlement'].hidden,true);
   assert.equal(ui.storageCard.hidden,false);
@@ -148,15 +150,33 @@ test('Plus retains the Pro badge even when cloud usage fails; settings remain us
   assert.equal(ui.nodes['sync-message'].textContent,'Changes saved.');
 });
 
-test('Free shows retained cloud data without zero-denominator meters or unavailable PDF controls',async()=>{
+test('Free shows retained values and unavailable meters, and keeps both locked PDF controls visible',async()=>{
   const capabilities={cloud_sync:false,local_pdf_storage:false};
   const ui=await setup({capabilities,usage:{effective_plan:'free',capabilities,limits:{storage_bytes:0,synced_records:0},storage_bytes:220000000,synced_records:8,retention:{state:'retained',deadline:Date.UTC(2027,1,4)}}});
   await tick();
   assert.equal(ui.nodes['cloud-entitlement'].hidden,false);
-  assert.equal(ui.storageCard.hidden,true);
-  assert.equal(ui.nodes['cloud-usage-metrics'].hidden,true);
+  assert.notEqual(ui.storageCard.hidden,true);
+  assert.equal(ui.nodes['pdf-storage-options'].disabled,true);
+  assert.equal(ui.nodes['local-pdf-entitlement'].hidden,false);
+  assert.equal(ui.nodes['online-pdf-entitlement'].hidden,false);
+  for(const input of [ui.local,ui.online]){
+    assert.notEqual(input.hidden,true);
+    assert.equal(input.disabled,true);
+  }
+  assert.equal(ui.nodes['cloud-usage-metrics'].hidden,false);
+  for(const id of ['storage','records']){
+    const bar=ui.nodes['cloud-'+id];
+    assert.equal(bar.hidden,false);
+    assert.equal(bar.value,0);
+    assert.equal(bar.max,1);
+    assert.equal(bar.classList.contains('quota-unavailable'),true);
+    assert.equal(bar['aria-hidden'],'true');
+    assert.equal(ui.nodes['cloud-'+id+'-note'].textContent,'Not included');
+  }
   assert.equal(ui.nodes['cloud-retained'].hidden,false);
-  assert.match(ui.nodes['cloud-retained-value'].textContent,/0.22 GB.*8 records/);
+  assert.equal(ui.nodes['cloud-storage-value'].textContent,'0.22 GB');
+  assert.equal(ui.nodes['cloud-records-value'].textContent,'8');
+  assert.match(ui.nodes['cloud-retained-deadline'].textContent,/Retained until/);
   ui.select('orna_cloud');
   assert.equal(ui.posts.length,0);
 });
@@ -169,5 +189,21 @@ test('Pro displays unlimited synchronized records without a quota bar',async()=>
   assert.equal(ui.nodes['cloud-records'].hidden,true);
   assert.equal(ui.nodes['cloud-records-value'].textContent,'2,486');
   assert.equal(ui.nodes['local-pdf-entitlement'].hidden,true);
-  assert.equal(ui.local.hidden,false);
+  assert.notEqual(ui.local.hidden,true);
+  assert.notEqual(ui.online.hidden,true);
+  assert.equal(ui.local.disabled,false);
+  assert.equal(ui.online.disabled,false);
+  assert.equal(ui.nodes['online-pdf-entitlement'].hidden,true);
+});
+
+test('Free without retained data still shows both unavailable meters and no fake quota',async()=>{
+  const capabilities={cloud_sync:false,local_pdf_storage:false,online_pdf_storage:false};
+  const ui=await setup({capabilities,usage:{effective_plan:'free',capabilities,limits:{storage_bytes:0,synced_records:0},storage_bytes:0,synced_records:0,retention:{state:'unentitled'}}});
+  await tick();
+  assert.equal(ui.nodes['cloud-usage-metrics'].hidden,false);
+  assert.equal(ui.nodes['cloud-retained'].hidden,true);
+  assert.equal(ui.nodes['cloud-storage-value'].textContent,'0 GB');
+  assert.equal(ui.nodes['cloud-records-value'].textContent,'0');
+  assert.equal(ui.nodes['cloud-storage'].value,0);
+  assert.equal(ui.nodes['cloud-records'].value,0);
 });
