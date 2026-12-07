@@ -5,7 +5,7 @@ const form=$('sync-form'), options=$('sync-options'), storage=$('pdf-storage-opt
 const dialog=$('sync-confirm');
 let current=null,loading=false,saving=false,uncertain=false,version=null,acceptedMode=null,pendingMode=null,disableVersion=null,stale=false;
 const path='/api/products/orna/settings';
-let availableModes=new Set(), cloudUsage=null,settingsCapabilities=null;
+let availableModes=new Set(), cloudUsage=null,settingsCapabilities=null,freshLibraryRequired=false;
 const validMode=mode=>['off','orna_cloud'].includes(mode);
 function signIn(){location.replace('/account/?product=orna');}
 let messageTimer=null;
@@ -42,7 +42,7 @@ async function request(body){
   return value;
 }
 function render(value){
-  settingsCapabilities=value.capabilities??null;
+  settingsCapabilities=value.capabilities??null;freshLibraryRequired=value.fresh_library_required===true;
   current=preferences(value);version=value.updated_at;acceptedMode=current.sync_mode;disableVersion=null;
   availableModes=new Set(value.providers?.filter(p=>p.available).map(p=>p.mode)||[]);
   for(const input of form.querySelectorAll('input[type=radio]')){
@@ -125,14 +125,14 @@ async function autosave(){
     // Never render a stale response over newer local selections.
     while(uncertain||!equal(current,selection())){
       const selected=selection();
-      const body=selected.sync_mode==='off'?{...selected,confirm_disable:true,expected_updated_at:disableVersion}:{...selected,expected_updated_at:version};
+      const body=selected.sync_mode==='off'?{...selected,confirm_disable:true,expected_updated_at:disableVersion}:{...selected,expected_updated_at:version,...(freshLibraryRequired?{confirm_fresh_library:true}:{})};
       const value=await request(body);
       if(!value)return;
       const confirmed=preferences(value);
       if(!equal(confirmed,selected))throw Error('Settings not confirmed');
-      current=confirmed;version=value.updated_at;settingsCapabilities=value.capabilities??settingsCapabilities;uncertain=false;
+      current=confirmed;version=value.updated_at;freshLibraryRequired=value.fresh_library_required===true;settingsCapabilities=value.capabilities??settingsCapabilities;uncertain=false;
     }
-    say('Changes saved.','success');
+    say('Changes saved.','success');if(settingsCapabilities)void loadUsage();
   }catch(error){
     // A lost response may have committed. Retry the latest full snapshot even
     // if it matches the last confirmed state.
@@ -146,7 +146,7 @@ function confirmMode(mode){
   const disabling=mode==='off';
   setCopy($('sync-confirm-title'),disabling?'Disable Cloud Sync?':'Enable Orna Cloud?');
   setCopy($('sync-confirm-copy'),disabling?'Cloud synchronization will stop across all your devices.':'Your reading progress and authorized library data will be synchronized with Orna Cloud across your devices.');
-  setCopy($('sync-confirm-warning'),disabling?'Your cloud and local data will be retained. You can turn Cloud Sync back on to resume synchronization.':'Your local records will be preserved.');
+  setCopy($('sync-confirm-warning'),disabling?'Your cloud and local data will be retained. You can turn Cloud Sync back on to resume synchronization.':freshLibraryRequired?'Your previous cloud library has expired. A new cloud library will be created; your local records will be preserved.':'Your local records will be preserved.');
   const extra=$('sync-confirm-extra'),flags=selection();
   extra.hidden=disabling||!flags.sync_local_pdfs&&!flags.store_online_pdfs;
   setCopy(extra,'Your previously enabled PDF storage preferences will also apply when supported.');

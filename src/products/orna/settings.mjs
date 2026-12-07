@@ -1,5 +1,6 @@
-import {cloudAccessCondition} from './cloud-retention.mjs';
+import {cloudAccess,cloudAccessCondition} from './cloud-retention.mjs';
 import {effectivePlanSql} from './billing.mjs';
+import {startFreshCloudDataset} from './cloud-dataset.mjs';
 // Orna product settings only. The user ID identifies the owner, not a shared account preference.
 // Only implemented providers may be persisted. Future providers need a
 // migration and authorization flow before becoming selectable.
@@ -10,14 +11,15 @@ export const providers=Object.freeze([
   {mode:'evernote',available:false}
 ]);
 export const supportedMode=mode=>providers.some(p=>p.mode===mode&&p.available);
-export const modeStatement=(db,userId,now=Date.now(),commercial=false)=>{
-  const gate=cloudAccessCondition(userId,now,commercial);
+export const modeStatement=(db,userId,now=Date.now(),commercial=false,epoch)=>{
+  const gate=cloudAccessCondition(userId,now,commercial,epoch);
   return db.prepare(`SELECT CASE WHEN ${gate.sql} THEN sync_mode ELSE 'off' END AS sync_mode,updated_at FROM orna_settings WHERE user_id=?`).bind(...gate.args,userId);
 };
 export function validSettings(input){
   if(!supportedMode(input.sync_mode))return false;
   if(Object.hasOwn(input,'online_pdf_preference')&&!['source','cloud'].includes(input.online_pdf_preference))return false;
-  const keys=Object.keys(input).filter(key=>key!=='online_pdf_preference');
+  if(Object.hasOwn(input,'confirm_fresh_library')&&(input.confirm_fresh_library!==true||input.sync_mode!=='orna_cloud'||!Object.hasOwn(input,'expected_updated_at')||typeof input.sync_local_pdfs!=='boolean'||typeof input.store_online_pdfs!=='boolean'))return false;
+  const keys=Object.keys(input).filter(key=>key!=='online_pdf_preference'&&key!=='confirm_fresh_library');
   const flags=typeof input.sync_local_pdfs==='boolean'&&typeof input.store_online_pdfs==='boolean';
   if(Object.hasOwn(input,'online_pdf_preference')&&!flags)return false;
   if(input.confirm_disable===true&&input.sync_mode==='off'&&Number.isSafeInteger(input.expected_updated_at)&&input.expected_updated_at>=0){
@@ -32,7 +34,7 @@ export function validSettings(input){
 // accept an owner identifier or a legacy blind update from these clients.
 export function validVersionedSettings(input){
   if(!validSettings(input)||!Object.hasOwn(input,'expected_updated_at'))return false;
-  const allowed=['sync_mode','sync_local_pdfs','store_online_pdfs','online_pdf_preference','expected_updated_at','confirm_disable'];
+  const allowed=['sync_mode','sync_local_pdfs','store_online_pdfs','online_pdf_preference','expected_updated_at','confirm_disable','confirm_fresh_library'];
   if(Object.keys(input).some(key=>!allowed.includes(key)))return false;
   if(input.sync_mode==='off')return input.confirm_disable===true;
   return !Object.hasOwn(input,'confirm_disable')&&typeof input.sync_local_pdfs==='boolean'&&typeof input.store_online_pdfs==='boolean';
@@ -56,6 +58,9 @@ export async function setSettings(db,userId,input,now=Date.now(),commercial=fals
     return saved.meta.changes===1?response(userId,row.results[0]):null;
   }
 
+  if(commercial&&(await cloudAccess(db,userId,now)).state==='expired'){
+    return await startFreshCloudDataset(db,userId,input,now)?getSettings(db,userId):null;
+  }
   const gate=cloudAccessCondition(userId,now,commercial);
   const enableSql=gate.sql+(commercial&&local===true?` AND (${effectivePlanSql})='pro'`:'');
   const enableArgs=[...gate.args,...(commercial&&local===true?[userId,now]:[])];
