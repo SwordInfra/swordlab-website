@@ -736,3 +736,33 @@ References:
 - https://developer.paddle.com/paddle-js/methods/paddle-initialize/
 - https://developer.paddle.com/paddle-js/methods/paddle-update/
 - https://www.paddle.com/help/profitwell-metrics/retain/get-started/setting-up-retain-for-paddle-billing (documents Retain specialist QA after installation)
+
+### Live operational alerts
+
+The hourly cron runs the existing inbox, adjustment sweep and subscription
+reconciliation before evaluating the Live alert monitor. It sends a single
+aggregate operations email to ORNA_PAYMENT_ALERT_EMAIL (the official
+contact@swordlab.dev mailbox in production), using the existing EMAIL
+binding. It does not send customer dunning emails; Paddle Retain handles
+those. No new public API or provider scope is needed.
+
+Alert conditions: an unprocessed event at least two hours old or with
+three or more attempts; a due subscription at least two hours overdue;
+two consecutive observed hourly checks with a reconciliation/scan failure
+or invalid Live configuration; any financial review signal. Newly
+appearing conditions alert immediately. Persistent conditions are reminded
+at most daily, and recovery rearms a condition. A durable singleton lease
+prevents concurrent sends. Failed mail does not advance the sent marker;
+the next hourly check retries if the issue persists. Delivery is
+at-least-once if a send succeeds but its acknowledgement fails. Mail
+contains aggregate counts only, never payment or customer identifiers.
+
+Apply additive migration 0033 before deploying the monitor; it stores
+only operational lease/streak/cooldown state, not financial or user data.
+A missing binding, D1 failure or mail failure logs
+live_payment_monitor_failed without provider response bodies. Monitor
+this warning in Cloudflare independently; the email monitor cannot
+guarantee notification when D1 or the email service itself is down.
+Production mail receipt must be independently verified after deployment;
+local tests use a mail fixture and real isolated D1 schema. No test
+payment, fabricated production event, or new provider permission is needed.
