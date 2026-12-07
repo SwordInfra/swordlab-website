@@ -6,8 +6,8 @@ export async function testConsoleLayout(browser,url){
   const page=await browser.newPage({locale:'zh-CN',viewport:{width:1440,height:900}});
   let plan='plus',usageFailure=false,full=false,retained=true,above=false;
   const errors=[];
-  const capabilities=()=>({cloud_sync:plan!=='free',local_pdf_storage:plan==='pro'});
-  const usage=()=>({effective_plan:plan,storage_bytes:above?23e9:full?20e9:3.6e9,synced_records:above?1200:full?1000:128,
+  const capabilities=()=>({cloud_sync:plan!=='free',local_pdf_storage:plan==='pro',online_pdf_storage:plan!=='free'});
+  const usage=()=>({effective_plan:plan,storage_bytes:plan==='free'?(retained?220000000:0):above?23e9:full?20e9:3.6e9,synced_records:plan==='free'?(retained?8:0):above?1200:full?1000:128,
     limits:{storage_bytes:plan==='free'?0:plan==='plus'?20e9:100e9,synced_records:plan==='free'?0:plan==='plus'?1000:null},
     capabilities:capabilities(),retention:plan==='free'?{state:retained?'retained':'unentitled',deadline:Date.UTC(2027,1,4)}:{state:'eligible'}});
   try{
@@ -34,7 +34,10 @@ export async function testConsoleLayout(browser,url){
         assert.equal(await page.locator('#cloud-usage-title').innerText(),'云端用量');
         assert.equal(await page.locator('#local-pdf-entitlement').innerText(),'Pro 专享');
         assert.ok(await page.locator('#local-pdf-entitlement').isVisible());
-        assert.equal(await page.locator('input[name=sync_local_pdfs]').isVisible(),false);
+        assert.ok(await page.locator('input[name=sync_local_pdfs]').isVisible());
+        assert.ok(await page.locator('input[name=sync_local_pdfs]').isDisabled());
+        assert.ok(await page.locator('input[name=store_online_pdfs]').isEnabled());
+        assert.equal(await page.locator('#online-pdf-entitlement').isVisible(),false);
         assert.ok(await page.evaluate(()=>document.querySelector('#cloud-usage').getBoundingClientRect().bottom<document.querySelector('#sync-form').getBoundingClientRect().top));
         assert.ok(await page.locator('#cloud-usage-title').evaluate(el=>getComputedStyle(el).color===getComputedStyle(document.body).color));
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -57,13 +60,44 @@ export async function testConsoleLayout(browser,url){
     assert.equal(await page.locator('#cloud-records-note').innerText(),'不限数量');
     assert.equal(await page.locator('#local-pdf-entitlement').isVisible(),false);
     assert.ok(await page.locator('input[name=sync_local_pdfs]').isVisible());
-    plan='free';await page.reload();await page.locator('#cloud-retained').waitFor();
-    assert.equal(await page.locator('#cloud-usage-metrics').isVisible(),false);
-    assert.ok(await page.locator('#cloud-entitlement').isVisible());
-    assert.ok(await page.locator('#cloud-retained-deadline').isVisible());
-    assert.equal(await page.locator('#pdf-storage-options').isVisible(),false);
-    retained=false;await page.reload();await page.locator('#cloud-plan').waitFor();
+    assert.ok(await page.locator('input[name=sync_local_pdfs]').isEnabled());
+    assert.ok(await page.locator('input[name=store_online_pdfs]').isEnabled());
+    assert.equal(await page.locator('#online-pdf-entitlement').isVisible(),false);
+    plan='free';
+    for(const theme of ['dark','light']){
+      await page.emulateMedia({colorScheme:theme});
+      for(const width of [1440,375,320]){
+        await page.setViewportSize({width,height:900});
+        await page.reload();await page.locator('#cloud-retained').waitFor();
+        assert.ok(await page.locator('#cloud-usage-metrics').isVisible());
+        assert.ok(await page.locator('#cloud-entitlement').isVisible());
+        assert.ok(await page.locator('#cloud-retained-deadline').isVisible());
+        assert.ok(await page.locator('#pdf-storage-options').isVisible());
+        assert.equal(await page.locator('#cloud-storage-value').innerText(),'0.22 GB');
+        assert.equal(await page.locator('#cloud-records-value').innerText(),'8');
+        for(const id of ['storage','records']){
+          const bar=page.locator('#cloud-'+id);
+          assert.ok(await bar.isVisible());
+          assert.equal(await bar.getAttribute('aria-hidden'),'true');
+          assert.deepEqual(await bar.evaluate(el=>({value:el.value,max:el.max,unavailable:el.classList.contains('quota-unavailable')})),{value:0,max:1,unavailable:true});
+          assert.equal(await page.locator('#cloud-'+id+'-note').innerText(),'套餐不包含');
+        }
+        for(const [name,badge,text] of [['sync_local_pdfs','local-pdf-entitlement','Pro 专享'],['store_online_pdfs','online-pdf-entitlement','Plus / Pro 专享']]){
+          const input=page.locator('input[name='+name+']');
+          assert.ok(await input.isVisible());
+          assert.ok(await input.isDisabled());
+          assert.ok(await page.locator('#'+badge).isVisible());
+          assert.equal(await page.locator('#'+badge).innerText(),text);
+        }
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        if(width===1440)await page.screenshot({path:'artifacts/orna-cloud-free-'+theme+'.png',fullPage:true});
+      }
+    }
+    await page.setViewportSize({width:1440,height:900});
+    retained=false;await page.reload();await page.locator('#cloud-usage-metrics').waitFor();
     assert.equal(await page.locator('#cloud-retained').isVisible(),false);
+    assert.equal(await page.locator('#cloud-storage-value').innerText(),'0 GB');
+    assert.equal(await page.locator('#cloud-records-value').innerText(),'0');
     plan='plus';usageFailure=true;await page.reload();
     await page.locator('#cloud-usage-message').waitFor();
     assert.ok(await page.locator('#local-pdf-entitlement').isVisible());

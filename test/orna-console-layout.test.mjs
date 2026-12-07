@@ -10,6 +10,7 @@ test('console usage is in its owning page, not subscription; trial has no activa
   const sync=await read('public/console/orna/index.html');
   assert.ok(sync.indexOf('id="cloud-usage"')>0&&sync.indexOf('id="cloud-usage"')<sync.indexOf('id="sync-form"'));
   assert.match(sync,/id="local-pdf-entitlement"/);
+  assert.match(sync,/id="online-pdf-entitlement"/);
   assert.match(sync,/id="cloud-entitlement"/);
   const device=await read('src/products/orna/device-ui.mjs');
   assert.match(device,/class="settings-card[^"]*"[^>]*aria-labelledby="device-list-title"/);

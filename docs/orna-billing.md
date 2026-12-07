@@ -240,9 +240,11 @@ creating trial entitlement, including when no cron reconciliation has run.
 Subscription shows the current plan, renewal or entitlement expiry, pending
 checkout, and payment controls only. The Cloud Sync page displays its own
 storage and synchronized record usage above a separate settings section.
-Free accounts have no zero-denominator meters. Retained data uses the real
+Free accounts show actual cloud amounts alongside neutral, unavailable
+tracks (no percentage or zero denominator). Retained data uses the real
 retention deadline, and unlimited records show a count without a progress
-bar. The device page owns its online-device meter and management list.
+bar. Both PDF storage settings remain visible for every plan; unavailable
+controls are disabled with the corresponding entitlement badge. The device page owns its online-device meter and management list.
 GET /api/products/orna/billing/v1/cloud-usage returns account-scoped usage,
 effective plan, limits, capabilities and retention status; the older combined
 usage endpoint remains compatible.
