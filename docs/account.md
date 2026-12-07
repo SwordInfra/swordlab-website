@@ -38,18 +38,24 @@ of randomness, are stored only as SHA-256 digests, and expire after 7 days by
 default (administrator may choose 1–30 days). Each code binds to one normalized
 email; retries for that same address are allowed before expiry/revocation so a
 failed registration or email delivery does not consume another invitation.
-Never reuse a code for a different address. The admin page displays the code
-only at issuance; subsequent listing shows status and claim email, not the code.
+Normal codes cannot be reused by different addresses. Administrators may also
+create a test invitation (`{"test":true}`) for CI: it has no expiry or usage
+limit and does not bind to an email. Test codes still require the normal
+Turnstile challenge, registration, and email verification. Store the code in
+a protected GitHub Actions secret such as `SWORDLAB_TEST_INVITE_CODE`; revoke
+it if exposed. Never distribute test codes to ordinary invitees. The admin
+page displays each code only at issuance; subsequent listing shows its type,
+status and (for ordinary codes) claim email, not the code.
 
 Use the existing Cloudflare Access-protected
 `/admin/account/invitations/` page to generate, copy and revoke codes. The
 admin API requires a verified Access JWT and same-origin POST for writes.
 Revoking an invitation does not revoke an existing account. The schema is
-additive; apply `0030_account_invitations.sql` to AUTH_DB before deploying
-the invite-only Worker. Keep paid checkout off until the deployed registration
-gate and authenticated admin issuance are verified. Thereafter all existing
-and newly invited verified users may use the normal production billing
-flow, not a separate testing checkout. Setting `ACCOUNT_INVITE_ONLY=false`
+additive; apply `0030_account_invitations.sql` and
+`0032_account_test_invitations.sql` to AUTH_DB before deploying the Worker.
+The latter adds only a test-type flag and preserves all existing invitations.
+During the approved closed beta, existing and newly invited verified users
+may use the normal production billing flow, not a separate testing checkout. Setting `ACCOUNT_INVITE_ONLY=false`
 restores open registration; this is an explicit release decision.
 
 ## Profile settings

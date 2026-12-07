@@ -96,7 +96,7 @@ html[data-theme="light"] .admin-plan-badge[data-source="trial"]{color:#245ba1;ba
 /* Closed-beta invitation management */
 .invite-create{margin-bottom:16px}
 #invite-create{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
-#invite-create label{display:grid;gap:4px;color:var(--muted);font-size:12px}
+#invite-create label:not([hidden]){display:grid;gap:4px;color:var(--muted);font-size:12px}
 #invite-create input{width:110px}
 #invite-create button{background:var(--button);color:#fff}
 .invite-result:not([hidden]){display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:16px 20px;border-top:1px solid var(--line)}
@@ -110,4 +110,8 @@ html[data-theme="light"] .admin-plan-badge[data-source="trial"]{color:#245ba1;ba
 .invite-state[data-state="available"]{color:var(--success)}
 .invite-state[data-state="used"]{color:var(--accent)}
 .invite-state[data-state="expired"],.invite-state[data-state="revoked"]{color:var(--muted)}
-#invite-create input,#invite-create button{height:40px}
+#invite-create input,#invite-create select,#invite-create button{height:40px}
+#invite-create select{min-width:130px;border:1px solid var(--line-strong);border-radius:7px;padding:8px 12px;font:inherit;background:var(--surface-raised);color:var(--ink)}
+#invite-create select:focus-visible{outline:2px solid var(--accent)}
+.invite-hint{padding:0 20px 12px}
+.invite-admin #invite-days[hidden],.invite-admin #invite-test-hint[hidden]{display:none}

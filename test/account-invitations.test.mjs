@@ -9,15 +9,16 @@ test('invite-only signup enforces single-email redemption, preserves retries and
  const {issueInvitation,revokeInvitation,claimInvitation,listInvitations}=await import('../src/shared/auth/invitations.mjs');
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'invitations'},compatibilityDate:'2026-11-28'}));
  const oldFetch=globalThis.fetch;
+ const messages=[];
  try{
   const db=await mf.getD1Database('AUTH_DB');
-  for(const file of ['0001_auth.sql','0030_account_invitations.sql']){
+  for(const file of ['0001_auth.sql','0013_orna_billing.sql','0021_orna_cloud_retention.sql','0025_orna_admin_grants.sql','0030_account_invitations.sql','0031_orna_automatic_trial.sql','0032_account_test_invitations.sql']){
    const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
    for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
   }
-  const origin='https://swordlab.dev',env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),EMAIL:{send:async()=>{}},TURNSTILE_SECRET_KEY:'test',TURNSTILE_SITE_KEY:'test',ACCOUNT_INVITE_ONLY:'true'};
+  const origin='https://swordlab.dev',env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),EMAIL:{send:async message=>messages.push(message)},ORNA_COMMERCIALIZATION_ENABLED:'true',TURNSTILE_SECRET_KEY:'test',TURNSTILE_SITE_KEY:'test',ACCOUNT_INVITE_ONLY:'true'};
   const tasks=[],ctx={waitUntil:p=>tasks.push(p)};
-  globalThis.fetch=async(input,init)=>String(input).includes('challenges.cloudflare.com/turnstile/v0/siteverify')?Response.json({success:true,hostname:'swordlab.dev'}):oldFetch(input,init);
+  globalThis.fetch=async(input,init)=>String(input).includes('challenges.cloudflare.com/turnstile/v0/siteverify')?Response.json(init.body.get('response')==='valid'?{success:true,hostname:'swordlab.dev'}:{success:false,'error-codes':['invalid-input-response']}):oldFetch(input,init);
   const request=(path,body)=>worker.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{origin,'cf-connecting-ip':'198.51.100.10','content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)}),env,ctx);
   const admin='/admin/api/account/invitations';
   env.ADMIN_ACCESS_TEAM_DOMAIN='https://invite-test.cloudflareaccess.com';
@@ -42,7 +43,9 @@ test('invite-only signup enforces single-email redemption, preserves retries and
   assert.equal((await (await request('/api/account/config')).json()).inviteRequired,true);
   assert.equal((await signup('missing@example.test')).status,403);
   assert.equal((await signup('invalid@example.test','WRONG')).status,403);
-  const invitation=await issueInvitation(db,'admin',7);
+  const activeInvite=await adminRequest({days:7});
+  assert.equal(activeInvite.status,201);
+  const invitation=await activeInvite.json();
   assert.match(invitation.code,/^[A-Z2-9]{24}$/);
   assert.ok(!(JSON.stringify(await listInvitations(db)).includes(invitation.code)));
   const now=Date.now(),expires=now+1000;
@@ -53,6 +56,23 @@ test('invite-only signup enforces single-email redemption, preserves retries and
   assert.equal(await claimInvitation(db,race.code,winner.toUpperCase(),now+1),true);
   const expired=await issueInvitation(db,'admin',1,now-2*86400000);
   assert.equal(await claimInvitation(db,expired.code,'a@example.test',now),false);
+  assert.equal((await adminRequest({test:true},{origin:'https://evil.test'})).status,403);
+  assert.equal((await request(admin,{test:true})).status,403);
+  for(const invalid of [{test:false},{test:'true'},{test:true,days:7},{test:true,max_uses:9}])
+    assert.equal((await adminRequest(invalid)).status,400);
+  const testResponse=await adminRequest({test:true});
+  assert.equal(testResponse.status,201);
+  const testInvite=await testResponse.json();
+  assert.equal(testInvite.test,true);
+  assert.equal(testInvite.expires_at,null);
+  assert.equal(await claimInvitation(db,testInvite.code,'ci-one@example.test',now+365*86400000),true);
+  assert.equal(await claimInvitation(db,testInvite.code,'ci-two@example.test',now+365*86400000),true);
+  const testRow=(await listInvitations(db)).invitations.find(i=>i.id===testInvite.id);
+  assert.equal(testRow.test,true);
+  assert.equal(testRow.expires_at,null);
+  assert.equal(testRow.status,'available');
+  assert.equal(testRow.claimed_email,null);
+  assert.ok(!JSON.stringify(await listInvitations(db)).includes(testInvite.code));
   const revoked=await issueInvitation(db,'admin',7);
   assert.equal(await revokeInvitation(db,revoked.id,'admin'),true);
   assert.equal(await claimInvitation(db,revoked.code,'a@example.test',now),false);
@@ -60,12 +80,60 @@ test('invite-only signup enforces single-email redemption, preserves retries and
   assert.equal(good.status,200,await good.clone().text());
   assert.equal((await signup('another@example.test',invitation.code)).status,403);
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM user").first()).n,1);
-  await db.prepare("UPDATE user SET emailVerified=1 WHERE email='new@example.test'").run();
+  // Do not seed the verified bit or trial: consume the actual message
+  // generated by Better Auth through the ordinary Worker verification route.
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_trials').first()).n,0);
+  assert.equal((await request('/api/auth/sign-in/email',{email:'new@example.test',password:'invite-fixture-password-123'})).status,403);
+  const verificationMessages=messages.filter(m=>m.to==='new@example.test'&&m.subject==='Welcome to SwordLab — verify your email');
+  assert.equal(verificationMessages.length,1);
+  const link=verificationMessages[0].text.match(/https:\/\/[^\s]+/)[0];
+  assert.equal(new URL(link).origin,origin);
+  assert.equal(new URL(link).pathname,'/api/auth/verify-email');
+  const verified=await worker.fetch(new Request(link),env,ctx);
+  assert.equal(verified.status,302);
+  await Promise.all(tasks);
+  const user=await db.prepare('SELECT id,emailVerified FROM user WHERE email=?').bind('new@example.test').first();
+  assert.equal(user.emailVerified,1);
+  const trial=await db.prepare('SELECT started_at,ends_at FROM orna_trials WHERE user_id=?').bind(user.id).first();
+  assert.equal(trial.ends_at-trial.started_at,604800000);
+  assert.ok(trial.started_at<=Date.now()&&trial.started_at>Date.now()-30000);
+  const replay=await worker.fetch(new Request(link),env,ctx);
+  assert.equal(replay.status,302);
+  await Promise.all(tasks);
+  assert.deepEqual(await db.prepare('SELECT started_at,ends_at FROM orna_trials WHERE user_id=?').bind(user.id).first(),trial);
+  assert.equal(messages.filter(m=>m.to==='new@example.test'&&m.subject==='Welcome to SwordLab').length,1);
+
   const signedIn=await request('/api/auth/sign-in/email',{email:'new@example.test',password:'invite-fixture-password-123'});
   assert.equal(signedIn.status,200);
   const cookie=signedIn.headers.getSetCookie().map(x=>x.split(';')[0]).join('; ');
   const session=await worker.fetch(new Request(origin+'/api/auth/get-session',{headers:{cookie}}),env,ctx);
   assert.equal((await session.json()).user.emailVerified,true);
+  const billing=await worker.fetch(new Request(origin+'/api/products/orna/billing/v1/entitlements',{headers:{cookie}}),env,ctx);
+  assert.equal(billing.status,200);
+  const entitlement=await billing.json();
+  assert.equal(entitlement.effective_plan,'pro');
+  assert.equal(entitlement.source,'trial');
+  assert.equal(entitlement.trial.started_at,trial.started_at);
+  assert.equal(entitlement.trial.ends_at,trial.ends_at);
+  assert.equal(entitlement.subscription,null);
+  assert.equal(entitlement.admin_grant,null);
+  const used=(await (await adminRequest()).json()).invitations.find(i=>i.id===invitation.id);
+  assert.equal(used.status,'used');
+  assert.equal(used.claimed_email,'new@example.test');
+
+  // Test invitations use the normal registration path; no verification bypass.
+  for(const email of ['ci-one@example.test','ci-two@example.test']){
+    const denied=await request('/api/auth/sign-up/email',{name:'Reader',email,password:'invite-fixture-password-123',turnstileToken:'invalid',inviteCode:testInvite.code});
+    assert.equal(denied.status,400);
+    assert.equal((await signup(email,testInvite.code)).status,200);
+    const account=await db.prepare('SELECT id,emailVerified FROM user WHERE email=?').bind(email).first();
+    assert.equal(account.emailVerified,0);
+    assert.equal(await db.prepare('SELECT * FROM orna_trials WHERE user_id=?').bind(account.id).first(),null);
+  }
+  assert.equal((await adminRequest({revoke:testInvite.id})).status,200);
+  assert.equal(await claimInvitation(db,testInvite.code,'ci-three@example.test'),false);
+  assert.equal((await signup('ci-three@example.test',testInvite.code)).status,403);
+
   env.ACCOUNT_INVITE_ONLY='false';
   assert.equal((await (await request('/api/account/config')).json()).inviteRequired,false);
   assert.equal((await signup('public@example.test')).status,200);

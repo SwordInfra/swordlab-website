@@ -131,6 +131,7 @@ async function handle(request,env,ctx) {
         if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
         let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
         if(Object.keys(input).length===1&&Object.hasOwn(input,'days'))return json(await issueInvitation(env.AUTH_DB,actor,input.days),201);
+        if(Object.keys(input).length===1&&input.test===true)return json(await issueInvitation(env.AUTH_DB,actor,7,Date.now(),true),201);
         if(Object.keys(input).length===1&&typeof input.revoke==='string')return await revokeInvitation(env.AUTH_DB,input.revoke,actor)?json({ok:true}):error(404,'not_found');
         return error(400,'invalid_request');
       }catch(e){return e.message==='invalid_invitation'?error(400,'invalid_request'):error(503,'invitations_unavailable');}
