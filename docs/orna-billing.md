@@ -306,6 +306,10 @@ A fresh cloud dataset after expiry requires a separate lifecycle decision.
 Physical D1/R2 deletion is deferred. Existing-user rollout and user-facing
 retention notifications remain separate work.
 
+### Extension billing discovery
+
+`GET /api/products/orna/billing/v1/config` returns `{enabled:true}` only when the commercial release gate and account service are available. It is anonymous, read-only, no-store and never exposes provider configuration, account data or credentials. Before launch it returns 404. The extension must fail closed on unavailable or unexpected responses and preserve its local reading flow.
+
 ## Canonical Subscription Console acceptance
 
 The browser CI exercises the actual canonical Subscription page and client

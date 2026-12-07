@@ -98,3 +98,20 @@ test('authenticated billing API isolates accounts, validates migration and prese
     assert.equal((await fetch(plugin)).status,404);
   } finally {await mf.dispose();}
 });
+
+test('anonymous extension billing discovery follows the deployment gate, with no account or provider data',async()=>{
+  const path='/api/products/orna/billing/v1/config';
+  const env={AUTH_DB:{prepare(){assert.fail('discovery must not access D1');}},BETTER_AUTH_SECRET:'fixture-secret-at-least-32-bytes'};
+  const fetch=(method='GET',host=origin)=>worker.fetch(request(path,undefined,method,host),env,{});
+  assert.equal((await fetch()).status,404);
+  env.ORNA_COMMERCIALIZATION_ENABLED='true';
+  env.ORNA_CHECKOUT_ENABLED='false';
+  const response=await fetch();
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await response.json(),{enabled:true});
+  assert.equal((await fetch('POST')).status,405);
+  assert.equal((await fetch('GET','https://other.example')).status,403);
+  env.ORNA_COMMERCIALIZATION_ENABLED='false';
+  assert.equal((await fetch()).status,404);
+});

@@ -168,6 +168,9 @@ async function handle(request,env,ctx) {
   if(!accountAvailable)return error(503,'account_unavailable');
   // Do not trust arbitrary Host headers for auth links. Preview requires an explicitly configured origin.
   if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
+  // Anonymous, read-only feature discovery for fresh installs. The commercial
+  // route gate above denies discovery before launch, without any account lookup.
+  if(path==='/api/products/orna/billing/v1/config')return request.method==='GET'?json({enabled:true}):error(405,'method_not_allowed');
   if(path.startsWith('/api/auth/')){
     const endpoint=path.slice('/api/auth/'.length);
     if(!authPaths.has(endpoint)&&!/^reset-password\/[A-Za-z0-9_-]+$/.test(endpoint))return error(404,'not_found');
