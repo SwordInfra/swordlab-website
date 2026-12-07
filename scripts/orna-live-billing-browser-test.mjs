@@ -41,10 +41,13 @@ export async function testLiveBilling(browser,url){
       return route.fulfill({status:500,json:{error:'unexpected_route'}});
     });
     for(const path of [pricing,subscription])await page.route(url+path+'**',async route=>{
-      const html=await readFile(new URL('../public'+path+'index.html',import.meta.url),'utf8');return route.fulfill({contentType:'text/html',body:liveBillingPage(path,html)});
+      const html=await readFile(new URL('../public'+path+'index.html',import.meta.url),'utf8');return route.fulfill({contentType:'text/html',body:liveBillingPage(path,html,{checkout:true})});
     });
     await page.goto(url+pricing);
     assert.equal(await page.getByRole('link',{name:'Get Plus',exact:true}).getAttribute('href'),subscription+'?plan=plus');
+    assert.equal(await page.getByRole('link',{name:'Get Pro',exact:true}).getAttribute('href'),subscription+'?plan=pro');
+    assert.equal(await page.getByText('Coming soon',{exact:true}).count(),0);
+    assert.doesNotMatch(await page.locator('meta[name=description]').getAttribute('content'),/coming soon/i);
     await page.goto(url+subscription+'?plan=plus',{waitUntil:'commit'});
     // Removing the untrusted query via replaceState precedes the sign-in
     // navigation; observe the eventual URL rather than the aborted old load.
@@ -57,8 +60,7 @@ export async function testLiveBilling(browser,url){
     await page.getByRole('heading',{name:'Orna Free',exact:true}).waitFor();
     await page.getByText('This payment link is unavailable for your account. Manage billing or contact support.').waitFor();
     assert.equal(linkCalls,1);assert.equal(providerLoads,0);assert.deepEqual(writes,[]);assert.equal(new URL(page.url()).search,'');
-    await page.getByRole('button',{name:'Start 7-day Pro trial',exact:true}).click();assert.equal(writes.length,0);
-    await page.getByRole('button',{name:'Back',exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'Start 7-day Pro trial',exact:true}).count(),0);assert.equal(writes.length,0);
     await page.getByRole('button',{name:'Get Plus',exact:true}).click();
     await page.waitForFunction(()=>window.checkoutOptions?.transactionId==='txn_owner');
     const options=await page.evaluate(()=>window.checkoutOptions);

@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import worker from '../src/index.mjs';
+
+export async function testConsoleLayout(browser,url){
+  const page=await browser.newPage({locale:'zh-CN',viewport:{width:1440,height:900}});
+  let plan='plus',usageFailure=false,full=false,retained=true,above=false;
+  const errors=[];
+  const capabilities=()=>({cloud_sync:plan!=='free',local_pdf_storage:plan==='pro',online_pdf_storage:plan!=='free'});
+  const usage=()=>({effective_plan:plan,storage_bytes:plan==='free'?(retained?220000000:0):above?23e9:full?20e9:3.6e9,synced_records:plan==='free'?(retained?8:0):above?1200:full?1000:128,
+    limits:{storage_bytes:plan==='free'?0:plan==='plus'?20e9:100e9,synced_records:plan==='free'?0:plan==='plus'?1000:null},
+    capabilities:capabilities(),retention:plan==='free'?{state:retained?'retained':'unentitled',deadline:Date.UTC(2027,1,4)}:{state:'eligible'}});
+  try{
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.route('**/api/**',route=>{
+      const path=new URL(route.request().url()).pathname;
+      if(path.endsWith('/billing/v1/cloud-usage'))return route.fulfill(usageFailure?{status:503,json:{}}:{json:usage()});
+      if(path.endsWith('/orna/settings'))return route.fulfill({json:{sync_mode:plan==='free'?'off':'orna_cloud',sync_local_pdfs:false,store_online_pdfs:false,online_pdf_preference:'source',updated_at:100,capabilities:capabilities(),providers:[{mode:'off',available:true},{mode:'orna_cloud',available:plan!=='free'}]}});
+      if(path.endsWith('/orna/devices'))return route.fulfill({json:{plan,online:above?5:3,limit:3,devices:[]}});
+      return route.fulfill({status:404,json:{}});
+    });
+    const env={ORNA_COMMERCIALIZATION_ENABLED:'true',BETTER_AUTH_SECRET:'fixture-only-test-secret-at-least-32-bytes',AUTH_DB:{},ASSETS:{fetch:async request=>new Response(await readFile(new URL('../public'+new URL(request.url).pathname+'index.html',import.meta.url),'utf8'),{headers:{'Content-Type':'text/html'}})}};
+    await page.route(url+'/console/orna/devices/',async route=>{
+      const response=await worker.fetch(new Request('https://swordlab.dev/console/orna/devices/'),env,{});
+      return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+    });
+    for(const theme of ['dark','light']){
+      await page.emulateMedia({colorScheme:theme});
+      for(const width of [1440,375]){
+        await page.setViewportSize({width,height:900});
+        plan='plus';full=false;
+        await page.goto(url+'/console/orna/');
+        await page.locator('#cloud-usage-metrics').waitFor();
+        assert.equal(await page.locator('#cloud-usage-title').innerText(),'云端用量');
+        assert.equal(await page.locator('#local-pdf-entitlement').innerText(),'Pro 专享');
+        assert.ok(await page.locator('#local-pdf-entitlement').isVisible());
+        assert.ok(await page.locator('input[name=sync_local_pdfs]').isVisible());
+        assert.ok(await page.locator('input[name=sync_local_pdfs]').isDisabled());
+        assert.ok(await page.locator('input[name=store_online_pdfs]').isEnabled());
+        assert.equal(await page.locator('#online-pdf-entitlement').isVisible(),false);
+        assert.ok(await page.evaluate(()=>document.querySelector('#cloud-usage').getBoundingClientRect().bottom<document.querySelector('#sync-form').getBoundingClientRect().top));
+        assert.ok(await page.locator('#cloud-usage-title').evaluate(el=>getComputedStyle(el).color===getComputedStyle(document.body).color));
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        if(width===1440)await page.screenshot({path:'artifacts/orna-cloud-usage-'+theme+'.png',fullPage:true});
+      }
+    }
+    await page.setViewportSize({width:1440,height:900});
+    full=true;await page.reload();await page.locator('#cloud-storage.quota-full').waitFor();
+    assert.ok(await page.locator('#cloud-records.quota-full').isVisible());
+    above=true;await page.reload();await page.locator('#cloud-records.quota-full').waitFor();
+    for(const [id,max] of [['storage',20e9],['records',1000]]){
+      assert.deepEqual(await page.locator('#cloud-'+id).evaluate(el=>({max:el.max,value:el.value})),{max,value:max});
+    }
+    assert.match(await page.locator('#cloud-storage-value').innerText(),/23/);
+    assert.match(await page.locator('#cloud-records-value').innerText(),/1,200|1200/);
+    assert.equal(await page.locator('#cloud-records-note').innerText(),await page.evaluate(()=>SwordLabI18n.t('Above quota')));
+    await page.screenshot({path:'artifacts/orna-cloud-above-quota.png',fullPage:true});
+    above=false;plan='pro';full=false;await page.reload();await page.locator('#cloud-usage-metrics').waitFor();
+    assert.equal(await page.locator('#cloud-records').isVisible(),false);
+    assert.equal(await page.locator('#cloud-records-note').innerText(),'不限数量');
+    assert.equal(await page.locator('#local-pdf-entitlement').isVisible(),false);
+    assert.ok(await page.locator('input[name=sync_local_pdfs]').isVisible());
+    assert.ok(await page.locator('input[name=sync_local_pdfs]').isEnabled());
+    assert.ok(await page.locator('input[name=store_online_pdfs]').isEnabled());
+    assert.equal(await page.locator('#online-pdf-entitlement').isVisible(),false);
+    plan='free';
+    for(const theme of ['dark','light']){
+      await page.emulateMedia({colorScheme:theme});
+      for(const width of [1440,375,320]){
+        await page.setViewportSize({width,height:900});
+        await page.reload();await page.locator('#cloud-retained').waitFor();
+        assert.ok(await page.locator('#cloud-usage-metrics').isVisible());
+        assert.ok(await page.locator('#cloud-entitlement').isVisible());
+        assert.ok(await page.locator('#cloud-retained-deadline').isVisible());
+        assert.ok(await page.locator('#pdf-storage-options').isVisible());
+        assert.equal(await page.locator('#cloud-storage-value').innerText(),'0.22 GB');
+        assert.equal(await page.locator('#cloud-records-value').innerText(),'8');
+        for(const id of ['storage','records']){
+          const bar=page.locator('#cloud-'+id);
+          assert.ok(await bar.isVisible());
+          assert.equal(await bar.getAttribute('aria-hidden'),'true');
+          assert.deepEqual(await bar.evaluate(el=>({value:el.value,max:el.max,unavailable:el.classList.contains('quota-unavailable')})),{value:0,max:1,unavailable:true});
+          assert.equal(await page.locator('#cloud-'+id+'-note').innerText(),'套餐不包含');
+        }
+        for(const [name,badge,text] of [['sync_local_pdfs','local-pdf-entitlement','Pro 专享'],['store_online_pdfs','online-pdf-entitlement','Plus / Pro 专享']]){
+          const input=page.locator('input[name='+name+']');
+          assert.ok(await input.isVisible());
+          assert.ok(await input.isDisabled());
+          assert.ok(await page.locator('#'+badge).isVisible());
+          assert.equal(await page.locator('#'+badge).innerText(),text);
+        }
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        if(width===1440)await page.screenshot({path:'artifacts/orna-cloud-free-'+theme+'.png',fullPage:true});
+      }
+    }
+    await page.setViewportSize({width:1440,height:900});
+    retained=false;await page.reload();await page.locator('#cloud-usage-metrics').waitFor();
+    assert.equal(await page.locator('#cloud-retained').isVisible(),false);
+    assert.equal(await page.locator('#cloud-storage-value').innerText(),'0 GB');
+    assert.equal(await page.locator('#cloud-records-value').innerText(),'0');
+    plan='plus';usageFailure=true;await page.reload();
+    await page.locator('#cloud-usage-message').waitFor();
+    assert.ok(await page.locator('#local-pdf-entitlement').isVisible());
+    assert.ok(await page.locator('#sync-form').isVisible());
+    await page.goto(url+'/console/orna/devices/');
+    await page.locator('#device-progress.quota-full').waitFor();
+    assert.ok(await page.evaluate(()=>document.querySelector('#device-progress').closest('.settings-card')!==document.querySelector('#device-list').closest('.settings-card')));
+    above=true;await page.reload();await page.locator('#device-progress.quota-full').waitFor();
+    assert.deepEqual(await page.locator('#device-progress').evaluate(el=>({max:el.max,value:el.value})),{max:3,value:3});
+    assert.match(await page.locator('#device-count').innerText(),/5 \/ 3/);
+    assert.equal(await page.locator('#device-capacity').innerText(),await page.evaluate(()=>SwordLabI18n.t('Above device limit')));
+    assert.deepEqual(errors,[]);
+  }finally{await page.close();}
+}

@@ -5,39 +5,40 @@ SwordLab account identity and Orna cloud settings remain independent.
 
 ## Commercialization release gate
 
-The payment/checkout/trial release configuration is
-`ORNA_COMMERCIALIZATION_ENABLED`. Only the exact string `true` enables
-commercialization. Missing or malformed values are disabled. The committed
-production configuration in wrangler.jsonc is explicitly `false`.
+The rollout uses independent, fail-closed deployment flags:
 
-While disabled, commercial APIs and non-allowlisted commercial routes return
-404 with no-store before accessing auth, D1 or website assets:
+- `ORNA_COMMERCIALIZATION_ENABLED=true`: canonical customer entitlement and
+  subscription UI, usage, and automatic no-card trials.
+- `ORNA_CHECKOUT_ENABLED=true`: paid subscription purchase and interactive
+  provider management. Requires commercialization and valid live credentials.
 
-- `/api/products/orna/billing[/...]` (web)
-- `/api/orna/v1/billing[/...]` (extension)
-- any non-allowlisted subroute or mutation under the pricing, subscription
-  and device namespaces.
+Concurrent online device enforcement and device management are permanent,
+independent of either release flag.
 
-The owner-approved prelaunch UI is public at
-[Pricing](https://swordlab.dev/products/orna/pricing/).
-Only exact GET/HEAD HTML entries are allowed for pricing,
-`/console/orna/subscription/` and `/console/orna/devices/`. Console pages
-retain the verified-session check and expose no personal billing data.
-Paid plan buttons are disabled and marked Coming soon; the 7-day Pro
-trial offer is informational only. No checkout or activation code is
-shipped in these public pages. The independent server flag
-`ORNA_CLOUD_ENTITLEMENTS_ENABLED=true` enforces plan capabilities and cloud
-record limits before checkout launch. Either flag enables cloud enforcement;
-only the commercialization flag enables billing and trials. With both flags
-off, legacy cloud behavior remains unchanged. No trial or payment is activated. The private preview remains
-Access-protected and can show future illustrative designs separately.
+The owner-approved closed-beta release enables both commercialization and
+paid checkout after invitation-only signup is deployed and verified.
+Existing accounts are grandfathered; newly registered accounts need an
+invitation. Pricing renders the normal Get Plus / Get Pro links without
+Coming soon. See [closed-beta signup](account.md#closed-beta-invitation-only-registration).
+The real Console shows Free/Plus/Pro, complimentary grants, trial status and
+usage even without Paddle credentials. New verified registrations receive an automatic trial with no
+automatic charge. Admin grants remain available through the existing protected
+user management interface; the obsolete preview navigation is removed.
 
-Future phases must keep activation and purchase controls disabled until
-an authoritative enabled response. UI visibility alone never enables
-commercialization. Trial, checkout, webhook and enforcement entry points
-must validate authorization and the server gate. Full live billing UI,
-device controls, retention and quota enforcement require separate release
-approval.
+Checkout and interactive payment management routes return 404 before accessing
+D1 or Paddle when the purchase gate is off. Direct service calls are gated
+too. Previously issued provider links are not invalidated by these flags;
+signed webhooks and scheduled reconciliation remain independent. Closed-beta paid activation is explicitly approved, but requires #179 deployed
+and verified and #148 least-privilege Live runtime credential confirmed.
+#200 remains the general-availability acceptance milestone. Rollback sets
+ORNA_CHECKOUT_ENABLED=false; signup remains invitation-only.
+
+When commercialization is off, billing APIs and non-allowlisted commercial
+routes return 404. Exact static informational Pricing, Subscription and Devices
+HTML remains available. Cloud entitlement enforcement also has its independent
+flag `ORNA_CLOUD_ENTITLEMENTS_ENABLED`. Disabling checkout does not disable
+cloud access checks or erase existing records. Roll back the application if an admission regression occurs; disabling either
+commercial switch does not bypass device limits.
 
 Paddle domain review can use these public legal pages:
 [Terms and Conditions](https://swordlab.dev/terms/),
@@ -70,8 +71,7 @@ exclude categories and tombstones. Phase 4 implements the gated, atomic
 Plus active-record quota in the [library protocol](orna-library.md).
 Storage quota enforcement counts original PDF bytes only, as described below. A device
 is an authenticated extension session with an unexpired online lease, not a physical
-machine, fingerprint or permanent installation ID. The independent device-enforcement
-gate remains off pending extension and Console integration.
+machine, fingerprint or permanent installation ID. Device admission is always enforced after #195 acceptance.
 
 The additive capability fields `local_pdf_progress_sync` and
 `local_pdf_storage` distinguish page synchronization from archive access.
@@ -85,10 +85,8 @@ issued direct R2 read URLs can remain usable until their signed expiry.
 
 ### Concurrent online session quotas (phase 5)
 
-`ORNA_DEVICE_LEASES_ENABLED=true` enables admission independently of billing and
-Cloud Sync. Apply additive migration `0029_orna_online_leases.sql` first.
-The production flag is initially false. No existing session is deleted by the
-migration. Existing extension sessions acquire a lease on their next online request.
+Admission is always enforced independently of billing and Cloud Sync.
+Additive migration `0029_orna_online_leases.sql` has already been applied. No existing session is deleted by the migration. Existing extension sessions acquire a lease on their next online request.
 Offline and unauthenticated local reading remains unlimited; website/Console
 sessions are not counted.
 
@@ -117,8 +115,8 @@ sessions are not counted.
   Session-scoped PDF tickets also require a current lease; direct signed R2
   URLs already issued remain valid until their expiry.
 
-Do not enable enforcement until extension heartbeat/error handling and the
-Console management page have been integrated and accepted. The Console
+The extension heartbeat/error handling and Console management page were
+accepted in #195 (Website #167, Orna #227/#228). The Console
 page uses existing secondary buttons and a confirmation dialog with an
 explicit destructive action; it refreshes the current list every 15 seconds. No historical
 device registration or fingerprint is retained.
@@ -185,7 +183,7 @@ account deletion. The migration is additive and creates no rows:
   identity and reconciliation history are future additive migrations.
 - orna_trials: one trial per user, started_at and ends_at in UTC epoch
   milliseconds; duration exactly 604800000 ms. A row records that an account
-  has consumed its trial. Activation is an authenticated idempotent
+  has consumed its trial. Automatic activation is a transactional registration
   operation; reading entitlements never creates rows.
 
 Subscription, trial and complimentary grant snapshots are read together in a D1 batch. A valid active paid period
@@ -212,51 +210,52 @@ capabilities), trial (status, started_at, ends_at), and subscription
 no-store. 404 when disabled, 401 unauthenticated, 405 wrong method, 403 wrong
 origin, 503 entitlements_unavailable when the database/state cannot be read.
 
-## Explicit Pro trial (phase 2)
+## Automatic Pro trial
+
+New accounts created after migration 0031 receive one seven-day Pro trial
+when their email is first verified. Registration and email verification are
+atomic with trial eligibility and entitlement creation. No card, Paddle
+transaction, or automatic subscription is required. Existing accounts are not
+backfilled. Any existing subscription snapshot prevents a new trial, and
+reverification never restarts a trial. Existing trials, paid entitlements and
+administrator grants retain their precedence.
 
 - GET /api/products/orna/billing/v1/trial (verified web session)
-- POST /api/products/orna/billing/v1/trial (same session and same-origin check)
 - GET /api/orna/v1/billing/trial (existing extension bearer token)
-- POST /api/orna/v1/billing/trial (same bearer token)
+- Legacy POST requests on either route accept the existing confirmation body
+  but never create or extend a trial. A missing trial returns 409; a present
+  trial returns its original snapshot. Status includes `eligible: false` and
+  an explanatory reason (automatic_trial_only, trial_used, subscription_exists,
+  or account_ineligible). Routes remain unavailable while commercialization is off.
 
-All four endpoints are unavailable (404) while the commercialization gate
-is off. Status reads, login, registration and installation never start a trial.
-Activation requires an explicit JSON body `{"confirm":true}`; account ID and
-timestamps are never supplied by the client. GET returns the same entitlement
-snapshot plus `eligible` and `reason` (null, trial_used, subscription_exists).
-A verified account with no trial and no subscription snapshot is eligible;
-existing and newly registered accounts follow the same rule. This is the
-proposed launch policy, subject to owner approval before the gate is enabled.
-Any subscription snapshot, including canceled/pending, blocks first-time
-activation (409); payment integration must preserve subscription history for
-eligibility. The account must still be verified when activation executes.
+Expiry uses the server clock and the exact end timestamp. With no other active
+entitlement the account returns to Free; retained cloud data follows the
+60-day retention policy. The 0031 migration must be applied before release;
+it marks only new accounts and seeds the retention journal when verified.
+The verification trigger preserves an already-expired retention deadline before
+creating trial entitlement, including when no cron reconciliation has run.
 
-The server clock starts a seven-day interval (604800000 ms). The D1 transaction
-conditionally inserts one row with the account primary key, then reads its
-entitlements. Concurrent requests or retries return the original interval,
-including after expiry, and cannot extend it. Active paid subscriptions take
-precedence. Expiry is evaluated at read time: absent active paid entitlement,
-the account resolves Free at the exact end timestamp. No payment method,
-checkout, automatic billing, cloud deletion or quota enforcement occurs here.
-The entitlement journal requires migrations 0021 and 0025 in addition to 0013. See [complimentary access](admin.md#complimentary-account-access).
-The existing-account transition belongs to phase 6. Physical expiry cleanup is deferred; this release must only enforce logical inaccessibility.
+## Console usage
 
-HTTP errors: 400 invalid consent/body, 401 unauthenticated, 403 invalid
-origin/ineligible account, 405 unsupported method, 409 existing subscription,
-503 unavailable. All responses are no-store.
-
-Production stays disabled until final launch acceptance; these API contracts
-can be exercised with an isolated test D1 and enabled local configuration.
-Do not activate a production trial merely to review the private UI. See #106
-for the final route and consumer inventory.
+Subscription shows the current plan, renewal or entitlement expiry, pending
+checkout, and payment controls only. The Cloud Sync page displays its own
+storage and synchronized record usage above a separate settings section.
+Free accounts show actual cloud amounts alongside neutral, unavailable
+tracks (no percentage or zero denominator). Retained data uses the real
+retention deadline, and unlimited records show a count without a progress
+bar. Both PDF storage settings remain visible for every plan; unavailable
+controls are disabled with the corresponding entitlement badge. The device page owns its online-device meter and management list.
+GET /api/products/orna/billing/v1/cloud-usage returns account-scoped usage,
+effective plan, limits, capabilities and retention status; the older combined
+usage endpoint remains compatible.
 
 ## Deployment / rollback
 
-Merge only after tests and CI succeed. Keep the production gate false. The
-additive migration can be applied while disabled through the normal controlled
-D1 migration process, after approval. Do not enable until phase 9 acceptance
-and explicit release authorization. Before enabling, ensure schema present,
-provider credentials and all downstream checks are ready. Roll back application
+Merge only after tests and CI succeed. The feature rollout is approved, but
+keep the production checkout gate false until phase 9 paid-launch acceptance
+and explicit authorization. Confirm the schema is present and the release
+client is available before enabling feature enforcement. Before paid launch,
+verify provider credentials and all downstream checks. Roll back application
 code or disable gate without dropping tables or deleting existing cloud data.
 After launch, disable behavior must be reviewed against paid-customer and
 webhook obligations in phases 3/6/9; switching off this gate alone must not
@@ -275,8 +274,9 @@ remaining sandbox acceptance. No public payment route is registered yet.
 Turning Cloud Sync Off never starts a retention deadline. An effective paid
 Plus/Pro period or active trial retains cloud data regardless of settings.
 Migration 0021 adds an account-scoped journal of the last known eligible
-interval or its continuous loss time. Production trial activation and payment
-reconciliation update it atomically with entitlement state; the hourly
+interval or its continuous loss time. Production trial activation, complimentary grants and payment
+reconciliation capture the old entitlement and the new entitlement in one
+transaction; the hourly
 commercialization-gated cron reconciles natural expiries and seeds currently
 eligible accounts. A scheduled cancellation retains the active paid interval.
 An overlapping trial delays loss until the last grant ends. Repeated inactive
@@ -297,7 +297,11 @@ URLs are issued after loss of entitlement. Local copies remain readable.
 Renewal before the 60-day deadline restores access without deleting data
 or changing the saved Cloud Sync setting. At the deadline, the retained
 dataset is logically expired; the request-time check does not rely on
-cron. The journal preserves expiry even if a later paid grant arrives.
+cron. The journal preserves expiry even if a later paid grant or first trial arrives.
+All settings clients receive an effective Off state with cloud providers and
+PDF sync disabled for an expired dataset; the stored preferences are not
+rewritten. The entitlement itself remains valid, but does not reopen the old
+dataset.
 A fresh cloud dataset after expiry requires a separate lifecycle decision.
 Physical D1/R2 deletion is deferred. Existing-user rollout and user-facing
 retention notifications remain separate work.
@@ -305,3 +309,18 @@ retention notifications remain separate work.
 ### Extension billing discovery
 
 `GET /api/products/orna/billing/v1/config` returns `{enabled:true}` only when the commercial release gate and account service are available. It is anonymous, read-only, no-store and never exposes provider configuration, account data or credentials. Before launch it returns 404. The extension must fail closed on unavailable or unexpected responses and preserve its local reading flow.
+
+## Canonical Subscription Console acceptance
+
+The browser CI exercises the actual canonical Subscription page and client
+module with isolated HTTP responses from the production entitlement resolver
+(`scripts/orna-billing-state-browser-test.mjs`). The read-only matrix covers
+Free, active and expired trial, complimentary grants, Plus, Pro,
+scheduled downgrade, scheduled cancellation, canceled and past-due states.
+It checks four locales, desktop/mobile light/dark layouts, automatic trial
+indicators, status retry and the sign-in redirect. The dedicated Cloud Sync
+and Devices browser suite (`scripts/orna-console-layout-browser-test.mjs`)
+checks exact and above-quota meters, retained data and unavailable usage. Both
+suites capture representative screenshots in the existing CI artifact. Checkout is disabled in this matrix;
+the separate checkout browser suite and server integration tests cover payment
+actions. No real customer, provider charge or production mutation is involved.

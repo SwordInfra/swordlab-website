@@ -27,6 +27,31 @@ Update the approved PNG at `public/assets/swordlab-email.png` through the
 normal website PR and deployment. Verify that the public logo returns HTTP
 200 and `image/png` without cookies before sending account mail.
 
+## Closed beta: invitation-only registration
+
+`ACCOUNT_INVITE_ONLY=true` requires a valid invitation on every new public
+email signup, including registration initiated by the browser extension.
+Existing accounts, login, password reset, verification and resending email are
+unchanged. The Worker validates Turnstile before atomically claiming an
+invitation; frontend validation is only a convenience. Codes contain 120 bits
+of randomness, are stored only as SHA-256 digests, and expire after 7 days by
+default (administrator may choose 1–30 days). Each code binds to one normalized
+email; retries for that same address are allowed before expiry/revocation so a
+failed registration or email delivery does not consume another invitation.
+Never reuse a code for a different address. The admin page displays the code
+only at issuance; subsequent listing shows status and claim email, not the code.
+
+Use the existing Cloudflare Access-protected
+`/admin/account/invitations/` page to generate, copy and revoke codes. The
+admin API requires a verified Access JWT and same-origin POST for writes.
+Revoking an invitation does not revoke an existing account. The schema is
+additive; apply `0030_account_invitations.sql` to AUTH_DB before deploying
+the invite-only Worker. Keep paid checkout off until the deployed registration
+gate and authenticated admin issuance are verified. Thereafter all existing
+and newly invited verified users may use the normal production billing
+flow, not a separate testing checkout. Setting `ACCOUNT_INVITE_ONLY=false`
+restores open registration; this is an explicit release decision.
+
 ## Profile settings
 
 Verified users open `/account/?view=profile` to edit their display name (the

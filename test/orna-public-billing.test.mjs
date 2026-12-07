@@ -64,3 +64,24 @@ test('Paddle review documents are real public pages linked from pricing and prod
   assert.match(refunds,/mandatory consumer rights/);
   assert.match(await read('privacy/index.html'),/https:\/\/www\.paddle\.com\/legal\/privacy/);
 });
+
+test('all Orna console destinations share aligned decorative navigation icons',async()=>{
+  const paths=['/console/orna/','/console/orna/subscription/','/console/orna/devices/'];
+  const icons=['orna-cloud','orna-subscription','orna-devices'];
+  const labels=['Cloud Sync','Subscription','Devices'];
+  for(const path of paths){
+    const html=await read(path.slice(1)+'index.html');
+    const nav=html.match(/<nav aria-label="Orna settings">([\s\S]*?)<\/nav>/)?.[1];
+    assert.ok(nav,path);
+    const links=[...nav.matchAll(/<a class="settings-nav-item" href="([^"]+)"( aria-current="page")?>([\s\S]*?)<\/a>/g)];
+    assert.equal(links.length,3,path);
+    for(let i=0;i<3;i++){
+      assert.equal(links[i][1],paths[i]);
+      assert.equal(Boolean(links[i][2]),paths[i]===path);
+      assert.equal(links[i][3],'<img src="/assets/'+icons[i]+'.svg" width="18" height="18" alt="">'+labels[i]);
+      const svg=await read('assets/'+icons[i]+'.svg');
+      assert.match(svg,/viewBox="0 0 24 24"/);
+      assert.match(svg,/stroke="#8050C4" stroke-width="2"/);
+    }
+  }
+});

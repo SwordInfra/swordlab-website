@@ -1,14 +1,14 @@
-import {leasesEnabled} from './online-leases.mjs';
 const root='/console/orna/devices';
 const script='<script type="module" src="/assets/orna-coming-soon.js"></script>';
-const panel=`<section class="settings-card billing-subscription" aria-label="Devices" data-online-devices>
+const panel=`<section class="billing-subscription" aria-label="Devices" data-online-devices>
   <p id="device-message" role="status" aria-live="polite">Loading devices…</p>
   <button class="secondary" id="device-retry" type="button" hidden>Retry</button>
   <div id="device-content" hidden>
-    <div class="device-summary"><div><span>Online devices</span><strong id="device-count"></strong></div><span class="device-plan" id="device-plan"></span></div>
+    <section class="settings-card"><div class="device-summary"><div><span>Online devices</span><strong id="device-count"></strong></div><span class="device-plan" id="device-plan"></span></div>
     <div class="billing-usage device-usage"><progress id="device-progress" aria-label="Online devices" max="1" value="0"></progress><p id="device-capacity"></p></div>
-    <div id="device-list" class="device-list"></div>
-    <p class="device-note">Removing a device signs it out without deleting its local reading data.</p>
+    </section>
+    <section class="settings-card" aria-labelledby="device-list-title"><h2 id="device-list-title">My devices</h2><div id="device-list" class="device-list"></div>
+    <p class="device-note">Removing a device signs it out without deleting its local reading data.</p></section>
   </div>
 </section>
 <dialog id="device-dialog" class="billing-dialog" aria-labelledby="device-dialog-title">
@@ -18,7 +18,7 @@ const panel=`<section class="settings-card billing-subscription" aria-label="Dev
 </dialog>`;
 export async function deviceManagementAsset(request,env){
   const url=new URL(request.url);
-  if(!leasesEnabled(env)||request.method!=='GET'||url.origin!==(env.AUTH_ORIGIN||'https://swordlab.dev')||!env.AUTH_DB||!(env.BETTER_AUTH_SECRET?.length>=32)||![root,root+'/',root+'/index.html'].includes(url.pathname))return null;
+  if(request.method!=='GET'||url.origin!==(env.AUTH_ORIGIN||'https://swordlab.dev')||!env.AUTH_DB||!(env.BETTER_AUTH_SECRET?.length>=32)||![root,root+'/',root+'/index.html'].includes(url.pathname))return null;
   const headers=new Headers(request.headers);headers.delete('if-none-match');headers.delete('if-modified-since');
   const res=await env.ASSETS.fetch(new Request(request,{headers}));
   if(res.status!==200||!res.headers.get('content-type')?.includes('text/html'))return res;

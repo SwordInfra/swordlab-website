@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import worker from '../src/index.mjs';
 import {liveBillingPage} from '../src/products/orna/live-billing-ui.mjs';
-const config={BETTER_AUTH_SECRET:'billing-test-secret-at-least-32-bytes',ORNA_COMMERCIALIZATION_ENABLED:'true',PADDLE_LIVE_API_KEY:'pdl_live_apikey_fixture',PADDLE_LIVE_CLIENT_TOKEN:'live_fixture',PADDLE_LIVE_PLUS_PRICE_ID:'pri_live_plus',PADDLE_LIVE_PRO_PRICE_ID:'pri_live_pro',PADDLE_LIVE_WEBHOOK_SECRET:'fixture-live-signing-secret'};
+const config={BETTER_AUTH_SECRET:'billing-test-secret-at-least-32-bytes',ORNA_COMMERCIALIZATION_ENABLED:'true',ORNA_CHECKOUT_ENABLED:'true',PADDLE_LIVE_API_KEY:'pdl_live_apikey_fixture',PADDLE_LIVE_CLIENT_TOKEN:'live_fixture',PADDLE_LIVE_PLUS_PRICE_ID:'pri_live_plus',PADDLE_LIVE_PRO_PRICE_ID:'pri_live_pro',PADDLE_LIVE_WEBHOOK_SECRET:'fixture-live-signing-secret'};
 const origin='https://swordlab.dev';
 const pricing='/products/orna/pricing/',subscription='/console/orna/subscription/',install='/products/orna/download/';
 const assets={fetch:async request=>{const path=new URL(request.url).pathname;return new Response(await readFile(new URL('../public'+path+'index.html',import.meta.url),'utf8'),{headers:{'content-type':'text/html; charset=utf-8',etag:'old','cache-control':'public, max-age=3600'}});}};
-test('live UI is selected by server gate and complete live configuration, not query or client preference',async()=>{
+test('live UI is selected by server gate; purchase additionally requires checkout gate and provider configuration',async()=>{
  for(const path of [pricing,subscription,install]){
   for(const env of [{},{...config,ORNA_COMMERCIALIZATION_ENABLED:'false'},{...config,PADDLE_LIVE_WEBHOOK_SECRET:undefined}]){
    const res=await worker.fetch(new Request(origin+path+'?live=true&plan=pro'),{...env,ASSETS:assets},{});
@@ -16,7 +16,7 @@ test('live UI is selected by server gate and complete live configuration, not qu
   const res=await worker.fetch(new Request(origin+path),{...config,ASSETS:assets,AUTH_DB:{}},{});
   assert.equal(res.status,200);assert.equal(res.headers.get('cache-control'),'no-store');assert.equal(res.headers.get('etag'),null);
   const html=await res.text();assert.doesNotMatch(html,/Coming soon|trial is coming soon|pdl_live_apikey_fixture|live_fixture|fixture-live-signing-secret|orna-coming-soon\.js/);
-  assert.match(html,path===pricing?/subscription\/\?plan=plus/:path===install?/Start 7-day Pro trial/:/orna-live-billing\.js/);
+  assert.match(html,path===pricing?/subscription\/\?plan=plus/:path===install?/New accounts automatically receive seven days of Pro/:/orna-live-billing\.js/);
  }
 });
 test('live page transformation fails closed if expected prelaunch anchors are absent',()=>{
@@ -54,4 +54,45 @@ test('Retain initializes on the public Orna marketing page without login, preser
  for(const path of ['/api/products/orna/billing/v1/checkout','/api/products/orna/billing/v1/checkout/link','/api/products/orna/billing/v1/trial']){
   for(const method of ['GET','POST'])assert.equal((await check(path,{}, {method})).status,404);
  }
+});
+
+test('commercial features open without Paddle or purchase access; direct payment routes fail closed',async()=>{
+ const env={ORNA_COMMERCIALIZATION_ENABLED:'true',ORNA_CHECKOUT_ENABLED:'false',BETTER_AUTH_SECRET:config.BETTER_AUTH_SECRET,AUTH_DB:{prepare(){assert.fail('disabled checkout must not access account DB');}},ASSETS:assets};
+ const get=path=>worker.fetch(new Request(origin+path),env,{});
+ const html=await (await get(subscription+'?plan=pro&_ptxn=txn_foreign')).text();
+ assert.match(html,/data-live-billing/);
+ assert.match(html,/data-checkout-enabled="false"/);
+ assert.doesNotMatch(html,/orna-coming-soon\.js/);
+ assert.match(await (await get(pricing)).text(),/billing-cta" disabled>Coming soon/);
+ assert.match(await (await get(install)).text(),/New accounts automatically receive seven days of Pro/);
+ for(const suffix of ['checkout','checkout/link','checkout/recover','checkout/abandon','subscription/portal','subscription/change','subscription/resume','subscription/preview','subscription/cancel','subscription/sync']){
+  for(const method of ['GET','POST'])assert.equal((await worker.fetch(new Request(origin+'/api/products/orna/billing/v1/'+suffix,{method}),env,{})).status,404,suffix);
+ }
+});
+
+test('purchase gate is explicit opt-in even if all Paddle configuration is ready',async()=>{
+ const {checkoutEnabled}=await import('../src/products/orna/billing.mjs');
+ const {createLiveCheckout,recoverLiveCheckout,resolveLivePaymentLink,abandonLiveCheckout}=await import('../src/products/orna/paddle-live-checkout.mjs');
+ const {createLivePortal,previewLivePlanChange,applyLivePlanChange,resumeLiveSubscription}=await import('../src/products/orna/paddle-live-management.mjs');
+ const env={...config,ORNA_CHECKOUT_ENABLED:'false',AUTH_DB:{prepare(){assert.fail('purchase gate must precede database access');}}};
+ assert.equal(checkoutEnabled(env),false);
+ assert.equal(checkoutEnabled({...env,ORNA_CHECKOUT_ENABLED:undefined}),false);
+ assert.equal(checkoutEnabled({...env,ORNA_CHECKOUT_ENABLED:'true'}),true);
+ assert.equal(checkoutEnabled({...env,ORNA_CHECKOUT_ENABLED:'true',ORNA_COMMERCIALIZATION_ENABLED:'false'}),false);
+ for(const call of [()=>createLiveCheckout(env,'u','plus'),()=>recoverLiveCheckout(env,'u'),()=>resolveLivePaymentLink(env,'u','txn_a'),()=>abandonLiveCheckout(env,'u'),()=>createLivePortal(env,'u'),()=>previewLivePlanChange(env,'u','pro'),()=>applyLivePlanChange(env,'u',{}),()=>resumeLiveSubscription(env,'u')])await assert.rejects(call(),/disabled/);
+});
+
+test('deployment flags select beta registration and canonical paid pricing without Coming soon',async()=>{
+ const {vars}=JSON.parse(await readFile(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
+ const env={...config,...vars,AUTH_DB:{},ASSETS:assets};
+ const response=await worker.fetch(new Request(origin+pricing),env,{});
+ assert.equal(response.status,200);
+ const html=await response.text();
+ const account=await worker.fetch(new Request(origin+'/api/account/config'),env,{});
+ assert.equal((await account.json()).inviteRequired,vars.ACCOUNT_INVITE_ONLY==='true');
+ if(vars.ORNA_CHECKOUT_ENABLED==='true'&&vars.ORNA_COMMERCIALIZATION_ENABLED==='true'){
+  assert.doesNotMatch(html,/coming soon/i);
+  assert.match(html,/href="\/console\/orna\/subscription\/\?plan=plus">Get Plus<\/a>/);
+  assert.match(html,/href="\/console\/orna\/subscription\/\?plan=pro">Get Pro<\/a>/);
+ }else assert.match(html,/disabled>Coming soon/);
 });

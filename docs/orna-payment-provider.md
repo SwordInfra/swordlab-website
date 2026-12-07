@@ -137,7 +137,7 @@ is sent to Paddle; custom data contains an opaque random attempt ID.
 5. Visit the private acceptance page. Access and a verified SwordLab
    session are required for the checkout API. The status endpoint reports
    only configuration booleans (not secret values). Keep
-   ORNA_COMMERCIALIZATION_ENABLED=false.
+   ORNA_CHECKOUT_ENABLED=false.
 
 The checkout server verifies that the configured price is active, USD,
 exactly 500/1000 cents, monthly and without a Paddle trial. It creates
@@ -298,7 +298,7 @@ The live account is separate from Sandbox. The first production adapter
 (`src/products/orna/paddle-live.mjs`) only implements configuration validation,
 read-only catalog verification, Paddle.js initialization options, and webhook
 ingress authentication. It creates no transactions, opens no checkout, and
-registers no webhook route. Keep `ORNA_COMMERCIALIZATION_ENABLED=false` until
+registers no webhook route. Keep `ORNA_CHECKOUT_ENABLED=false` until
 owner-approved launch acceptance. All existing sandbox routes, credentials,
 and state remain separate and unchanged.
 
@@ -464,13 +464,25 @@ Paddle API references: [create transaction](https://developer.paddle.com/api-ref
 
 ### Live purchase and subscription UI
 
-The existing Pricing, Install and Console Subscription pages stay in their
-prelaunch form unless `ORNA_COMMERCIALIZATION_ENABLED=true`, the account
-service is configured, and the isolated Live credentials pass configuration
-validation. Only the Worker can select the enabled HTML; URL parameters do
-not enable the UI. Enabled HTML is not cached. The static prelaunch assets
-are unchanged in behavior. The enabled Install page links to the no-card
-trial action.
+Closed-beta release (owner decision 2026-12-06): all existing verified users
+and newly invited verified users use the canonical Live flow. There is no
+test-only Checkout route or alternate identity model. Require deployed
+invitation enforcement (#179), least-privilege runtime key (#148), and green
+CI before enabling paid checkout; do not conflate this with general availability
+or completed Retain acceptance. #177 records the owner-operated zero-cost
+Live checkout and #178 records immediate cancellation and discount cleanup.
+The owner must review the actual final amount and submit any Live checkout
+personally. No automatic test charge or renewal is authorized.
+
+
+The canonical Install and Console Subscription pages expose real entitlement
+and no-card trial UI when `ORNA_COMMERCIALIZATION_ENABLED=true`, independently
+of Paddle readiness. Paid Pricing buttons and interactive checkout require
+`ORNA_CHECKOUT_ENABLED=true` plus complete live configuration. The Worker
+alone selects enabled markup; query parameters cannot override the flags.
+While purchases are disabled, the Console reads the trial/entitlement and usage
+contracts without calling Paddle or initializing Checkout. Verified webhooks
+and scheduled reconciliation continue regardless of the purchase flag.
 
 - Pricing links to the verified-account Subscription page with an optional
   fixed Plus/Pro intent. Account sign-in returns there through a fixed
@@ -489,8 +501,8 @@ trial action.
   API. Plan changes display the current provider quote and require explicit
   confirmation; cancellation is scheduled at the paid-period boundary.
   The Customer Portal URL is used only after validating the Live portal
-  origin. The seven-day Pro trial requires explicit confirmation, does not
-  collect a card and never automatically starts a paid subscription.
+  origin. New verified accounts automatically receive a seven-day Pro trial;
+  it does not collect a card or automatically start a paid subscription.
 - The proposed default payment link is
   `https://swordlab.dev/console/orna/subscription/`. Do not configure it
   until this PR is deployed and the live-mode flow is verified; an incoming
@@ -664,3 +676,47 @@ customer initialization and payment-link validation. No real payment
 is needed for the installation checker.
 
 References: https://developer.paddle.com/paddle-js/about/include-paddlejs/#public-facing-pages and https://developer.paddle.com/build/transactions/default-payment-link/
+
+
+### Authenticated Retain initialization
+
+For logged-in application pages, Paddle's official integration additionally
+requires the bound Live customer ID in `pwCustomer.id` (prefix `ctm_`).
+The Orna Console Cloud Sync, Subscription, and Devices pages obtain the
+configuration through the read-only endpoint:
+
+```http
+GET /api/products/orna/retain/v1/initialize
+```
+
+The verified web session is the sole identity source. No query parameters,
+client-selected user/customer IDs, extension bearer credentials, or cross-origin
+requests are accepted. The endpoint looks up the caller's existing
+`paddle_live` identity in `orna_payment_identities` and returns a no-store
+JSON response: `{"initialize":null}` if there is no Live binding, otherwise
+`{"initialize":{"token":"live_...","pwCustomer":{"id":"ctm_..."}}}`.
+Invalid configuration or identity fails closed. No Paddle API call, account
+creation, transaction, additional permission, or migration is required.
+A complimentary grant, free trial, or sandbox customer is not a Live identity.
+
+The three Console pages use the same Paddle CDN SDK and documented
+`Paddle.Initialize({token,pwCustomer:{id}})` configuration. On Subscription,
+the existing billing SDK coordinator retains its checkout callback and
+identity-transition protections. Other pages initialize at most once per
+document after a successful authenticated API read. Retain is optional to
+rendering: missing or failing SDK/identity lookup must not interrupt settings.
+Transaction-bearing URLs are not allowed to bypass the authenticated
+payment-link route. The read-only Retain API is independent of both
+commercialization and the paid checkout gate; this does not enable purchases,
+provider mutations, or the Sandbox Retain features.
+
+Acceptance: unit/authentication tests and a browser fixture cover all three
+pages, gate off, ownership and Sandbox exclusion, unbound/free accounts,
+malformed identity, transaction URL exclusion, and optional CDN failure.
+Real Live installation still needs a legitimate bound Paddle customer and
+confirmation in the Retain dashboard; the demo and mocked test identities
+cannot establish that status. Do not create artificial customers or real
+payments to bypass it. Track dashboard configuration under #152 and
+end-to-end recovery acceptance under #153.
+
+Reference: https://developer.paddle.com/paddle-js/about/include-paddlejs/#manual-initialize-paddlejs-retain

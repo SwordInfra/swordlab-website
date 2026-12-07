@@ -35,6 +35,14 @@ export function liveCheckoutOptions(env,boundCustomerId){
   if(boundCustomerId!=null&&!id(boundCustomerId,'ctm'))throw Error('live_customer_identity');
   return {token:env.PADDLE_LIVE_CLIENT_TOKEN,...(boundCustomerId==null?{}:{pwCustomer:{id:boundCustomerId}})};
 }
+// Retain is read-only and independent of purchase availability. Only a
+// server-bound Live customer may identify a signed-in user to Paddle.js.
+export async function liveRetainInitialization(env,userId){
+  const linked=await env.AUTH_DB.prepare('SELECT provider,customer_id FROM orna_payment_identities WHERE user_id=?').bind(userId).first();
+  if(linked?.provider!=='paddle_live')return {initialize:null};
+  if(!id(linked.customer_id,'ctm'))throw Error('live_customer_identity');
+  return {initialize:liveCheckoutOptions(env,linked.customer_id)};
+}
 const ipv4=value=>typeof value==='string'&&/^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}$/.test(value)&&value.split('.').every(part=>Number(part)<=255);
 // Short isolate-local TTL; never use an expired allowlist if refresh fails.
 // Only /32 entries are accepted. Do not share in-flight I/O promises across

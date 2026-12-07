@@ -2,8 +2,11 @@ import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import {testInvitations} from './account-invitations-browser-test.mjs';
 import {testPublicBilling} from './orna-public-billing-browser-test.mjs';
+import {testConsoleLayout} from './orna-console-layout-browser-test.mjs';
 import {testLiveBilling} from './orna-live-billing-browser-test.mjs';
+import {testBillingStateMatrix} from './orna-billing-state-browser-test.mjs';
 import {testSiteLocales} from './i18n-browser-test.mjs';
 import {testCrxWizard} from './crx-wizard-browser-test.mjs';
 import {testPaddleCheckout,testPaddleManagement} from './paddle-browser-test.mjs';
@@ -438,12 +441,15 @@ try {
     // Exercise the account state machine against deterministic API fixtures.
     let registered=false, resendCount=0;
     const signupEmailFails=width===375;
-    await page.route('**/api/account/config', route=>route.fulfill({json:{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'test-site'}}));
+    const inviteRequired=width===1440||width===375;
+    const inviteCode='ABCDEFGHJKLMNPQRSTUVWXYZ';
+    await page.route('**/api/account/config', route=>route.fulfill({json:{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'test-site',inviteRequired}}));
     await page.route('**/api/auth/get-session', route=>route.fulfill({json:null}));
     await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit', route=>route.fulfill({contentType:'application/javascript',body:'window.turnstile={render:(_,opts)=>{window.challengeOptions=opts;opts.callback("test-token");return 1},remove:()=>{},reset:()=>{}};'}));
     await page.route('**/api/auth/sign-up/email', async route=>{
       assert.equal(route.request().postDataJSON().email,'reader@example.test');
       assert.equal(route.request().postDataJSON().turnstileToken,'test-token');
+      assert.equal(route.request().postDataJSON().inviteCode,inviteRequired?inviteCode:undefined);
       registered=true;await route.fulfill(signupEmailFails?{status:503,json:{error:'email_unavailable'}}:{json:{status:'check_email'}});
     });
     await page.route('**/api/auth/send-verification-email', async route=>{
@@ -474,6 +480,11 @@ try {
     assert.equal(await password.getAttribute('aria-invalid'),null);
     assert.equal(await password.getAttribute('aria-describedby'),null);
     await page.waitForFunction(()=>!!window.challengeOptions);
+    assert.equal(await page.locator('#invite-label').isVisible(),inviteRequired);
+    if(inviteRequired){
+      assert.ok(await page.getByRole('button',{name:'Create account'}).isDisabled());
+      await page.getByLabel('Invitation code').fill(inviteCode.toLowerCase());
+    }
     await page.evaluate(()=>window.challengeOptions['expired-callback']());
     assert.ok(await page.getByRole('button',{name:'Create account'}).isDisabled());
     await page.evaluate(()=>window.challengeOptions.callback('test-token'));
@@ -758,8 +769,11 @@ try {
     console.log('Browser passed:',width);
   }
   await testSiteLocales(browser,url);
+  await testInvitations(browser,url);
   await testPublicBilling(browser,url);
   await testLiveBilling(browser,url);
+  await testBillingStateMatrix(browser,url);
+  await testConsoleLayout(browser,url);
   await testCrxWizard(browser,url);
   await testPaddleCheckout(browser);
   await testPaddleManagement(browser);

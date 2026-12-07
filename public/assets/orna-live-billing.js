@@ -1,7 +1,9 @@
 import {setCopy} from './site-copy.mjs';
+import {getRetainInitialization,loadPaddleSdk} from './orna-retain.js';
 
 const $=id=>document.getElementById('billing-'+id);
 const root='/api/products/orna/billing/v1/';
+const checkoutEnabled=document.querySelector('[data-live-billing]')?.dataset.checkoutEnabled==='true';
 const plans=['plus','pro'];
 const planName=plan=>({free:'Free',plus:'Plus',pro:'Pro'}[plan]||'Free');
 const params=new URLSearchParams(location.search),requested=params.get('plan');
@@ -13,13 +15,12 @@ const signIn='/account/?product=orna&billing=subscription'+(paymentLink?'&paymen
 // an unverified transaction; only a transaction returned to this session
 // by our authenticated API may be passed to Checkout.open.
 history.replaceState(null,'',location.pathname);
-let view=null,checkout=null,usage=null,accountId=null,busy=false,checkoutOpen=false,processing=false,confirmAction=null,sdkLoad=null,sdkIdentity=null,sdkInit=null,checkoutMode=null;
+let view=null,checkout=null,accountId=null,busy=false,checkoutOpen=false,processing=false,confirmAction=null,sdkIdentity=null,sdkInit=null,checkoutMode=null,retainInit=null;
 const dialog=$('confirmation'),actions=[...document.querySelectorAll('[data-live-billing] button')];
 const copy=(id,source,...args)=>setCopy($(id),source,...args);
 const visible=(id,value)=>{$(id).hidden=!value;};
 const date=value=>new Intl.DateTimeFormat(document.documentElement.lang||'en',{dateStyle:'medium'}).format(value);
 const money=value=>new Intl.NumberFormat(document.documentElement.lang||'en',{style:'currency',currency:'USD',currencyDisplay:'code'}).format(value/100);
-const number=value=>new Intl.NumberFormat(document.documentElement.lang||'en',{maximumFractionDigits:2}).format(value);
 function message(source='',tone='',...args){copy('message',source,...args);$('message').dataset.tone=tone;}
 function syncDisabled(){for(const b of actions)b.disabled=busy||checkoutOpen||processing;$('confirm').disabled=busy;$('back').disabled=busy;}
 function failure(error){
@@ -56,20 +57,21 @@ async function session(){
 }
 async function refresh(){
   if(!await session())return false;
-  const [nextView,nextCheckout,nextUsage]=await Promise.all([api('trial'),api('checkout'),api('usage').catch(()=>null)]);
+  // Fetch existing-customer Retain identity independently of checkout.
+  // Let billing own initialization so one SDK instance handles all events.
+  if(!retainInit&&!checkoutOpen&&!paymentLink&&!payment.length)retainInit=getRetainInitialization()
+    .then(options=>options?initializeSdk(options):null)
+    .catch(()=>{retainInit=null;});
+
+  const [nextView,nextCheckout]=await Promise.all([api('trial'),checkoutEnabled?api('checkout'):Promise.resolve({ready:true,checkout:null})]);
   if(!nextCheckout.ready||!['free','plus','pro'].includes(nextView.effective_plan)||!nextView.entitlements?.limits)throw Error('billing_unavailable');
-  view=nextView;checkout=nextCheckout;usage=nextUsage;
+  view=nextView;checkout=nextCheckout;
   render();
   // Retain needs the verified bound customer on the subscription page,
   // not a client-supplied email, URL or account ID. A provider load failure
   // must not prevent read-only account and subscription management.
   if(checkout.initialize?.pwCustomer?.id&&!checkoutOpen&&!paymentLink)void initializeSdk(checkout.initialize).catch(()=>{});
   return true;
-}
-function meter(id,value,limit,divisor=1,unit=''){
-  const text=number(value/divisor)+(unit?' '+unit:'');
-  copy(id+'-value',limit==null?'{0} / Unlimited': '{0} / {1}',text,number((limit??0)/divisor)+(unit?' '+unit:''));
-  const bar=$(id);bar.max=Math.max(1,limit==null?value:limit);bar.value=Math.min(value,bar.max);
 }
 function render(){
   const sub=view.subscription,pending=checkout.checkout&&['creating','awaiting_payment'].includes(checkout.checkout.status)?checkout.checkout:null;
@@ -87,20 +89,19 @@ function render(){
     copy('price',view.effective_plan==='free'?'Free forever':'');
     copy('period',sub?.status==='past_due'?'Payment overdue. Update your payment method.':sub?.status==='canceled'?'Subscription ended.':sub?'Subscription inactive.':'');
   }
-  const validUsage=usage&&['storage_bytes','synced_records','devices'].every(k=>Number.isSafeInteger(usage[k])&&usage[k]>=0);
-  visible('usage',validUsage);visible('usage-unavailable',!validUsage);
-  if(validUsage){const l=view.entitlements.limits;meter('storage',usage.storage_bytes,l.storage_bytes,1e9,'GB');meter('records',usage.synced_records,l.synced_records);meter('devices',usage.devices,l.devices);}
-  const canPurchase=!pending&&(!sub||checkout.can_resubscribe===true)&&(!linked||checkout.can_resubscribe===true);
-  visible('purchase',canPurchase);visible('trial',canPurchase&&view.eligible===true);
+  visible('trial-note',view.source==='trial');visible('trial-badge',view.source==='trial');
+  const canPurchase=checkoutEnabled&&!pending&&(!sub||checkout.can_resubscribe===true)&&(!linked||checkout.can_resubscribe===true);
+  visible('purchase',canPurchase);visible('plus',canPurchase);visible('pro',canPurchase);
   if(preferredPlan&&canPurchase){$('plus').className=preferredPlan==='plus'?'primary':'secondary';$('pro').className=preferredPlan==='pro'?'primary':'secondary';}
   visible('pending',!!pending);
   if(pending){
+    copy('pending-status',pending.status==='creating'?'Verifying order':'Awaiting payment');
     copy('pending-copy',pending.status==='creating'?'A previous checkout needs verification.':'A checkout for Orna {0} is pending.',planName(pending.plan));
     visible('resume',pending.status==='awaiting_payment');
     visible('recover',true);copy('recover',pending.status==='creating'?'Recover checkout':'Refresh status');
     visible('abandon',pending.status==='awaiting_payment');
   }
-  visible('manage',linked&&!pending);visible('change',linked&&active&&!sub.cancel_at_period_end);
+  visible('manage',checkoutEnabled&&linked&&!pending);visible('change',linked&&active&&!sub.cancel_at_period_end);
   visible('cancel',linked&&active&&!sub.cancel_at_period_end);
   visible('resume-subscription',linked&&active&&sub.cancel_at_period_end);
   if(active)copy('change',sub.pending_plan==='plus'?'Keep Pro':sub.plan==='plus'?'Upgrade to Pro':'Downgrade to Plus');
@@ -125,13 +126,11 @@ dialog.addEventListener('cancel',()=>{confirmAction=null;});
 $('back').onclick=()=>dialog.close();
 $('confirm').onclick=()=>{const fn=confirmAction;dialog.close();if(fn)void run(fn);};
 async function loadSdk(){
-  if(window.Paddle?.Checkout?.open)return window.Paddle;
-  if(!sdkLoad)sdkLoad=new Promise((resolve,reject)=>{
-    const script=document.createElement('script');script.src='https://cdn.paddle.com/paddle/v2/paddle.js';script.referrerPolicy='no-referrer';
-    script.onload=()=>window.Paddle?.Checkout?.open?resolve(window.Paddle):reject(Error('missing SDK'));
-    script.onerror=()=>reject(Error('SDK load failed'));document.head.append(script);
-  }).catch(error=>{sdkLoad=null;const e=Error(error.message);e.code='checkout_sdk_unavailable';throw e;});
-  return sdkLoad;
+  try{
+    const paddle=await loadPaddleSdk();
+    if(typeof paddle.Checkout?.open!=='function')throw Error('missing Checkout SDK');
+    return paddle;
+  }catch(error){const e=Error(error.message);e.code='checkout_sdk_unavailable';throw e;}
 }
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function verifyPayment(){
@@ -183,6 +182,7 @@ async function initializeSdk(init){
   try{return await task;}finally{if(sdkInit===task)sdkInit=null;}
 }
 async function openCheckout(result){
+  if(!checkoutEnabled)throw Error('checkout_disabled');
   if(result.result==='processing'){await verifyPayment();return;}
   if(result.result==='canceled'){message('The previous checkout was canceled. Choose a plan to continue.');return;}
   if(!/^txn_[A-Za-z0-9_]{1,96}$/.test(result.transaction_id||''))throw Error('invalid checkout');
@@ -195,7 +195,6 @@ for(const plan of plans)$(plan).onclick=()=>void run(async()=>openCheckout(await
 $('resume').onclick=()=>void run(async()=>openCheckout(await api('checkout',{plan:checkout.checkout.plan})));
 $('recover').onclick=()=>void run(async()=>{const result=await api('checkout/recover',{});if(result.result==='recovered'){message('Checkout recovered. Resume it to continue.');return;}await openCheckout(result);});
 $('abandon').onclick=()=>ask('Cancel unpaid checkout','Cancel this unpaid checkout? No paid subscription will be canceled.',[],async()=>{await api('checkout/abandon',{confirm:true});message('Unpaid checkout canceled.');});
-$('trial').onclick=()=>ask('Start 7-day Pro trial','Try Orna Pro for seven days. No credit card or automatic subscription.',[],async()=>{await api('trial',{confirm:true});message('Your Pro trial is active.');});
 $('sync').onclick=()=>void run(async()=>{await api('subscription/sync',{});message('Subscription status refreshed.');});
 $('cancel').onclick=()=>ask('Cancel subscription','Your paid access continues until {0}. Your subscription will not renew.',[date(view.subscription.period_end_at)],async()=>{await api('subscription/cancel',{confirm:true});message('Cancellation scheduled.');});
 $('resume-subscription').onclick=()=>ask('Resume subscription','Restore automatic renewal on {0}. No charge today.',[date(view.subscription.period_end_at)],async()=>{await api('subscription/resume',{confirm:true});message('Automatic renewal restored.');});
@@ -216,10 +215,10 @@ $('change').onclick=()=>void (async()=>{
 async function load(){if(busy)return;busy=true;syncDisabled();message('Loading subscription…');try{
     if(await refresh()){
       message();
-      if(paymentLink){
+      if(checkoutEnabled&&paymentLink){
         const transaction_id=paymentLink;paymentLink=null;
         try{await openCheckout(await api('checkout/link',{transaction_id}));}catch(error){failure(error);}
-      }else if(payment.length&&paymentLink===null)message('This payment link is unavailable for your account. Manage billing or contact support.','error');
+      }else if(checkoutEnabled&&payment.length&&paymentLink===null)message('This payment link is unavailable for your account. Manage billing or contact support.','error');
     }
   }catch(error){visible('details',false);visible('retry',true);failure(error);}finally{busy=false;syncDisabled();}}
 $('retry').onclick=load;

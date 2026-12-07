@@ -1,10 +1,11 @@
+import {initializeAuthenticatedRetain} from './orna-retain.js';
 import {setCopy} from './site-copy.mjs';
 const $=id=>document.getElementById(id);
 const form=$('sync-form'), options=$('sync-options'), storage=$('pdf-storage-options'), retry=$('sync-retry'), message=$('sync-message');
 const dialog=$('sync-confirm');
 let current=null,loading=false,saving=false,uncertain=false,version=null,acceptedMode=null,pendingMode=null,disableVersion=null,stale=false;
 const path='/api/products/orna/settings';
-let availableModes=new Set();
+let availableModes=new Set(), cloudUsage=null,settingsCapabilities=null;
 const validMode=mode=>['off','orna_cloud'].includes(mode);
 function signIn(){location.replace('/account/?product=orna');}
 let messageTimer=null;
@@ -21,6 +22,14 @@ function selection(){return preferences({sync_mode:form.elements.sync_mode.value
 function refresh(){
   const off=selection().sync_mode==='off';
   options.disabled=loading||saving||uncertain||!current;storage.disabled=loading||stale||!current||off;
+  const restricted=settingsCapabilities||cloudUsage?.capabilities;
+  const localLocked=restricted?.cloud_sync===false||restricted?.local_pdf_storage===false;
+  const onlineLocked=restricted?.cloud_sync===false||restricted?.online_pdf_storage===false;
+  $('local-pdf-entitlement').hidden=!localLocked;
+  $('online-pdf-entitlement').hidden=!onlineLocked;
+  form.elements.sync_local_pdfs.disabled=localLocked;
+  form.elements.store_online_pdfs.disabled=onlineLocked;
+  $('cloud-entitlement').hidden=restricted?.cloud_sync!==false;
   $('online-pdf-preference').hidden=off||!selection().store_online_pdfs;
   setCopy($('pdf-privacy'),off?'Enable cloud sync to use PDF storage.':'Saved source URLs, including local PDF paths, are private catalog metadata. PDF files are uploaded only with your consent.');
 }
@@ -33,6 +42,7 @@ async function request(body){
   return value;
 }
 function render(value){
+  settingsCapabilities=value.capabilities??null;
   current=preferences(value);version=value.updated_at;acceptedMode=current.sync_mode;disableVersion=null;
   availableModes=new Set(value.providers?.filter(p=>p.available).map(p=>p.mode)||[]);
   for(const input of form.querySelectorAll('input[type=radio]')){
@@ -44,9 +54,65 @@ function render(value){
   form.elements.online_pdf_preference.value=current.online_pdf_preference;
   $('sync-panel').hidden=false;
 }
+const usagePath='/api/products/orna/billing/v1/cloud-usage';
+const formatNumber=value=>new Intl.NumberFormat(globalThis.SwordLabI18n?.locale||document.documentElement.lang||'en',{maximumFractionDigits:2}).format(value);
+function metric(id,value,limit,unit){
+  const divisor=unit==='GB'?1e9:1;
+  const fmt=n=>formatNumber(n/divisor);
+  const bar=$('cloud-'+id),note=$('cloud-'+id+'-note'),unavailable=limit===0,full=limit!==null&&!unavailable&&value>=limit;
+  const finiteQuota=limit!==null&&!unavailable;
+  if(finiteQuota)setCopy($('cloud-'+id+'-value'),unit==='GB'?'{0} / {1} GB':'{0} / {1}',fmt(value),fmt(limit));
+  else setCopy($('cloud-'+id+'-value'),unit==='GB'?'{0} GB':'{0}',fmt(value));
+  bar.hidden=limit===null;
+  // Zero allowance is not a percentage. Display an empty, unavailable track,
+  // excluded from the accessibility tree; the actual amount and label remain.
+  bar.classList.toggle('quota-unavailable',unavailable);
+  if(unavailable){bar.max=1;bar.value=0;bar.setAttribute('aria-hidden','true');}
+  else{
+    bar.removeAttribute('aria-hidden');
+    if(finiteQuota){bar.max=limit;bar.value=Math.min(value,limit);}
+  }
+  bar.classList.toggle('quota-full',full);note.classList.toggle('quota-full',full);
+  if(unavailable)setCopy(note,'Not included');
+  else if(limit===null)setCopy(note,'Unlimited');
+  else if(full)setCopy(note,value>limit?'Above quota':'Quota reached');
+  else setCopy(note,unit==='GB'?'{0} GB remaining':'{0} remaining',fmt(limit-value));
+}
+function renderUsage(value){
+  const {effective_plan:plan,limits,capabilities,storage_bytes:bytes,synced_records:records,retention}=value;
+  if(!['free','plus','pro'].includes(plan)||!limits||!capabilities||!Number.isSafeInteger(bytes)||bytes<0||!Number.isSafeInteger(records)||records<0||
+    !Number.isSafeInteger(limits.storage_bytes)||limits.storage_bytes<0||!(limits.synced_records===null||Number.isSafeInteger(limits.synced_records)&&limits.synced_records>=0))throw Error('Invalid usage');
+  cloudUsage=value;refresh();
+  $('cloud-plan').textContent='Orna '+({free:'Free',plus:'Plus',pro:'Pro'}[plan]);
+  $('cloud-plan').hidden=false;
+  $('cloud-usage-message').hidden=plan!=='free';
+  if(plan==='free')setCopy($('cloud-usage-message'),'Your plan does not include Cloud Sync.');
+  $('cloud-usage-metrics').hidden=false;
+  const retained=plan==='free'&&retention?.state==='retained'&&(bytes>0||records>0);
+  $('cloud-retained').hidden=!retained;
+  if(retained){
+    const deadline=$('cloud-retained-deadline');deadline.hidden=!Number.isSafeInteger(retention.deadline);
+    if(!deadline.hidden)setCopy(deadline,'Retained until {0}',new Intl.DateTimeFormat(globalThis.SwordLabI18n?.locale||document.documentElement.lang||'en',{dateStyle:'medium'}).format(retention.deadline));
+  }
+  metric('storage',bytes,limits.storage_bytes,'GB');metric('records',records,limits.synced_records,'');
+}
+async function loadUsage(){
+  try{
+    const response=await fetch(usagePath,{credentials:'same-origin',cache:'no-store'});
+    if(response.status===404){$('cloud-usage').hidden=true;return;}
+    if(response.status===401){signIn();return;}
+    $('cloud-usage').hidden=false;
+    if(!response.ok)throw Error('Usage unavailable');
+    renderUsage(await response.json());
+  }catch{
+    $('cloud-usage').hidden=false;$('cloud-usage-message').hidden=false;
+    $('cloud-usage-metrics').hidden=true;$('cloud-retained').hidden=true;$('cloud-plan').hidden=true;
+    setCopy($('cloud-usage-message'),'Cloud usage is temporarily unavailable.');
+  }
+}
 async function load(){
   if(loading||saving)return;loading=true;refresh();retry.hidden=true;say('Loading settings…');
-  try{const value=await request();if(value){render(value);uncertain=false;stale=false;say('');}}
+  try{const value=await request();if(value){render(value);uncertain=false;stale=false;say('');void initializeAuthenticatedRetain();if(value.capabilities)void loadUsage();}}
   catch{current=null;say('Unable to load settings. Please try again.','error');retry.hidden=false;}
   finally{loading=false;refresh();}
 }
@@ -64,7 +130,7 @@ async function autosave(){
       if(!value)return;
       const confirmed=preferences(value);
       if(!equal(confirmed,selected))throw Error('Settings not confirmed');
-      current=confirmed;version=value.updated_at;uncertain=false;
+      current=confirmed;version=value.updated_at;settingsCapabilities=value.capabilities??settingsCapabilities;uncertain=false;
     }
     say('Changes saved.','success');
   }catch(error){

@@ -126,14 +126,24 @@ on a missing object, unresolved sizes or a counter mismatch (apply mode).
 After migration 0011, the verification also includes committed cover bytes. Do not consider storage usage complete until the apply result reports
 `unknown: 0` and `mismatched: 0`.
 
-## Commercialization design preview
+## Commercialization routes
 
-The internal `/admin/orna/preview/` hub uses the existing admin Access
-application and Worker JWT validation. Its Pricing, Install and Subscription
-routes and stylesheet are Worker-rendered, not public static assets. They are
-read-only, private/no-store and noindex. Subscription can show actual storage
-and active record counts for the independently authenticated, verified SwordLab
-account, never arbitrary user IDs. Plan details are examples until commercial
-integration; no activation, billing, entitlement enforcement, or production
-data writes are implemented. Public commercialization remains disabled. See
-[preview instructions](../previews/orna-billing/README.md).
+The design-only Pricing, Install and Subscription previews have been retired.
+Their old `/admin/orna/preview/` routes return 404 after Access verification,
+including for signed-in administrators. Use the canonical customer pages:
+
+- [Pricing](https://swordlab.dev/products/orna/pricing/)
+- [Install](https://swordlab.dev/products/orna/download/)
+- [Subscription](https://swordlab.dev/console/orna/subscription/)
+- [Devices](https://swordlab.dev/console/orna/devices/)
+
+The canonical subscription and usage APIs require the customer's verified
+SwordLab session; administrator Access does not grant access to another
+customer's subscription. Commercialization and checkout have independent
+deployment-controlled gates. Invitation-only registration is enforced by
+the account service during closed beta.
+
+The separate [Paddle Sandbox](https://swordlab.dev/admin/orna/preview/paddle/)
+remains Access-protected and is not part of the retired design preview.
+It also requires a verified SwordLab session for account-specific operations.
+See [payment acceptance](orna-payment-provider.md).

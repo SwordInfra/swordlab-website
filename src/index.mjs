@@ -1,22 +1,23 @@
+import {inviteRequired,claimInvitation,issueInvitation,listInvitations,revokeInvitation} from './shared/auth/invitations.mjs';
 import brandAssets,{fixturePage} from './brand-assets.mjs';
 import {crxInstallRelease} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
-import {privatePreviewRequest,previewBase} from './products/orna/private-preview.mjs';
 import {paddleSandboxBase,paddleSandboxWebhook,sandboxPageRequest,processSandboxWebhook,reconcileSandboxSubscriptions} from './products/orna/paddle-sandbox.mjs';
 import {liveWebhookPath,liveCheckoutPath,liveWebhookRequest,liveCheckoutStatus,createLiveCheckout,processLiveEvents,scanLiveAdjustments,recoverLiveCheckout,abandonLiveCheckout,resolveLivePaymentLink} from './products/orna/paddle-live-checkout.mjs';
 import {liveManagementPath,createLivePortal,cancelLiveSubscription,resumeLiveSubscription,syncLiveSubscription,reconcileLiveSubscriptions,previewLivePlanChange,applyLivePlanChange} from './products/orna/paddle-live-management.mjs';
-import {liveBillingAsset,getBillingUsage} from './products/orna/live-billing-ui.mjs';
+import {liveRetainInitialization} from './products/orna/paddle-live.mjs';
+import {liveBillingAsset,getBillingUsage,getCloudUsage} from './products/orna/live-billing-ui.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
 import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
-import {commercializationEnabled,cloudEntitlementsEnabled,isCommercialRoute,isPrelaunchPage,getEntitlements,getTrialStatus,activateTrial} from './products/orna/billing.mjs';
+import {commercializationEnabled,checkoutEnabled,cloudEntitlementsEnabled,isCommercialRoute,isPrelaunchPage,getEntitlements,getTrialStatus} from './products/orna/billing.mjs';
 import {reconcileCloudRetention,cloudAccess} from './products/orna/cloud-retention.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice, admitExtension } from './shared/auth/extension.mjs';
 import {deviceManagementAsset} from './products/orna/device-ui.mjs';
-import {leasesEnabled,deviceDescription,listOnlineSessions,removeOnlineSession} from './products/orna/online-leases.mjs';
+import {deviceDescription,listOnlineSessions,removeOnlineSession} from './products/orna/online-leases.mjs';
 import {profilePatch,passwordPatch,PROFILE_BODY_LIMIT} from './shared/auth/profile.mjs';
 const authPaths = new Set(['sign-up/email','sign-in/email','sign-out','get-session','verify-email','send-verification-email','request-password-reset','reset-password','update-user','change-password']);
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
@@ -37,16 +38,18 @@ async function readBody(request,maxBytes=16384) {
 async function settingsRequest(request,env,userId,requireVersion=false){
   const commercial=cloudEntitlementsEnabled(env);
   const capabilities=commercial?(await getEntitlements(env.AUTH_DB,userId)).entitlements.capabilities:null;
+  const allowed=commercial&&capabilities.cloud_sync&&(await cloudAccess(env.AUTH_DB,userId)).allowed;
   const view=settings=>commercial?{...settings,
-    providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||capabilities.cloud_sync)})),
-    sync_mode:capabilities.cloud_sync?settings.sync_mode:'off',
-    store_online_pdfs:settings.store_online_pdfs&&capabilities.online_pdf_storage,
-    sync_local_pdfs:settings.sync_local_pdfs&&capabilities.local_pdf_storage,
-    local_pdf_progress_sync:settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync}:settings;
+    providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||allowed)})),
+    sync_mode:allowed?settings.sync_mode:'off',
+    store_online_pdfs:allowed&&settings.store_online_pdfs&&capabilities.online_pdf_storage,
+    sync_local_pdfs:allowed&&settings.sync_local_pdfs&&capabilities.local_pdf_storage,
+    ...(!requireVersion?{capabilities}:{}),
+    local_pdf_progress_sync:allowed&&settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync}:settings;
   if(request.method==='GET')return json(view(await getSettings(env.AUTH_DB,userId)));
   let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
   if(!(requireVersion?validVersionedSettings(input):validSettings(input)))return error(400,'invalid_sync_mode');
-  if(commercial&&input.sync_mode==='orna_cloud'&&!capabilities.cloud_sync)
+  if(commercial&&input.sync_mode==='orna_cloud'&&!allowed)
     return error(403,'cloud_sync_not_entitled');
   if(commercial&&input.sync_mode==='orna_cloud'&&input.sync_local_pdfs===true&&!capabilities.local_pdf_storage)
     return error(403,'pdf_storage_not_entitled');
@@ -107,6 +110,10 @@ async function handle(request,env,ctx) {
   if(ambiguousProtectedPath(path)||path==='/api')return error(404,'not_found');
   // Only exact, read-only prelaunch UI routes may be public while billing is off.
   if(!commercializationEnabled(env)&&isCommercialRoute(path)&&!isPrelaunchPage(path,request.method))return error(404,'not_found');
+  // Deny purchase, transaction recovery and payment mutations before any
+  // database or Paddle access. Webhook and scheduled reconciliation remain independent.
+  if(!checkoutEnabled(env)&&(path===liveCheckoutPath||path.startsWith(liveCheckoutPath+'/')||
+    path.startsWith(liveManagementPath)||path===liveManagementPath.slice(0,-1)))return error(404,'not_found');
   const fixture=/^\/products\/orna\/download\/ci\/([a-f0-9]{32})\/$/.exec(path);
   if(fixture&&url.origin==='https://swordlab.dev')return fixturePage(request,env,fixture[1]);
   const adminPage=path==='/admin'||path.startsWith('/admin/');
@@ -117,21 +124,26 @@ async function handle(request,env,ctx) {
     if(!env.AUTH_DB||!config)return error(503,'admin_unavailable');
     const actor=await accessAllowed(request,config);
     if(!actor)return error(403,'access_required');
+    if(path==='/admin/api/account/invitations'){
+      try{
+        if(request.method==='GET')return json(await listInvitations(env.AUTH_DB,Number(url.searchParams.get('limit')??50),Number(url.searchParams.get('page')??1)));
+        if(request.method!=='POST')return error(405,'method_not_allowed');
+        if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+        let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
+        if(Object.keys(input).length===1&&Object.hasOwn(input,'days'))return json(await issueInvitation(env.AUTH_DB,actor,input.days),201);
+        if(Object.keys(input).length===1&&typeof input.revoke==='string')return await revokeInvitation(env.AUTH_DB,input.revoke,actor)?json({ok:true}):error(404,'not_found');
+        return error(400,'invalid_request');
+      }catch(e){return e.message==='invalid_invitation'?error(400,'invalid_request'):error(503,'invitations_unavailable');}
+    }
     if(path==='/admin/api'||path.startsWith('/admin/api/'))return adminRequest(request,env.AUTH_DB,actor);
     if(path.startsWith(paddleSandboxBase)){
       const session=env.BETTER_AUTH_SECRET?.length>=32?await createAuth(env,origin,ctx).api.getSession({headers:request.headers}):null;
       return sandboxPageRequest(request,env,session?.user.emailVerified?session.user.id:null);
     }
-    if(path===previewBase.slice(0,-1)||path.startsWith(previewBase)){
-      // Only the verified Access administrator can reach the preview. A
-      // separate verified SwordLab session is required for personal usage.
-      let userId=null;
-      if(path===previewBase+'subscription/'&&['GET','HEAD'].includes(request.method)&&env.BETTER_AUTH_SECRET?.length>=32){
-        const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
-        if(session?.user.emailVerified)userId=session.user.id;
-      }
-      return privatePreviewRequest(request,env,userId);
-    }
+    // The design-only commercial previews are retired. Never let their
+    // former URLs fall through to the static asset handler. The independently
+    // protected Paddle sandbox above remains available for payment acceptance.
+    if(path==='/admin/orna/preview'||path.startsWith('/admin/orna/preview/'))return error(404,'not_found');
     if(!['GET','HEAD'].includes(request.method))return error(405,'method_not_allowed');
     if(path==='/admin'||path==='/admin/')return new Response(null,{status:302,headers:{Location:'/admin/orna/','Cache-Control':'no-store'}});
     const response=await env.ASSETS.fetch(request);
@@ -152,7 +164,7 @@ async function handle(request,env,ctx) {
   // paths before touching account or storage bindings.
   if(path.startsWith('/api/products/orna/install/')||path.startsWith('/api/products/orna/download/'))return error(404,'not_found');
   const accountAvailable=!!(env.AUTH_DB&&env.BETTER_AUTH_SECRET?.length>=32);
-  if(path==='/api/account/config')return json({accountAvailable,registrationAvailable:!!(accountAvailable&&env.EMAIL?.send&&env.TURNSTILE_SECRET_KEY&&env.TURNSTILE_SITE_KEY),turnstileSiteKey:env.TURNSTILE_SITE_KEY||null});
+  if(path==='/api/account/config')return json({accountAvailable,registrationAvailable:!!(accountAvailable&&env.EMAIL?.send&&env.TURNSTILE_SECRET_KEY&&env.TURNSTILE_SITE_KEY),turnstileSiteKey:env.TURNSTILE_SITE_KEY||null,inviteRequired:inviteRequired(env)});
   if(!accountAvailable)return error(503,'account_unavailable');
   // Do not trust arbitrary Host headers for auth links. Preview requires an explicitly configured origin.
   if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
@@ -184,6 +196,7 @@ async function handle(request,env,ctx) {
         if(typeof body.name!=='string'||body.name.trim().length<2||body.name.trim().length>64||typeof body.password!=='string'||body.password.length<12||body.password.length>128)return error(400,'invalid_request');
         const failure=await human(body.turnstileToken,env,request);
         if(failure)return error(failure.status,failure.code);
+        if(inviteRequired(env)&&!await claimInvitation(env.AUTH_DB,body.inviteCode,body.email))return error(403,'invitation_required');
         body={name:body.name.trim(),email:body.email,password:body.password,callbackURL:'/account/?verified=1'};
       }else{
         body=endpoint==='send-verification-email'?{email:body.email,callbackURL:'/account/?verified=1'}:{email:body.email,redirectTo:origin+'/account/'};
@@ -210,7 +223,6 @@ async function handle(request,env,ctx) {
   }
   // Console access is independent of extension quota, including when all slots are full.
   if(path==='/api/products/orna/devices'){
-    if(!leasesEnabled(env))return error(404,'not_found');
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
     if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
@@ -220,19 +232,19 @@ async function handle(request,env,ctx) {
     if(Object.keys(input).length!==1||typeof input.device_id!=='string'||! /^[0-9a-f-]{36}$/i.test(input.device_id))return error(400,'invalid_request');
     return await removeOnlineSession(env.AUTH_DB,user.id,input.device_id)?json({ok:true}):error(404,'not_found');
   }
-  const lease=leasesEnabled(env),description=lease?deviceDescription(request.headers.get('user-agent')??'',request.headers.get('cf-connecting-ip')):null;
+  const description=deviceDescription(request.headers.get('user-agent')??'',request.headers.get('cf-connecting-ip'));
   // Authenticate and atomically renew before any extension online service.
   // Token issue/refresh/upgrade and logout have independent credential checks.
   const authOperation=['token','upgrade','refresh','logout'].some(op=>path==='/api/orna/v1/account/'+op);
   const pdfTicket=path.startsWith('/api/orna/v1/pdf/')&&path.endsWith('/content')&&!bearer(request);
-  if(lease&&path.startsWith('/api/orna/v1/')&&!authOperation&&!pdfTicket){
+  if(path.startsWith('/api/orna/v1/')&&!authOperation&&!pdfTicket){
     const admitted=await admitExtension(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID,Date.now(),description);
     if(admitted?.error)return json(admitted,409);
     if(!admitted)return error(401,'sign_in_required');
   }
   if(path==='/api/orna/v1/account/heartbeat'&&request.method==='POST'){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
-    return user?json({enabled:lease}):error(401,'sign_in_required');
+    return user?json({enabled:true}):error(401,'sign_in_required');
   }
   if(path==='/api/orna/v1/account/token'&&request.method==='POST'){
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
@@ -246,11 +258,21 @@ async function handle(request,env,ctx) {
   if(path==='/api/orna/v1/account/me'&&request.method==='GET'){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);return user?json({user}):error(401,'sign_in_required');
   }
-  if(path==='/api/products/orna/billing/v1/usage'){
+  // Retain's existing-customer notifications must survive a disabled
+  // purchase gate. This endpoint never opens checkout or writes provider data.
+  if(path==='/api/products/orna/retain/v1/initialize'){
+    if(request.method!=='GET')return error(405,'method_not_allowed');
+    if(request.headers.has('origin')&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+    if(url.search)return error(400,'invalid_request');
+    const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+    if(!user?.emailVerified)return error(401,'sign_in_required');
+    try{return json(await liveRetainInitialization(env,user.id));}catch{return error(503,'live_retain_unavailable');}
+  }
+  if(['/api/products/orna/billing/v1/usage','/api/products/orna/billing/v1/cloud-usage'].includes(path)){
     if(request.method!=='GET')return error(405,'method_not_allowed');
     const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
-    try{return json(await getBillingUsage(env.AUTH_DB,user.id,lease));}catch{return error(503,'billing_usage_unavailable');}
+    try{return json(await (path.endsWith('/cloud-usage')?getCloudUsage:getBillingUsage)(env.AUTH_DB,user.id));}catch{return error(503,'billing_usage_unavailable');}
   }
   if(path===liveCheckoutPath){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
@@ -318,8 +340,8 @@ async function handle(request,env,ctx) {
     if(!user||(path.startsWith('/api/products/')&&!user.emailVerified))return error(401,'sign_in_required');
     try{return json(await getEntitlements(env.AUTH_DB,user.id));}catch{return error(503,'entitlements_unavailable');}
   }
-  // Trial reads never activate an account. Mutations require explicit consent
-  // and the same production gate as entitlement reads.
+  // Trials are granted at verified registration. Legacy POST is read-only
+  // and cannot create or extend a trial.
   if(path==='/api/products/orna/billing/v1/trial'||path==='/api/orna/v1/billing/trial'){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
     const web=path.startsWith('/api/products/');
@@ -332,9 +354,9 @@ async function handle(request,env,ctx) {
       if(input.confirm!==true||Object.keys(input).length!==1)return error(400,'invalid_request');
     }
     try{
-      const result=await (request.method==='POST'?activateTrial:getTrialStatus)(env.AUTH_DB,user.id);
+      const result=await getTrialStatus(env.AUTH_DB,user.id);
       if(result.reason==='account_ineligible')return error(403,'trial_ineligible');
-      return json(result,request.method==='POST'&&result.reason==='subscription_exists'?409:200);
+      return json(result,request.method==='POST'&&result.trial.status==='not_started'?409:200);
     }catch{return error(503,'trial_unavailable');}
   }
   if(path==='/api/products/orna/settings'){

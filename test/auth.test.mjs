@@ -50,10 +50,10 @@ test('account email escapes links, identifies SwordLab and gives expiry', () => 
 test('account configuration distinguishes sign-in availability from registration readiness', async () => {
   const {default: worker}=await import('../src/index.mjs');
   const request=env=>worker.fetch(new Request('https://swordlab.dev/api/account/config'),env,{}).then(r=>r.json());
-  assert.deepEqual(await request({}),{accountAvailable:false,registrationAvailable:false,turnstileSiteKey:null});
+  assert.deepEqual(await request({}),{accountAvailable:false,registrationAvailable:false,turnstileSiteKey:null,inviteRequired:false});
   const base={AUTH_DB:{},BETTER_AUTH_SECRET:'s'.repeat(32)};
-  assert.deepEqual(await request(base),{accountAvailable:true,registrationAvailable:false,turnstileSiteKey:null});
-  assert.deepEqual(await request({...base,EMAIL:{send(){}},TURNSTILE_SECRET_KEY:'secret',TURNSTILE_SITE_KEY:'public'}),{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'public'});
+  assert.deepEqual(await request(base),{accountAvailable:true,registrationAvailable:false,turnstileSiteKey:null,inviteRequired:false});
+  assert.deepEqual(await request({...base,EMAIL:{send(){}},TURNSTILE_SECRET_KEY:'secret',TURNSTILE_SITE_KEY:'public'}),{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'public',inviteRequired:false});
 });
 
 test('account emails use a public PNG logo outside the protected account website beside the wordmark', async () => {
