@@ -121,14 +121,53 @@ test('invite-only signup enforces single-email redemption, preserves retries and
   assert.equal(used.status,'used');
   assert.equal(used.claimed_email,'new@example.test');
 
-  // Test invitations use the normal registration path; no verification bypass.
-  for(const email of ['ci-one@example.test','ci-two@example.test']){
-    const denied=await request('/api/auth/sign-up/email',{name:'Reader',email,password:'invite-fixture-password-123',turnstileToken:'invalid',inviteCode:testInvite.code});
-    assert.equal(denied.status,400);
-    assert.equal((await signup(email,testInvite.code)).status,200);
+  // Reuse the same invite for two independent, complete registrations.
+  // Use distinct source IPs to avoid intentionally unrelated per-IP limits.
+  for(const [index,email] of ['ci-one@example.test','ci-two@example.test'].entries()){
+    const address='198.51.100.'+(20+index);
+    const headers={origin,'cf-connecting-ip':address,'content-type':'application/json'};
+    const call=(path,body,cookie)=>worker.fetch(new Request(origin+path,{
+      method:body===undefined?'GET':'POST',
+      headers:{...headers,...(cookie?{cookie}:{})},
+      body:body===undefined?undefined:JSON.stringify(body)
+    }),env,ctx);
+    const credentials={email,password:'invite-fixture-password-123'};
+    const registration={name:'Reader',...credentials,inviteCode:testInvite.code};
+    assert.equal((await call('/api/auth/sign-up/email',{...registration,turnstileToken:'invalid'})).status,400);
+    assert.equal((await call('/api/auth/sign-up/email',{...registration,turnstileToken:'valid'})).status,200);
     const account=await db.prepare('SELECT id,emailVerified FROM user WHERE email=?').bind(email).first();
     assert.equal(account.emailVerified,0);
     assert.equal(await db.prepare('SELECT * FROM orna_trials WHERE user_id=?').bind(account.id).first(),null);
+    assert.equal((await call('/api/auth/sign-in/email',credentials)).status,403);
+    const mail=messages.filter(m=>m.to===email&&m.subject==='Welcome to SwordLab — verify your email');
+    assert.equal(mail.length,1);
+    assert.equal(mail[0].from.email,'accounts@swordlab.dev');
+    const verification=mail[0].text.match(/https:\/\/[^\s]+/)[0];
+    assert.equal(new URL(verification).origin,origin);
+    assert.equal(new URL(verification).pathname,'/api/auth/verify-email');
+    const before=Date.now();
+    assert.equal((await worker.fetch(new Request(verification),env,ctx)).status,302);
+    await Promise.all(tasks);
+    const signIn=await call('/api/auth/sign-in/email',credentials);
+    assert.equal(signIn.status,200);
+    const cookie=signIn.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ');
+    const session=await (await call('/api/auth/get-session',undefined,cookie)).json();
+    assert.equal(session.user.id,account.id);
+    assert.equal(session.user.emailVerified,true);
+    const result=await call('/api/products/orna/billing/v1/entitlements',undefined,cookie);
+    assert.equal(result.status,200);
+    const rights=await result.json();
+    assert.equal(rights.effective_plan,'pro');
+    assert.equal(rights.source,'trial');
+    assert.equal(rights.subscription,null);
+    assert.equal(rights.admin_grant,null);
+    assert.ok(rights.trial.started_at>=before&&rights.trial.started_at<=Date.now());
+    assert.equal(rights.trial.ends_at-rights.trial.started_at,604800000);
+    assert.equal((await worker.fetch(new Request(verification),env,ctx)).status,302);
+    await Promise.all(tasks);
+    const repeated=await (await call('/api/products/orna/billing/v1/entitlements',undefined,cookie)).json();
+    assert.deepEqual(repeated.trial,rights.trial);
+    assert.equal(messages.filter(m=>m.to===email&&m.subject==='Welcome to SwordLab').length,1);
   }
   assert.equal((await adminRequest({revoke:testInvite.id})).status,200);
   assert.equal(await claimInvitation(db,testInvite.code,'ci-three@example.test'),false);
