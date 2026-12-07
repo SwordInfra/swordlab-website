@@ -76,12 +76,14 @@ FROM orna_paddle_live_adjustment_reviews;
 
 Watch existing Worker warnings: live_event_retry_pending,
 live_event_processing_failed, live_subscription_reconciliation_failed and
-live_adjustment_scan_failed. Proposed initial beta escalation thresholds:
-oldest unprocessed event over 2 hours, repeated processing failure, or
-persistent subscription backlog over 12. Investigate any new financial
-review signal. These are operator criteria, not deployed automated alarms.
-Before general availability validate capacity and wire alert delivery,
-including a simulated failure notification and an owner acknowledgement.
+live_adjustment_scan_failed, and live_payment_monitor_failed. #191 adds
+the deployed hourly aggregate mail monitor, with 0033 applied. It alerts on
+events at least two hours old or with at least three attempts, subscription
+reconciliation overdue by two hours, two consecutive scheduled failures,
+and financial review signals. Persistent conditions are reminded daily.
+See [monitor details](orna-payment-provider.md#live-operational-alerts).
+Capacity and actual alert mail receipt still require independent verification;
+D1 or email service failure can prevent delivery, so inspect Worker logs.
 At 10 adjustments/hour a full scan needs at least ceil(N/10) hourly
 runs for N records; account for the additional wraparound run and retries.
 Do not assume a one-hour full reconciliation at higher volume.
@@ -98,8 +100,8 @@ provider reference privately in the operator's incident log. Reconcile
 the authoritative subscription after any authorized provider action; do
 not directly modify D1 entitlement, retention or historical receipts.
 The review view represents current signals, not a resolved-case ledger;
-automated alert delivery and persistent operator resolution tracking are
-not implemented by this document.
+persistent operator resolution tracking remains a separate task. The
+deployed monitor reports aggregate financial review signals.
 
 ## Acceptance evidence and remaining work (2026-12-07)
 
@@ -117,18 +119,23 @@ not implemented by this document.
   audit. Owner confirmed discount archival through the dashboard; #178
   and #177 are closed. No runtime discount permissions were added.
 - Sandbox: local/CI lifecycle fixtures cover duplicate/out-of-order events,
-  expiry, failure/recovery and downgrade boundaries. Read-only provider
-  recheck found one active subscription and three transactions (two
-  completed, one ready); these counts do not prove a failed renewal or
-  recovery. Sandbox adjustment and notification-settings reads return 403
-  with the available credential. Use a dedicated Sandbox test identity and
-  least-privilege operator credential for genuine renewal/failure/recovery,
-  adjustment lifecycle and delivery tests. The webhook simulator alone does
-  not change provider state. Never reuse Live payment details.
-- Remaining: #148 final runtime credential/management verification,
-  genuine Sandbox
-  lifecycle and adjustments, monitoring/alert delivery and operator
-  resolution tracking. Do not close #153 based solely on this runbook.
+  expiry, failure/recovery and downgrade boundaries. Actual Sandbox
+  initial purchase (USD 5) and upgrade (USD 4.98), scheduled cancellation,
+  portal session and authoritative cancellation reversal were verified.
+  Two new genuine subscription-update receipts and local period state
+  reflect the accelerated real Sandbox renewal, scheduled 2026-12-07
+  15:20:10 UTC; the completed renewal is still unverified. Verify the
+  new recurring transaction, period and receipt, then cancel the test
+  subscription before another renewal. Sandbox adjustment and
+  notification-settings reads return 403. A dedicated failure-card
+  Sandbox checkout is still needed. Simulator payloads do not change
+  provider state. Never reuse Live payment details.
+- #191 deployed and 0033 applied. First scheduled execution and real
+  alert delivery are still unverified.
+- Remaining: #148 final deployed credential/management verification,
+  genuine Sandbox renewal, failure/recovery and adjustments, actual
+  alert delivery and operator resolution tracking. Do not close #153
+  based solely on this runbook.
 
 See [provider integration](orna-payment-provider.md), [billing
 contract](orna-billing.md), [Paddle webhook delivery](https://developer.paddle.com/webhooks/about/respond-to-webhooks/),
