@@ -112,6 +112,34 @@ export async function testRetainVerification(browser,url){
   assert.equal(await page.locator('.billing-cta:disabled').count(),2);
   assert.equal(await page.evaluate(()=>!!window.retainInit),false);
   assert.equal(loads,6);
+  // Test the actual Worker-rendered published Pricing page, not just the
+  // prelaunch static HTML. Normal links remain ordinary account navigation.
+  const pricing='/products/orna/pricing/';
+  const pricingHtml=await readFile(new URL('../public'+pricing+'index.html',import.meta.url),'utf8');
+  const publishedEnv={...env,ORNA_COMMERCIALIZATION_ENABLED:'true',ORNA_CHECKOUT_ENABLED:'true',
+   BETTER_AUTH_SECRET:'fixture-only-test-secret-at-least-32-bytes',AUTH_DB:{},
+   PADDLE_LIVE_API_KEY:'pdl_live_apikey_fixture',PADDLE_LIVE_PLUS_PRICE_ID:'pri_live_plus',PADDLE_LIVE_PRO_PRICE_ID:'pri_live_pro',
+   PADDLE_LIVE_WEBHOOK_SECRET:'fixture-live-signing-secret',
+   ASSETS:{fetch:async()=>new Response(pricingHtml,{headers:{'Content-Type':'text/html'}})}};
+  await page.route(url+pricing+'**',async route=>{
+   const u=new URL(route.request().url());
+   const response=await worker.fetch(new Request('https://swordlab.dev'+u.pathname+u.search),publishedEnv,{});
+   return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+  });
+  for(const query of ['', '?utm_medium=email']){
+   await page.goto(url+pricing+query);
+   await page.waitForFunction(()=>window.retainInit?.token==='live_fixture');
+   assert.deepEqual(await page.evaluate(()=>window.retainInit),{token:'live_fixture'});
+   assert.equal(await page.evaluate(()=>window.retainCount),1);
+   assert.equal(await page.getByRole('link',{name:'Get Plus',exact:true}).getAttribute('href'),'/console/orna/subscription/?plan=plus');
+  }
+  assert.equal(loads,8);
+  for(const query of ['?_ptxn=txn_foreign','?%5Fptxn=txn_foreign','?_PTXN=txn_foreign']){
+   await page.goto(url+pricing+query);
+   assert.equal(await page.evaluate(()=>!!window.Paddle),false);
+   assert.ok(await page.getByRole('link',{name:'Get Plus',exact:true}).isVisible());
+  }
+  assert.equal(loads,8);
   assert.deepEqual(apiCalls.filter(u=>u.includes('/billing/')),[]);
   assert.deepEqual(errors,[]);
  }finally{await page.close();}
@@ -151,7 +179,7 @@ export async function testCommercialAccessWithoutCheckout(browser,url){
 // gate, including for existing paid users while new sales are suspended.
 export async function testAuthenticatedRetain(browser,url){
  const page=await browser.newPage({locale:'en-US'});
- const root='/console/orna/',routes=[root,root+'subscription/',root+'devices/'];
+ const root='/console/orna/',routes=[root,root+'subscription/',root+'devices/','/console/'];
  const retain='/api/products/orna/retain/v1/initialize';
  const identity={token:'live_fixture',pwCustomer:{id:'ctm_owner'}};
  let owner=true,linked=true,malformed=false,providerLoads=0,retainReads=0,failSdk=false;
@@ -188,7 +216,7 @@ export async function testAuthenticatedRetain(browser,url){
    const response=await worker.fetch(new Request('https://swordlab.dev'+u.pathname+u.search),env,{});
    return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
   });
-  const panels=['#sync-panel','#billing-details','#device-content'];
+  const panels=['#sync-panel','#billing-details','#device-content','#console-products'];
   for(const [i,path] of routes.entries()){
    await page.goto(url+path);
    await page.locator(panels[i]).waitFor({state:'visible'});
@@ -207,7 +235,7 @@ export async function testAuthenticatedRetain(browser,url){
    await page.locator(panels[i]).waitFor({state:'visible'});
    assert.equal(await page.evaluate(()=>!!window.Paddle),false,path);
   }
-  assert.equal(providerLoads,3);
+  assert.equal(providerLoads,routes.length);
   linked=true;malformed=true;
   const bad=page.waitForResponse(r=>new URL(r.url()).pathname===retain);
   await page.goto(url+root);await bad;
@@ -220,7 +248,7 @@ export async function testAuthenticatedRetain(browser,url){
    await page.locator(panels[i]).waitFor({state:'visible'});
    assert.equal(await page.evaluate(()=>!!window.Paddle),false,path);
   }
-  assert.equal(providerLoads,3);
+  assert.equal(providerLoads,routes.length);
   // An unavailable CDN must not block account or settings UI.
   failSdk=true;
   const failed=page.waitForRequest(r=>r.url()==='https://cdn.paddle.com/paddle/v2/paddle.js');
@@ -230,7 +258,7 @@ export async function testAuthenticatedRetain(browser,url){
   failSdk=false;owner=false;
   await page.goto(url+root);
   await page.waitForURL('**/account/?product=orna');
-  assert.equal(providerLoads,4);
+  assert.equal(providerLoads,routes.length+1);
   assert.deepEqual(payments,[]);
   assert.deepEqual(errors,[]);
  }finally{await page.close();}

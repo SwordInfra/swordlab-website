@@ -1,3 +1,4 @@
+import {initializeAuthenticatedRetain} from './orna-retain.js';
 import {setCopy} from './site-copy.mjs';
 const message=document.getElementById('console-message');
 const retry=document.getElementById('console-retry');
@@ -12,7 +13,7 @@ async function load(){
     if(!response.ok)throw Error('Session unavailable');
     const session=await response.json();
     if(!session?.user?.emailVerified){location.replace('/account/');return;}
-    products.hidden=false;message.hidden=true;
+    products.hidden=false;message.hidden=true;void initializeAuthenticatedRetain();
   }catch{setCopy(message,'Unable to load products. Please try again.');message.dataset.tone='error';retry.hidden=false;}
   finally{busy=false;}
 }

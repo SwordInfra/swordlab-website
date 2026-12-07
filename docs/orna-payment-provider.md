@@ -671,7 +671,9 @@ secret are exposed by this integration. Pricing buttons and server
 purchase APIs remain gated. A Paddle client-side token is designed for
 public use and can authorize browser checkout outside the normal
 application flow; the application gate is not a provider-wide payment
-lock. The authenticated subscription console retains owner-bound
+lock. The published Pricing page also initializes the standard public snippet after the
+Worker applies the normal purchase gate. Query-bearing transaction URLs remain
+excluded. The authenticated subscription console retains owner-bound
 customer initialization and payment-link validation. No real payment
 is needed for the installation checker.
 
@@ -682,7 +684,8 @@ References: https://developer.paddle.com/paddle-js/about/include-paddlejs/#publi
 
 For logged-in application pages, Paddle's official integration additionally
 requires the bound Live customer ID in `pwCustomer.id` (prefix `ctm_`).
-The Orna Console Cloud Sync, Subscription, and Devices pages obtain the
+The signed-in product Console landing page and Orna Cloud Sync, Subscription,
+and Devices pages obtain the
 configuration through the read-only endpoint:
 
 ```http
@@ -699,7 +702,7 @@ Invalid configuration or identity fails closed. No Paddle API call, account
 creation, transaction, additional permission, or migration is required.
 A complimentary grant, free trial, or sandbox customer is not a Live identity.
 
-The three Console pages use the same Paddle CDN SDK and documented
+The four Console pages use the same Paddle CDN SDK and documented
 `Paddle.Initialize({token,pwCustomer:{id}})` configuration. On Subscription,
 the existing billing SDK coordinator retains its checkout callback and
 identity-transition protections. Other pages initialize at most once per
@@ -710,7 +713,7 @@ payment-link route. The read-only Retain API is independent of both
 commercialization and the paid checkout gate; this does not enable purchases,
 provider mutations, or the Sandbox Retain features.
 
-Acceptance: unit/authentication tests and a browser fixture cover all three
+Acceptance: unit/authentication tests and a browser fixture cover all four
 pages, gate off, ownership and Sandbox exclusion, unbound/free accounts,
 malformed identity, transaction URL exclusion, and optional CDN failure.
 Real Live installation still needs a legitimate bound Paddle customer and
@@ -719,4 +722,17 @@ cannot establish that status. Do not create artificial customers or real
 payments to bypass it. Track dashboard configuration under #152 and
 end-to-end recovery acceptance under #153.
 
-Reference: https://developer.paddle.com/paddle-js/about/include-paddlejs/#manual-initialize-paddlejs-retain
+The public studio homepage is not the configured Retain marketing destination.
+Authentication, password reset and OAuth consent pages intentionally remain
+outside the product notification surface. The verified account identity API is
+not exposed to anonymous pages. Browser-local A/B diagnostics with the real
+authorized test customer confirmed that the existing no-referrer policy still
+sends the approved origin on the Retain customer query; both it and an
+origin-only referrer policy returned HTTP 204. Do not relax privacy headers
+without evidence that a provider requirement warrants a change.
+
+References:
+- https://developer.paddle.com/paddle-js/about/include-paddlejs/#manual-initialize-paddlejs-retain
+- https://developer.paddle.com/paddle-js/methods/paddle-initialize/
+- https://developer.paddle.com/paddle-js/methods/paddle-update/
+- https://www.paddle.com/help/profitwell-metrics/retain/get-started/setting-up-retain-for-paddle-billing (documents Retain specialist QA after installation)
