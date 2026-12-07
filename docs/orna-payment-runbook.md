@@ -114,7 +114,8 @@ not implemented by this document.
   Free effective entitlement without a grant/trial, retention loss recorded,
   zero unprocessed events. One completed zero-total transaction and one
   canceled unpaid attempt. Completed checkout and receipts retained for
-  audit. Discount archival still requires owner dashboard confirmation.
+  audit. Owner confirmed discount archival through the dashboard; #178
+  and #177 are closed. No runtime discount permissions were added.
 - Sandbox: local/CI lifecycle fixtures cover duplicate/out-of-order events,
   expiry, failure/recovery and downgrade boundaries. Read-only provider
   recheck found one active subscription and three transactions (two
@@ -124,8 +125,8 @@ not implemented by this document.
   least-privilege operator credential for genuine renewal/failure/recovery,
   adjustment lifecycle and delivery tests. The webhook simulator alone does
   not change provider state. Never reuse Live payment details.
-- Remaining: #178 discount archival, #177 closure after cleanup, #148
-  final runtime credential/management verification, genuine Sandbox
+- Remaining: #148 final runtime credential/management verification,
+  genuine Sandbox
   lifecycle and adjustments, monitoring/alert delivery and operator
   resolution tracking. Do not close #153 based solely on this runbook.
 
