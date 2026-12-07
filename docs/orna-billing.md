@@ -298,13 +298,22 @@ Renewal before the 60-day deadline restores access without deleting data
 or changing the saved Cloud Sync setting. At the deadline, the retained
 dataset is logically expired; the request-time check does not rely on
 cron. The journal preserves expiry even if a later paid grant or first trial arrives.
-All settings clients receive an effective Off state with cloud providers and
-PDF sync disabled for an expired dataset; the stored preferences are not
-rewritten. The entitlement itself remains valid, but does not reopen the old
-dataset.
-A fresh cloud dataset after expiry requires a separate lifecycle decision.
-Physical D1/R2 deletion is deferred. Existing-user rollout and user-facing
-retention notifications remain separate work.
+Settings clients receive effective Off until the user explicitly starts a
+new cloud library. An eligible account may enable Orna Cloud with an explicit
+fresh-library confirmation and a current settings version. Migration 0034
+introduces a dataset epoch. In one transaction the expired catalog, progress
+and referenced PDF/cover metadata move into an inaccessible archive; their
+R2 objects are retained and excluded from active garbage collection.
+The new library starts empty, requires new catalog consent and has independent
+active usage. The extension preserves local records and files, discards old
+sync cursors, versions and queued mutations, and sends the new epoch on cloud
+requests. Old requests and Worker PDF tickets cannot access the new library.
+
+Deploy the epoch-aware extension before enabling this server transition.
+After a rotation, retain the entitlement gate and epoch-aware Worker on
+rollback; do not roll back to a Worker unaware of dataset epochs.
+Physical D1/R2 deletion, archive cleanup, user-facing retention notifications
+and large production dataset validation remain separate work.
 
 ### Extension billing discovery
 

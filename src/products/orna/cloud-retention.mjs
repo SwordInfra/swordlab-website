@@ -66,14 +66,15 @@ export async function cloudAccess(db,userId,now=Date.now()){
   if(!validTime(now))throw Error('invalid_server_time');
   const row=await db.prepare(`WITH grants AS (${grants}),
     eligible AS (SELECT MAX(ends_at) AS until_at FROM grants WHERE user_id=?)
-    SELECT e.until_at,r.user_id,r.eligible_until,r.lost_at,r.expired_at
+    SELECT e.until_at,r.user_id,r.eligible_until,r.lost_at,r.expired_at,r.dataset_epoch
     FROM eligible e LEFT JOIN orna_cloud_retention r ON r.user_id=?`)
     .bind(now,now,now,now,now,now,userId,userId).first();
+  const dataset=row.dataset_epoch?{dataset_epoch:row.dataset_epoch}:{};
   const loss=row.lost_at??(!row.until_at?row.eligible_until:null);
   if(row.expired_at!=null||(loss!=null&&loss+CLOUD_RETENTION_MS<=now))
-    return {allowed:false,state:'expired'};
-  if(row.until_at!=null)return {allowed:true,state:'eligible',until:row.until_at};
-  if(row.user_id!=null)return {allowed:false,state:'retained',deadline:loss==null?null:loss+CLOUD_RETENTION_MS};
+    return {allowed:false,state:'expired',...dataset};
+  if(row.until_at!=null)return {allowed:true,state:'eligible',until:row.until_at,...dataset};
+  if(row.user_id!=null)return {allowed:false,state:'retained',deadline:loss==null?null:loss+CLOUD_RETENTION_MS,...dataset};
   return {allowed:false,state:'unentitled'};
 }
 
@@ -82,11 +83,11 @@ export async function cloudAccess(db,userId,now=Date.now()){
 // batches. With an active grant, only a recorded loss or expiry can lock
 // the dataset; a never-entitled account has no grant and cannot pass.
 // All placeholders are bound to the same user and server time.
-export function cloudAccessCondition(userId,now,commercial){
+export function cloudAccessCondition(userId,now,commercial,epoch){
   if(!commercial)return {sql:'1',args:[]};
   if(!validTime(now))throw Error('invalid_server_time');
   return {sql:`EXISTS (SELECT 1 FROM (${grants}) g WHERE g.user_id=?)
     AND NOT EXISTS (SELECT 1 FROM orna_cloud_retention r WHERE r.user_id=?
-      AND (r.expired_at IS NOT NULL OR r.lost_at<=?-${CLOUD_RETENTION_MS}))`,
-    args:[now,now,now,now,now,now,userId,userId,now]};
+      AND (r.expired_at IS NOT NULL OR r.lost_at<=?-${CLOUD_RETENTION_MS}))${epoch===undefined?'':' AND COALESCE((SELECT dataset_epoch FROM orna_cloud_retention WHERE user_id=?),\'\')=?'}`,
+    args:[now,now,now,now,now,now,userId,userId,now,...(epoch===undefined?[]:[userId,epoch])]};
 }

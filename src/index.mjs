@@ -23,6 +23,8 @@ import {profilePatch,passwordPatch,PROFILE_BODY_LIMIT} from './shared/auth/profi
 const authPaths = new Set(['sign-up/email','sign-in/email','sign-out','get-session','verify-email','send-verification-email','request-password-reset','reset-password','update-user','change-password']);
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const error=(status,code)=>json({error:code},status);
+const datasetEpoch=request=>request.headers.get('X-Orna-Dataset-Epoch')||'';
+const cloudRequestAllowed=async(db,user,request)=>{const access=await cloudAccess(db,user);return access.allowed&&(access.dataset_epoch||'')===datasetEpoch(request);};
 const bearer=request=>request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
 async function readBody(request,maxBytes=16384) {
   if (!request.headers.get('content-type')?.startsWith('application/json')) throw new Error('json_required');
@@ -39,23 +41,27 @@ async function readBody(request,maxBytes=16384) {
 async function settingsRequest(request,env,userId,requireVersion=false){
   const commercial=cloudEntitlementsEnabled(env);
   const capabilities=commercial?(await getEntitlements(env.AUTH_DB,userId)).entitlements.capabilities:null;
-  const allowed=commercial&&capabilities.cloud_sync&&(await cloudAccess(env.AUTH_DB,userId)).allowed;
-  const view=settings=>commercial?{...settings,
-    providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||allowed)})),
-    sync_mode:allowed?settings.sync_mode:'off',
-    store_online_pdfs:allowed&&settings.store_online_pdfs&&capabilities.online_pdf_storage,
-    sync_local_pdfs:allowed&&settings.sync_local_pdfs&&capabilities.local_pdf_storage,
+  const access=commercial?await cloudAccess(env.AUTH_DB,userId):null;
+  const allowed=commercial&&capabilities.cloud_sync&&access.allowed;
+  const canStart=commercial&&capabilities.cloud_sync&&(allowed||access.state==='expired');
+  const view=(settings,current=access)=>commercial?{...settings,
+    ...(current.dataset_epoch?{dataset_epoch:current.dataset_epoch}:{}),
+    ...(capabilities.cloud_sync&&current.state==='expired'?{fresh_library_required:true}:{}),
+    providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||capabilities.cloud_sync&&(current.allowed||current.state==='expired'))})),
+    sync_mode:current.allowed?settings.sync_mode:'off',
+    store_online_pdfs:current.allowed&&settings.store_online_pdfs&&capabilities.online_pdf_storage,
+    sync_local_pdfs:current.allowed&&settings.sync_local_pdfs&&capabilities.local_pdf_storage,
     ...(!requireVersion?{capabilities}:{}),
-    local_pdf_progress_sync:allowed&&settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync}:settings;
+    local_pdf_progress_sync:current.allowed&&settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync}:settings;
   if(request.method==='GET')return json(view(await getSettings(env.AUTH_DB,userId)));
   let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
   if(!(requireVersion?validVersionedSettings(input):validSettings(input)))return error(400,'invalid_sync_mode');
-  if(commercial&&input.sync_mode==='orna_cloud'&&!allowed)
+  if(commercial&&input.sync_mode==='orna_cloud'&&!canStart)
     return error(403,'cloud_sync_not_entitled');
   if(commercial&&input.sync_mode==='orna_cloud'&&input.sync_local_pdfs===true&&!capabilities.local_pdf_storage)
     return error(403,'pdf_storage_not_entitled');
   const saved=await setSettings(env.AUTH_DB,userId,input,Date.now(),commercial);
-  return saved?json(view(saved)):error(409,'sync_mode_confirmation_required');
+  return saved?json(view(saved,commercial?await cloudAccess(env.AUTH_DB,userId):null)):error(409,'sync_mode_confirmation_required');
 }
 // A successful browser challenge is not sufficient: fail closed on any
 // verification error and retain only safe diagnostic categories (no tokens/IPs).
@@ -376,8 +382,8 @@ async function handle(request,env,ctx) {
   const metadataPath=/^\/api\/orna\/v1\/pdf-metadata\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(metadataPath){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
-    try{if(user&&cloudEntitlementsEnabled(env)&&!(await cloudAccess(env.AUTH_DB,user.id)).allowed)return error(409,'sync_mode_inactive');
-      return await metadataRequest(env,request,user,metadataPath[1],metadataPath[2]);}catch{return error(503,'pdf_metadata_unavailable');}
+    try{if(user&&cloudEntitlementsEnabled(env)&&!await cloudRequestAllowed(env.AUTH_DB,user.id,request))return error(409,'sync_mode_inactive');
+      return await metadataRequest(env,request,user,metadataPath[1],metadataPath[2],datasetEpoch(request));}catch{return error(503,'pdf_metadata_unavailable');}
   }
   const pdfPath=/^\/api\/orna\/v1\/pdf\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(pdfPath){
@@ -392,11 +398,11 @@ async function handle(request,env,ctx) {
     if(!user)return error(401,'sign_in_required');
     let input;try{input=await readBody(request,op==='push'?192*1024:16384);}catch{return error(400,'invalid_request');}
     try{
-      if(cloudEntitlementsEnabled(env)&&!(await cloudAccess(env.AUTH_DB,user.id)).allowed)return error(409,'sync_mode_inactive');
-      const response=await libraryRequest(env.AUTH_DB,user.id,op,input,Date.now(),cloudEntitlementsEnabled(env));
+      if(cloudEntitlementsEnabled(env)&&!await cloudRequestAllowed(env.AUTH_DB,user.id,request))return error(409,'sync_mode_inactive');
+      const response=await libraryRequest(env.AUTH_DB,user.id,op,input,Date.now(),cloudEntitlementsEnabled(env),datasetEpoch(request));
       if(op==='push'&&response.ok&&env.ORNA_STORAGE){
         const {results}=await response.clone().json();
-        await onPdfLibraryMutation(env.AUTH_DB,env.ORNA_STORAGE,user.id,results,cloudEntitlementsEnabled(env)).catch(()=>{});
+        await onPdfLibraryMutation(env.AUTH_DB,env.ORNA_STORAGE,user.id,results,cloudEntitlementsEnabled(env),datasetEpoch(request)).catch(()=>{});
         if(results.some(r=>r.record?.payload===null))await collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE,user.id).catch(()=>{});
       }
       return response;
@@ -409,8 +415,8 @@ async function handle(request,env,ctx) {
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
     if(!user)return error(401,'sign_in_required');
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-    try{if(cloudEntitlementsEnabled(env)&&!(await cloudAccess(env.AUTH_DB,user.id)).allowed)return error(409,'sync_mode_inactive');
-      return await progressRequest(env.AUTH_DB,user.id,op,input,Date.now(),cloudEntitlementsEnabled(env));}catch{return error(503,'progress_unavailable');}
+    try{if(cloudEntitlementsEnabled(env)&&!await cloudRequestAllowed(env.AUTH_DB,user.id,request))return error(409,'sync_mode_inactive');
+      return await progressRequest(env.AUTH_DB,user.id,op,input,Date.now(),cloudEntitlementsEnabled(env),datasetEpoch(request));}catch{return error(503,'progress_unavailable');}
   }
   if(path==='/api/orna/v1/account/logout'&&request.method==='POST'){
     let input;try{input=await readBody(request);}catch{if(!bearer(request))return error(400,'invalid_request');}

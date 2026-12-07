@@ -13,7 +13,7 @@ test('new verified registrations get one automatic trial; preexisting and subscr
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     };
-    for(const file of ['0001_auth.sql','0013_orna_billing.sql','0021_orna_cloud_retention.sql','0025_orna_admin_grants.sql'])await migrate(file);
+    for(const file of ['0001_auth.sql','0013_orna_billing.sql','0021_orna_cloud_retention.sql','0034_orna_cloud_datasets.sql','0025_orna_admin_grants.sql'])await migrate(file);
     const add=async(id,verified=0)=>db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,?,?,?)').bind(id,id,id+'@example.test',verified,new Date().toISOString(),new Date().toISOString()).run();
     const verify=id=>db.prepare('UPDATE user SET emailVerified=1 WHERE id=?').bind(id).run();
     const trial=id=>db.prepare('SELECT * FROM orna_trials WHERE user_id=?').bind(id).first();
