@@ -333,3 +333,7 @@ checks exact and above-quota meters, retained data and unavailable usage. Both
 suites capture representative screenshots in the existing CI artifact. Checkout is disabled in this matrix;
 the separate checkout browser suite and server integration tests cover payment
 actions. No real customer, provider charge or production mutation is involved.
+
+### Extension settings entitlement limits
+
+With commercial cloud entitlement enforcement enabled, authenticated `GET /api/orna/v1/settings` includes additive `entitlement_limits` containing `synced_records` (null means unlimited) and `storage_bytes` (nonnegative integer). Values come from the effective entitlement resolver, including trials and admin grants, independent of the preferences CAS timestamp. The extension can detect upgrades on its existing settings poll; cached limits are not authorization. The existing opt-in and consent gates remain authoritative, and the legacy gate-off response is unchanged.
