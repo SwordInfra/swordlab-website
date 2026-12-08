@@ -1,6 +1,5 @@
-import {cloudAccess,cloudAccessCondition} from './cloud-retention.mjs';
+import {cloudAccessCondition} from './cloud-retention.mjs';
 import {effectivePlanSql} from './billing.mjs';
-import {startFreshCloudDataset} from './cloud-dataset.mjs';
 // Orna product settings only. The user ID identifies the owner, not a shared account preference.
 // Only implemented providers may be persisted. Future providers need a
 // migration and authorization flow before becoming selectable.
@@ -58,9 +57,6 @@ export async function setSettings(db,userId,input,now=Date.now(),commercial=fals
     return saved.meta.changes===1?response(userId,row.results[0]):null;
   }
 
-  if(commercial&&(await cloudAccess(db,userId,now)).state==='expired'){
-    return await startFreshCloudDataset(db,userId,input,now)?getSettings(db,userId):null;
-  }
   const gate=cloudAccessCondition(userId,now,commercial);
   const enableSql=gate.sql+(commercial&&local===true?` AND (${effectivePlanSql})='pro'`:'');
   const enableArgs=[...gate.args,...(commercial&&local===true?[userId,now]:[])];

@@ -19,6 +19,8 @@ test('new verified registrations get one automatic trial; preexisting and subscr
     const trial=id=>db.prepare('SELECT * FROM orna_trials WHERE user_id=?').bind(id).first();
     await add('old');await add('old-verified',1);
     await migrate('0031_orna_automatic_trial.sql');
+    await migrate('0035_orna_retention_deadline.sql');
+    await migrate('0036_orna_trial_retention_deadline.sql');
     await add('new');await add('paid');
     assert.equal(await trial('new'),null);
     await db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES ('paid','plus','active',?,?,0,?)").bind(Date.now()-1000,Date.now()+3600000,Date.now()).run();
@@ -31,19 +33,19 @@ test('new verified registrations get one automatic trial; preexisting and subscr
     assert.equal((await cloudAccess(db,'new',first.ends_at-1)).state,'eligible');
     assert.equal((await cloudAccess(db,'new',first.ends_at)).deadline,first.ends_at+60*86400000);
     // New registrations may have received a complimentary grant before verification.
-    // An expired historical dataset must stay locked even when the trial is valid.
+    // Remaining data is accessible when a valid trial starts.
     for(const [id,age] of [['retained',30],['expired',61]]){
       await add(id);
       const ended=Date.now()-age*86400000;
-      await db.prepare('INSERT INTO orna_cloud_retention(user_id,eligible_until,lost_at,expired_at,checked_at) VALUES (?,?,NULL,NULL,?)').bind(id,ended,ended-1000).run();
+      await db.prepare('INSERT INTO orna_cloud_retention(user_id,eligible_until,records_delete_at,checked_at) VALUES (?,?,NULL,?)').bind(id,ended,ended-1000).run();
       await verify(id);
       const started=(await trial(id)).started_at;
       const journal=await db.prepare('SELECT * FROM orna_cloud_retention WHERE user_id=?').bind(id).first();
-      assert.equal(journal.expired_at,age>60?ended+CLOUD_RETENTION_MS:null);
+      assert.equal(journal.records_delete_at,null);
       assert.equal((await getEntitlements(db,id)).effective_plan,'pro');
-      assert.equal((await cloudAccess(db,id,started)).allowed,age<=60);
+      assert.equal((await cloudAccess(db,id,started)).allowed,true);
       const gate=cloudAccessCondition(id,started,true);
-      assert.equal(Boolean((await db.prepare('SELECT ('+gate.sql+') AS allowed').bind(...gate.args).first()).allowed),age<=60);
+      assert.equal(Boolean((await db.prepare('SELECT ('+gate.sql+') AS allowed').bind(...gate.args).first()).allowed),true);
     }
     await verify('new');
     await db.prepare("UPDATE user SET emailVerified=0 WHERE id='new'").run();
