@@ -22,6 +22,7 @@ jobs:
       - run: node --check public/assets/theme.js
   browser:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -30,9 +31,29 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-save --package-lock=false playwright@1.56.1
-      - run: npx playwright install --with-deps chromium
-      - run: sudo apt-get install -y fonts-noto-cjk
+      - name: Configure bounded package downloads
+        run: |
+          printf 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "2";\n' | sudo tee /etc/apt/apt.conf.d/99-swordlab-ci-network
+      - name: Install Chromium and system dependencies
+        timeout-minutes: 32
+        run: |
+          for attempt in 1 2; do
+            if timeout --kill-after=30s 15m npx playwright install --with-deps chromium; then exit 0; fi
+            echo "::warning::Chromium installation attempt $attempt failed or timed out"
+            if [ "$attempt" = 1 ]; then sleep 10; fi
+          done
+          exit 1
+      - name: Install CJK fonts
+        timeout-minutes: 42
+        run: |
+          for attempt in 1 2; do
+            if timeout --kill-after=30s 20m sudo apt-get install -y fonts-noto-cjk; then exit 0; fi
+            echo "::warning::CJK font installation attempt $attempt failed or timed out"
+            if [ "$attempt" = 1 ]; then sleep 10; fi
+          done
+          exit 1
       - run: node scripts/browser-test.mjs
+        timeout-minutes: 10
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

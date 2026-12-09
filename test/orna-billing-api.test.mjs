@@ -39,6 +39,7 @@ test('authenticated billing API isolates accounts, validates migration and prese
     const fetch=(path,user='a',method='GET',host=origin)=>worker.fetch(request(path,user?user.repeat(43):null,method,host),env,{});
     const legacy=await (await fetch('/api/orna/v1/settings')).json();
     assert.equal(legacy.sync_local_pdfs,true);
+    assert.equal(Object.hasOwn(legacy,'entitlement_limits'),false);
     assert.equal((await fetch(plugin)).status,404); // billing visibility remains disabled
     assert.deepEqual(await (await fetch('/api/orna/v1/settings')).json(),legacy);
     assert.equal((await fetch(plugin)).status,404);
@@ -66,14 +67,26 @@ test('authenticated billing API isolates accounts, validates migration and prese
     const plusSettings=await plusSettingsResponse.json();
     assert.equal(plusSettings.local_pdf_progress_sync,true);
     assert.equal(plusSettings.sync_local_pdfs,false);
+    assert.deepEqual(plusSettings.entitlement_limits,{synced_records:1000,storage_bytes:20_000_000_000});
     assert.deepEqual(plusSettings.providers.filter(p=>p.available).map(p=>p.mode),['off','orna_cloud']);
     assert.equal((await (await fetch('/api/orna/v1/settings','b')).json()).local_pdf_progress_sync,false,'sync Off');
+    await db.prepare("UPDATE orna_subscriptions SET plan='pro' WHERE user_id='a'").run();
+    const upgraded=await (await fetch('/api/orna/v1/settings')).json();
+    assert.equal(upgraded.updated_at,plusSettings.updated_at,'entitlements are independent of preference CAS');
+    assert.equal(upgraded.sync_local_pdfs,true);
+    assert.deepEqual(upgraded.entitlement_limits,{synced_records:null,storage_bytes:100_000_000_000});
+    await db.prepare("UPDATE orna_subscriptions SET status='canceled' WHERE user_id='a'").run();
+    const free=await (await fetch('/api/orna/v1/settings')).json();
+    assert.equal(free.sync_mode,'off');
+    assert.deepEqual(free.entitlement_limits,{synced_records:0,storage_bytes:0});
+    await db.prepare("UPDATE orna_subscriptions SET plan='plus',status='active' WHERE user_id='a'").run();
     await db.prepare("INSERT INTO orna_settings(user_id,sync_mode,updated_at) VALUES ('b','orna_cloud',?)").bind(now).run();
     const trialSettingsResponse=await fetch('/api/orna/v1/settings','b');
     assert.equal(trialSettingsResponse.status,200,await trialSettingsResponse.clone().text());
     const trialSettings=await trialSettingsResponse.json();
     assert.equal(trialSettings.local_pdf_progress_sync,true);
     assert.equal(trialSettings.sync_local_pdfs,false,'storage remains opt-in');
+    assert.deepEqual(trialSettings.entitlement_limits,{synced_records:null,storage_bytes:100_000_000_000});
     const b=await (await fetch(plugin,'b')).json();
     assert.equal(b.effective_plan,'pro');
     assert.equal(b.source,'trial');
