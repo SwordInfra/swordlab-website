@@ -1,0 +1,19 @@
+DROP TRIGGER IF EXISTS orna_trial_registration_verify;
+CREATE TRIGGER orna_trial_registration_verify AFTER UPDATE OF emailVerified ON user
+WHEN OLD.emailVerified=0 AND NEW.emailVerified=1
+  AND EXISTS (SELECT 1 FROM orna_trial_registrations WHERE user_id=NEW.id)
+BEGIN
+  INSERT INTO orna_trials(user_id,started_at,ends_at)
+    SELECT NEW.id,CAST(unixepoch('subsec')*1000 AS INTEGER),CAST(unixepoch('subsec')*1000 AS INTEGER)+604800000
+    WHERE NOT EXISTS (SELECT 1 FROM orna_subscriptions WHERE user_id=NEW.id)
+    ON CONFLICT(user_id) DO NOTHING;
+  INSERT INTO orna_cloud_retention(user_id,eligible_until,records_delete_at,checked_at,lost_at,expired_at)
+    SELECT NEW.id,MAX(t.ends_at,COALESCE(g.ends_at,t.ends_at)),NULL,t.started_at,NULL,NULL
+    FROM orna_trials t LEFT JOIN orna_admin_grants g ON g.user_id=t.user_id
+      AND g.started_at<=t.started_at AND g.ends_at>t.started_at
+    WHERE t.user_id=NEW.id AND t.started_at=CAST(unixepoch('subsec')*1000 AS INTEGER)
+    ON CONFLICT(user_id) DO UPDATE SET eligible_until=excluded.eligible_until,
+      records_delete_at=NULL,checked_at=excluded.checked_at,lost_at=NULL,expired_at=NULL
+      WHERE orna_cloud_retention.checked_at<=excluded.checked_at;
+  DELETE FROM orna_trial_registrations WHERE user_id=NEW.id;
+END;
