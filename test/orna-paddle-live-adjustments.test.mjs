@@ -9,7 +9,7 @@ const now=Date.now(),iso=new Date(now).toISOString(),config={ORNA_COMMERCIALIZAT
 async function setup(){
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'adjustments'},compatibilityDate:'2026-11-28'}));
  const db=await mf.getD1Database('AUTH_DB');
- for(const name of ['0001_auth','0013_orna_billing','0014_orna_payment_reconciliation','0021_orna_cloud_retention','0034_orna_cloud_datasets','0022_orna_paddle_live_checkout','0023_orna_paddle_live_management','0024_orna_paddle_live_recovery','0025_orna_admin_grants','0026_orna_paddle_live_resume','0027_orna_paddle_live_adjustments']){
+ for(const name of ['0001_auth','0013_orna_billing','0014_orna_payment_reconciliation','0021_orna_cloud_retention','0034_orna_cloud_datasets','0035_orna_retention_deadline','0022_orna_paddle_live_checkout','0023_orna_paddle_live_management','0024_orna_paddle_live_recovery','0025_orna_admin_grants','0026_orna_paddle_live_resume','0027_orna_paddle_live_adjustments']){
   const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
   for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
  }

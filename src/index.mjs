@@ -44,11 +44,10 @@ async function settingsRequest(request,env,userId,requireVersion=false){
   const capabilities=entitlement?.capabilities;
   const access=commercial?await cloudAccess(env.AUTH_DB,userId):null;
   const allowed=commercial&&capabilities.cloud_sync&&access.allowed;
-  const canStart=commercial&&capabilities.cloud_sync&&(allowed||access.state==='expired');
+  const canStart=allowed;
   const view=(settings,current=access)=>commercial?{...settings,
     ...(current.dataset_epoch?{dataset_epoch:current.dataset_epoch}:{}),
-    ...(capabilities.cloud_sync&&current.state==='expired'?{fresh_library_required:true}:{}),
-    providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||capabilities.cloud_sync&&(current.allowed||current.state==='expired'))})),
+    providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||capabilities.cloud_sync&&current.allowed)})),
     sync_mode:current.allowed?settings.sync_mode:'off',
     store_online_pdfs:current.allowed&&settings.store_online_pdfs&&capabilities.online_pdf_storage,
     sync_local_pdfs:current.allowed&&settings.sync_local_pdfs&&capabilities.local_pdf_storage,

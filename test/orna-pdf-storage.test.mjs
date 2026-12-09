@@ -14,7 +14,7 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},r2Buckets:['ORNA_STORAGE'],compatibilityDate:'2026-10-26'}));
   try{
     const db=await mf.getD1Database('AUTH_DB'),bucket=await mf.getR2Bucket('ORNA_STORAGE');
-    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0021_orna_cloud_retention','0034_orna_cloud_datasets','0023_orna_paddle_live_management','0025_orna_admin_grants','0028_orna_pdf_upload_reservations','0029_orna_online_leases']){
+    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0021_orna_cloud_retention','0034_orna_cloud_datasets','0035_orna_retention_deadline','0023_orna_paddle_live_management','0025_orna_admin_grants','0028_orna_pdf_upload_reservations','0029_orna_online_leases']){
       const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -231,7 +231,7 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     assert.equal((await progressRequest(db,'a','push',{changes:[freeChange]},Date.now(),true)).status,409);
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM orna_progress WHERE user_id='a'").first()).n,0);
     assert.equal(await setSettings(db,'a',{sync_mode:'orna_cloud'},Date.now(),true),null);
-    await db.prepare('INSERT INTO orna_cloud_retention(user_id,lost_at,checked_at) VALUES (?,?,?)').bind('a',lostAt,lostAt).run();
+    await db.prepare('INSERT INTO orna_cloud_retention(user_id,records_delete_at,lost_at,checked_at) VALUES (?,?,?,?)').bind('a',lostAt+CLOUD_RETENTION_MS,lostAt,lostAt).run();
     await denied();
     const renewedAt=Date.now();
     await db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES (?,'plus','active',?,?,0,?)").bind('a',renewedAt-1000,renewedAt+86400000,renewedAt).run();
@@ -278,55 +278,27 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     const past=Date.now()-CLOUD_RETENTION_MS-1000;
     await db.batch([
       db.prepare("DELETE FROM orna_subscriptions WHERE user_id='a'"),
-      db.prepare("UPDATE orna_cloud_retention SET eligible_until=NULL,lost_at=?,checked_at=? WHERE user_id='a'").bind(past,past)
+      db.prepare("UPDATE orna_cloud_retention SET eligible_until=NULL,records_delete_at=?,lost_at=?,checked_at=? WHERE user_id='a'").bind(past+CLOUD_RETENTION_MS,past,past)
     ]);
     // Exact deadline enforcement does not depend on cron.
     await denied();
     await retentionStatement(db,'a',Date.now()).run();
-    const expiry=await db.prepare("SELECT expired_at FROM orna_cloud_retention WHERE user_id='a'").first();
-    assert.equal(expiry.expired_at,past+CLOUD_RETENTION_MS);
-    // A new Pro grant after expiry must not advertise an active cloud mode
-    // or unlock the old dataset, including previously issued Worker tickets.
+    const expiry=await db.prepare("SELECT records_delete_at FROM orna_cloud_retention WHERE user_id='a'").first();
+    assert.equal(expiry.records_delete_at,past+CLOUD_RETENTION_MS);
+    // A late Pro grant restores access to the surviving catalog and objects.
     await setAccountGrant(db,'a',{plan:'pro',ends_at:Date.now()+86400000},'fixture');
     for(const who of ['a','d']){
       const config=await (await request('settings','GET',undefined,who)).json();
-      assert.equal(config.sync_mode,'off');
-      assert.equal(config.store_online_pdfs,false);
-      assert.equal(config.sync_local_pdfs,false);
-      assert.equal(config.local_pdf_progress_sync,false);
-      assert.deepEqual(config.providers.filter(p=>p.available).map(p=>p.mode),['off','orna_cloud']);
-      assert.equal(config.fresh_library_required,true);
+      assert.equal(config.sync_mode,'orna_cloud');
+      assert.equal(config.fresh_library_required,undefined);
     }
-    assert.equal((await db.prepare("SELECT sync_mode FROM orna_settings WHERE user_id='a'").first()).sync_mode,'orna_cloud','never erase original preference');
-    await denied();
-    const resetConfig=await (await request('settings')).json();
-    const enable=(version,who='a',confirm=true)=>request('settings','POST',JSON.stringify({sync_mode:'orna_cloud',sync_local_pdfs:true,store_online_pdfs:true,expected_updated_at:version,...(confirm?{confirm_fresh_library:true}:{})}),who,{'content-type':'application/json'});
-    assert.equal((await enable(resetConfig.updated_at,'a',false)).status,409,'explicit fresh library confirmation required');
-    assert.equal((await enable(resetConfig.updated_at-1)).status,409,'stale settings cannot rotate');
-    const enabled=await enable(resetConfig.updated_at);
-    assert.equal(enabled.status,200,await enabled.clone().text());
-    const freshConfig=await enabled.json(),epoch=freshConfig.dataset_epoch;
-    assert.match(epoch,/^[0-9a-f-]{36}$/);
-    assert.equal(freshConfig.sync_mode,'orna_cloud');
-    assert.equal(freshConfig.fresh_library_required,undefined);
-    assert.equal((await enable(resetConfig.updated_at,'d')).status,409,'rotation happens once');
-    const rotated=(op,body,who='d')=>request(op,'POST',JSON.stringify(body),who,{'content-type':'application/json','X-Orna-Dataset-Epoch':epoch});
-    assert.equal((await lib('list',{after:0})).status,409,'legacy request cannot cross datasets');
-    assert.equal((await rotated('library/list',{after:0})).status,403,'fresh consent required');
-    assert.equal((await rotated('library/consent',{version:1})).status,200);
-    assert.deepEqual((await (await rotated('library/list',{after:0})).json()).records,[]);
-    assert.deepEqual((await (await rotated('progress/pull',{keys:[key]})).json()).records,[]);
-    assert.equal((await rotated('library/push',{changes:[mutation(p,0)]})).status,200);
-    assert.equal((await request(path+'/content','GET',undefined,'d',{'X-Orna-Dataset-Epoch':epoch})).status,404);
-    assert.equal((await request(coverPath,'GET',undefined,'d',{'X-Orna-Dataset-Epoch':epoch})).status,404);
-    assert.equal((await worker.fetch(new Request(deviceUrl),env,{})).status,409,'retired ticket cannot open a new dataset');
-    assert.equal((await request(path,'PUT',pdf,'a',{'content-type':'application/pdf','X-Orna-Dataset-Epoch':epoch})).status,200);
-    await (await import('../src/products/orna/pdf-storage.mjs')).collectPdfGarbage(db,bucket,'a');
-    await (await import('../src/products/orna/pdf-metadata.mjs')).collectCoverGarbage(db,bucket,'a');
-    for(const k of [...retainedPdfKeys,...retainedCoverKeys])assert.ok(await bucket.head(k),'retired R2 object must not be collected');
-    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM orna_expired_cloud_datasets WHERE user_id='a'").first()).n,1);
-    assert.ok((await db.prepare("SELECT COUNT(*) AS n FROM orna_expired_cloud_rows WHERE user_id='a'").first()).n>=4);
-
+    assert.equal((await db.prepare("SELECT records_delete_at FROM orna_cloud_retention WHERE user_id='a'").first()).records_delete_at,null);
+    assert.equal((await lib('list',{after:0})).status,200);
+    assert.equal(await (await request(path+'/content','GET',undefined,'d')).text(),pdf);
+    assert.deepEqual(Buffer.from(await (await request(coverPath)).arrayBuffer()),jpeg);
+    assert.equal((await worker.fetch(new Request(deviceUrl),env,{})).status,200);
+    for(const k of [...retainedPdfKeys,...retainedCoverKeys])assert.ok(await bucket.head(k));
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM orna_expired_cloud_datasets WHERE user_id='a'").first()).n,0);
 
     assert.equal((await request(path+'/content','GET',undefined,'b')).status,409);
 

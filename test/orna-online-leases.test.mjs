@@ -13,7 +13,7 @@ test('online leases atomically admit logins, expire, renew, and release on revoc
     const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
     for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
   };
-  for(const name of ['0001_auth','0002_extension','0004_orna_settings','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0021_orna_cloud_retention','0034_orna_cloud_datasets','0023_orna_paddle_live_management','0025_orna_admin_grants','0029_orna_online_leases'])await migrate(name);
+  for(const name of ['0001_auth','0002_extension','0004_orna_settings','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0021_orna_cloud_retention','0034_orna_cloud_datasets','0035_orna_retention_deadline','0023_orna_paddle_live_management','0025_orna_admin_grants','0029_orna_online_leases'])await migrate(name);
   const env={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:id,BETTER_AUTH_SECRET:'s'.repeat(48)};
   for(const user of ['a','b','free']){
     await db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();

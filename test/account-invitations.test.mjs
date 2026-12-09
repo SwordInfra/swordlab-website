@@ -12,7 +12,7 @@ test('invite-only signup enforces single-email redemption, preserves retries and
  const messages=[];
  try{
   const db=await mf.getD1Database('AUTH_DB');
-  for(const file of ['0001_auth.sql','0013_orna_billing.sql','0021_orna_cloud_retention.sql','0034_orna_cloud_datasets.sql','0025_orna_admin_grants.sql','0030_account_invitations.sql','0031_orna_automatic_trial.sql','0032_account_test_invitations.sql']){
+  for(const file of ['0001_auth.sql','0013_orna_billing.sql','0021_orna_cloud_retention.sql','0034_orna_cloud_datasets.sql','0025_orna_admin_grants.sql','0030_account_invitations.sql','0031_orna_automatic_trial.sql','0035_orna_retention_deadline.sql','0036_orna_trial_retention_deadline.sql','0032_account_test_invitations.sql']){
    const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
    for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
   }
