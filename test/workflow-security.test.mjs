@@ -11,6 +11,9 @@ const approved=new Map([
 ]);
 const approvedActions=new Set(['actions/checkout','actions/setup-node','actions/upload-artifact']);
 const approvedRunners=new Set(['ubuntu-24.04','windows-2025']);
+// Only the secretless Website browser job may cache public runtime assets.
+const browserCacheAction='actions/cache@5a3ec84eff668545956fd18022155c47e93e2684';
+const browserCachePaths=new Set(['~/.cache/ms-playwright','~/.cache/swordlab-ci/fonts']);
 
 // A conservative source-policy regression for our deliberately simple YAML
 // workflows, not a general YAML parser or a trust boundary for unreviewed PRs.
@@ -33,7 +36,15 @@ export function validateWorkflow(name,source){
   for(const match of normalized.matchAll(/^\s*runs-on:\s*([^\n]+)$/gm))assert.ok(approvedRunners.has(match[1].trim()),name+' runner');
   for(const match of normalized.matchAll(/^\s*(?:-\s+)?uses:\s*([^\n]+)$/gm)){
     const action=/^([\w-]+\/[\w-]+)@([a-f0-9]{40})$/.exec(match[1].trim());
-    assert.ok(action&&approvedActions.has(action[1]),name+' approved SHA-pinned action');
+    assert.ok(action&&(approvedActions.has(action[1])||
+      name==='ci.yml'&&match[1].trim()===browserCacheAction),name+' approved SHA-pinned action');
+  }
+  const cacheUses=[...normalized.matchAll(/^\s*- uses: actions\/cache@[^\n]+$/gm)];
+  const cacheSteps=[...normalized.matchAll(/^      - uses: actions\/cache@[a-f0-9]{40}\n        with:\n          path: ([^\n]+)\n          key: [^\n]+$/gm)];
+  assert.equal(cacheSteps.length,cacheUses.length,name+' explicit cache path and key');
+  for(const step of cacheSteps){
+    const job=normalized.slice(0,step.index).match(/^ {2}[\w-]+:$/gm)?.at(-1);
+    assert.ok(name==='ci.yml'&&job==='  browser:'&&browserCachePaths.has(step[1]),name+' public browser cache only');
   }
   for(const checkout of normalized.matchAll(/^\s*- uses: actions\/checkout@[^\n]+\n([\s\S]*?)(?=^\s*- (?:uses:|run:)|^ {0,4}\S|$(?![\s\S]))/gm)){
     assert.match(checkout[1],/^\s+persist-credentials: false\s*$/m,name+' checkout credential persistence');
@@ -56,7 +67,19 @@ test('workflow policy rejects representative unsafe configuration changes',()=>{
     source.replace(/actions\/checkout@[a-f0-9]{40}/,'actions/checkout@v4'),
     source.replace('    runs-on: ubuntu-24.04','    environment: production\n    runs-on: ubuntu-24.04'),
     source.replace('      - run: npm ci','      - run: echo $'+'{{ secrets.EXAMPLE }}'),
+    source.replace(browserCacheAction,'actions/cache@v4'),
+    source.replace('path: ~/.cache/ms-playwright','path: ~/.ssh'),
+    source.replace('  pull_request:','  pull_request:\n  workflow_dispatch:'),
   ])assert.throws(()=>validateWorkflow(name,changed));
+});
+
+test('browser cache is not approved for other workflows or the unit test job',()=>{
+  const source=readFileSync(new URL('ci.yml',root),'utf8');
+  const step=source.match(/      - uses: actions\/cache@[^\n]+[^]*?          key: [^\n]+\n/)[0];
+  const other=readFileSync(new URL('windows-authorization.yml',root),'utf8');
+  assert.throws(()=>validateWorkflow('windows-authorization.yml',other.replace('    steps:\n','    steps:\n'+step)));
+  const misplaced=source.replace(step,'').replace('      - run: npm ci',step+'      - run: npm ci');
+  assert.throws(()=>validateWorkflow('ci.yml',misplaced));
 });
 
 

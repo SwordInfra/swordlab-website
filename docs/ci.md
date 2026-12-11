@@ -1,6 +1,6 @@
 # Website CI
 
-The required `test` and `browser` jobs run in parallel on GitHub-hosted Ubuntu 24.04. Open PRs run on their merge candidate, main runs on push after merge, and manual runs are supported. A new revision cancels a superseded run of the same PR or ref. No feature-branch push triggers a second copy of CI.
+The required `test` and `browser` jobs run in parallel on GitHub-hosted Ubuntu 24.04. Open PRs run on their merge candidate, main runs on push after merge. A new revision cancels a superseded run of the same PR or ref. No feature-branch push triggers a second copy of CI.
 
 The test job retains npm audit, syntax and the full Node test suite. The browser job retains the entire Chromium regression suite and desktop/mobile, light/dark screenshot artifact. The suite launches only headless Chromium, so the pinned Playwright 1.56.1 headless shell is sufficient. GitHub's hosted Ubuntu image provides shared libraries; the browser launcher fails if these are missing. Do not replace pinned Chromium with the runner's rolling Chrome. A browser cache miss downloads only the headless shell (plus its runtime assets); the cache key is specific to Ubuntu, architecture and Playwright version.
 
