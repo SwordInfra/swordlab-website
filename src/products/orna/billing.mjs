@@ -1,4 +1,3 @@
-import {retentionStatement} from './cloud-retention.mjs';
 // Orna plan catalog, entitlement contract and trial lifecycle. No payment
 // provider, checkout or quota enforcement on existing cloud routes yet.
 const DAY_MS=86400000;
@@ -80,7 +79,7 @@ export function resolveEntitlements(subscriptionRow,trialRow,now=Date.now(),gran
   if(!isTime(now))throw Error('invalid_server_time');
   const subscription=subscriptionView(subscriptionRow,now),trial=trialView(trialRow,now);
   // A paid subscription is authoritative while active. An unexpired trial
-  // grants Pro only when no active paid period applies. Retention is tracked separately; past_due does not imply a paid grant.
+  // grants Pro only when no active paid period applies. past_due does not imply a paid grant.
   let source=subscription?.active?'subscription':trial.status==='active'?'trial':'free';
   let effective_plan=source==='subscription'?subscription.plan:source==='trial'?'pro':'free';
   const admin_grant=grantView(grantRow,now);
@@ -133,10 +132,9 @@ export async function setAccountGrant(db,userId,{plan,ends_at,reason=''},actor,n
       SELECT id,?,?,?,? FROM user WHERE id=?
       ON CONFLICT(user_id) DO UPDATE SET plan=excluded.plan,started_at=excluded.started_at,ends_at=excluded.ends_at,updated_by=excluded.updated_by`)
       .bind(plan,now,ends_at,actor,userId);
-  // Capture the previous eligibility interval before changing the grant and
-  // the new one afterward, in the same transaction as the audit.
-  const [,logged]=await db.batch([retentionStatement(db,userId,now),audit,write,retentionStatement(db,userId,now)]);
-  // Audit is the second statement, and only existing accounts can be mutated.
+  // The grant and audit are committed atomically. Entitlement loss does not delete data.
+  const [logged]=await db.batch([audit,write]);
+  // Only existing accounts can be mutated.
   return logged.meta.changes===1;
 }
 

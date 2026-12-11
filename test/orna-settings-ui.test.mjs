@@ -11,7 +11,7 @@ async function setup({capabilities,usage,usageStatus=200}={}){
   const mode={get value(){return radios.find(r=>r.checked)?.value||'';}};
   const local={checked:false},online={checked:false},preference={value:'source'};
   const form={elements:{sync_mode:mode,sync_local_pdfs:local,store_online_pdfs:online,online_pdf_preference:preference},querySelectorAll:()=>radios};
-  const nodes=Object.fromEntries(['online-pdf-preference','sync-options','pdf-storage-options','sync-save','sync-retry','sync-message','pdf-privacy','sync-panel','sync-confirm','sync-confirm-title','sync-confirm-copy','sync-confirm-warning','sync-confirm-extra','sync-confirm-action','sync-confirm-cancel','local-pdf-entitlement','online-pdf-entitlement','cloud-entitlement','cloud-usage','cloud-plan','cloud-usage-message','cloud-usage-metrics','cloud-retained','cloud-retained-deadline','cloud-storage','cloud-storage-value','cloud-storage-note','cloud-records','cloud-records-value','cloud-records-note'].map(id=>[id,{dataset:{},classList:{classes:new Set(),toggle(name,on){if(on)this.classes.add(name);else this.classes.delete(name);},contains(name){return this.classes.has(name);}},setAttribute(name,value){this[name]=String(value);},removeAttribute(name){delete this[name];}}]));
+  const nodes=Object.fromEntries(['online-pdf-preference','sync-options','pdf-storage-options','sync-save','sync-retry','sync-message','pdf-privacy','sync-panel','sync-confirm','sync-confirm-title','sync-confirm-copy','sync-confirm-warning','sync-confirm-extra','sync-confirm-action','sync-confirm-cancel','local-pdf-entitlement','online-pdf-entitlement','cloud-entitlement','cloud-usage','cloud-plan','cloud-usage-message','cloud-usage-metrics','cloud-retained','cloud-retained-note','cloud-storage','cloud-storage-value','cloud-storage-note','cloud-records','cloud-records-value','cloud-records-note'].map(id=>[id,{dataset:{},classList:{classes:new Set(),toggle(name,on){if(on)this.classes.add(name);else this.classes.delete(name);},contains(name){return this.classes.has(name);}},setAttribute(name,value){this[name]=String(value);},removeAttribute(name){delete this[name];}}]));
   nodes['sync-form']=form;
   const storageCard={hidden:false};
   nodes['pdf-storage-options'].closest=selector=>{assert.equal(selector,'.settings-card');return storageCard;};
@@ -176,7 +176,7 @@ test('Free shows retained values and unavailable meters, and keeps both locked P
   assert.equal(ui.nodes['cloud-retained'].hidden,false);
   assert.equal(ui.nodes['cloud-storage-value'].textContent,'0.22 GB');
   assert.equal(ui.nodes['cloud-records-value'].textContent,'8');
-  assert.match(ui.nodes['cloud-retained-deadline'].textContent,/Retained until/);
+  assert.match(ui.nodes['cloud-retained-note'].textContent,/Your cloud data is retained/);
   ui.select('orna_cloud');
   assert.equal(ui.posts.length,0);
 });

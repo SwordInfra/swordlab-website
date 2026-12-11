@@ -440,7 +440,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.notEqual((await request('/api/auth/sign-in/email',{email:credentials.email,password:newPassword})).status,200);
     assert.equal((await request('/api/auth/sign-in/email',{email:credentials.email,password:finalPassword})).status,200);
     // Apply the new-registration-only migration after exercising legacy accounts.
-    const autoTrialSql=(await Promise.all(['0031_orna_automatic_trial.sql','0036_orna_trial_retention_deadline.sql'].map(file=>readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')))).join('\n').replace(/^--.*$/gm,'');
+    const autoTrialSql=(await Promise.all(['0031_orna_automatic_trial.sql','0036_orna_trial_retention_deadline.sql','0037_orna_disable_retention_scheduling.sql'].map(file=>readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')))).join('\n').replace(/^--.*$/gm,'');
     for(const stmt of autoTrialSql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
     const secondRegistration=await request('/api/auth/sign-up/email',{name:'Second Reader',email:'second@example.test',password:credentials.password,turnstileToken:'valid'});
     assert.equal(secondRegistration.status,200,await secondRegistration.clone().text());
@@ -451,7 +451,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await worker.fetch(new Request(secondVerification),env,ctx)).status,302);
     const autoTrial=await db.prepare('SELECT * FROM orna_trials WHERE user_id=?').bind(secondAccount.id).first();
     assert.equal(autoTrial.ends_at-autoTrial.started_at,604800000);
-    assert.equal((await db.prepare('SELECT eligible_until FROM orna_cloud_retention WHERE user_id=?').bind(secondAccount.id).first()).eligible_until,autoTrial.ends_at);
+    assert.equal(await db.prepare('SELECT * FROM orna_cloud_retention WHERE user_id=?').bind(secondAccount.id).first(),null);
     await Promise.all(tasks);
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_trials').first()).n,1);
 

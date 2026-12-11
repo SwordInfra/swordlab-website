@@ -71,7 +71,8 @@ export async function testConsoleLayout(browser,url){
         await page.reload();await page.locator('#cloud-retained').waitFor();
         assert.ok(await page.locator('#cloud-usage-metrics').isVisible());
         assert.ok(await page.locator('#cloud-entitlement').isVisible());
-        assert.ok(await page.locator('#cloud-retained-deadline').isVisible());
+        assert.ok(await page.locator('#cloud-retained-note').isVisible());
+        assert.equal(await page.locator('#cloud-retained-deadline').count(),0);
         assert.ok(await page.locator('#pdf-storage-options').isVisible());
         assert.equal(await page.locator('#cloud-storage-value').innerText(),'0.22 GB');
         assert.equal(await page.locator('#cloud-records-value').innerText(),'8');

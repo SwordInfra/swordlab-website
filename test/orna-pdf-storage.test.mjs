@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import worker from '../src/index.mjs';
 import {setAccountGrant} from '../src/products/orna/billing.mjs';
-import {retentionStatement,CLOUD_RETENTION_MS} from '../src/products/orna/cloud-retention.mjs';
+const LEGACY_RETENTION_MS=60*86400000;
 import {digest} from '../src/shared/auth/extension.mjs';
 
 for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive: consent, ownership, original bytes, rename, range, delete',async()=>{
@@ -231,11 +231,10 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     assert.equal((await progressRequest(db,'a','push',{changes:[freeChange]},Date.now(),true)).status,409);
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM orna_progress WHERE user_id='a'").first()).n,0);
     assert.equal(await setSettings(db,'a',{sync_mode:'orna_cloud'},Date.now(),true),null);
-    await db.prepare('INSERT INTO orna_cloud_retention(user_id,records_delete_at,lost_at,checked_at) VALUES (?,?,?,?)').bind('a',lostAt+CLOUD_RETENTION_MS,lostAt,lostAt).run();
+    await db.prepare('INSERT INTO orna_cloud_retention(user_id,records_delete_at,lost_at,checked_at) VALUES (?,?,?,?)').bind('a',lostAt+LEGACY_RETENTION_MS,lostAt,lostAt).run();
     await denied();
     const renewedAt=Date.now();
     await db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES (?,'plus','active',?,?,0,?)").bind('a',renewedAt-1000,renewedAt+86400000,renewedAt).run();
-    await retentionStatement(db,'a',renewedAt).run();
     assert.deepEqual(await (await lib('list',{after:0})).json(),retainedCatalog);
     if(local){
       for(const who of ['a','d']){
@@ -275,16 +274,15 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     assert.equal(await (await request(path+'/content','GET',undefined,'d')).text(),pdf);
     assert.equal((await worker.fetch(new Request(deviceUrl),env,{})).status,200);
     assert.deepEqual(Buffer.from(await (await request(coverPath)).arrayBuffer()),jpeg);
-    const past=Date.now()-CLOUD_RETENTION_MS-1000;
+    const past=Date.now()-365*86400000;
     await db.batch([
       db.prepare("DELETE FROM orna_subscriptions WHERE user_id='a'"),
-      db.prepare("UPDATE orna_cloud_retention SET eligible_until=NULL,records_delete_at=?,lost_at=?,checked_at=? WHERE user_id='a'").bind(past+CLOUD_RETENTION_MS,past,past)
+      db.prepare("UPDATE orna_cloud_retention SET eligible_until=NULL,records_delete_at=?,lost_at=?,checked_at=? WHERE user_id='a'").bind(past+LEGACY_RETENTION_MS,past,past)
     ]);
     // Exact deadline enforcement does not depend on cron.
     await denied();
-    await retentionStatement(db,'a',Date.now()).run();
     const expiry=await db.prepare("SELECT records_delete_at FROM orna_cloud_retention WHERE user_id='a'").first();
-    assert.equal(expiry.records_delete_at,past+CLOUD_RETENTION_MS);
+    assert.equal(expiry.records_delete_at,past+LEGACY_RETENTION_MS);
     // A late Pro grant restores access to the surviving catalog and objects.
     await setAccountGrant(db,'a',{plan:'pro',ends_at:Date.now()+86400000},'fixture');
     for(const who of ['a','d']){
@@ -292,7 +290,7 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
       assert.equal(config.sync_mode,'orna_cloud');
       assert.equal(config.fresh_library_required,undefined);
     }
-    assert.equal((await db.prepare("SELECT records_delete_at FROM orna_cloud_retention WHERE user_id='a'").first()).records_delete_at,null);
+    assert.equal((await db.prepare("SELECT records_delete_at FROM orna_cloud_retention WHERE user_id='a'").first()).records_delete_at,past+LEGACY_RETENTION_MS);
     assert.equal((await lib('list',{after:0})).status,200);
     assert.equal(await (await request(path+'/content','GET',undefined,'d')).text(),pdf);
     assert.deepEqual(Buffer.from(await (await request(coverPath)).arrayBuffer()),jpeg);

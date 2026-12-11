@@ -137,13 +137,11 @@ Current cloud entitlement is checked in the D1 read/write
 transaction as well as at the API boundary. A denied write cannot advance the
 library cursor, commit a PDF or cover, or modify cloud settings.
 
-A missing retention journal does not grant cloud access. A previously
-unclassified Free account's existing cloud data and settings remain intact;
-this phase does not invent a retroactive 60-day retention deadline. Historical
-data correction is owner-managed, not an automated migration. Accounts with a
-recorded entitlement loss retain the previously approved 60-day policy.
-Re-entitlement restores access to remaining live records with the same saved settings, even after 60 days. No physical deletion, historical backfill or checkout release is introduced here. With both flags off, existing behavior is unchanged.
-
+Cloud access depends on current entitlement, not a retention journal.
+A Free account's existing cloud data and settings remain intact. Restoring
+an eligible entitlement allows access to existing records according to
+the current plan and sync settings, regardless of the length of the lapse.
+With both flags off, legacy access behavior is unchanged.
 
 ### PDF storage quota (phase 4)
 
@@ -190,8 +188,7 @@ period. Intervals are half-open (start inclusive, end exclusive). Cancellation
 scheduled at period end keeps the subscription active through the paid period.
 Pending, canceled or past_due snapshots do not independently grant paid access.
 An active administrator grant can raise the resulting plan; it cannot reduce paid or trial access. Absent/expired state resolves Free. Malformed state returns an error, never a
-paid grant. The approved retention policy is 60 days after continuous loss
-of Cloud Sync entitlement. Historical data correction is owner-managed. Keep checkout/trial disabled
+paid grant. Loss of Cloud Sync entitlement does not delete cloud data. Historical data correction is owner-managed. Keep checkout/trial disabled
 until final launch acceptance.
 
 ## Read-only API v1
@@ -227,10 +224,9 @@ administrator grants retain their precedence.
   or account_ineligible). Routes remain unavailable while commercialization is off.
 
 Expiry uses the server clock and the exact end timestamp. With no other active
-entitlement the account returns to Free; retained cloud data follows the
-60-day retention policy. The 0031 migration must be applied before release;
-it marks only new accounts and seeds the retention journal when verified.
-The verification trigger clears the scheduled cleanup deadline when it creates a valid trial (migration 0036).
+entitlement the account returns to Free, without deleting cloud data.
+Migration 0031 marks only new accounts. Migration 0037 removes retention
+journal maintenance from the verification trigger without changing trial creation.
 
 ## Console usage
 
@@ -266,44 +262,24 @@ for the provider decision, migration 0014, trusted adapter contract and
 remaining sandbox acceptance. No public payment route is registered yet.
 
 
-## Cloud retention deadline (#198, phase 1)
+## Cloud data retention (#198)
 
-A valid paid Plus/Pro period, trial, or complimentary grant protects the
-library regardless of Sync Off. The nullable account-level
-`records_delete_at` is only a scheduled cleanup date, never an access gate.
+Cloud Sync entitlement controls access, not data lifetime. Subscription loss,
+trial expiry, complimentary grant expiry/revocation and Sync Off do not
+schedule or trigger deletion of existing cloud data. Restoring eligibility
+at any later time allows access subject to the current plan and sync settings.
 
-* Grant, renewal and extension leave the deletion date NULL. The observed
-  grant end (`eligible_until`) and ordering timestamp (`checked_at`) support
-  natural expiry reconciliation; neither authorizes deletion.
-* Confirmed continuous entitlement loss sets the actual loss time plus 60
-  UTC days. Repeated inactive observations preserve the date; uncertainty
-  during a still-valid pending/past-due paid period delays scheduling.
-* Restoration clears the date regardless of how many days elapsed. Current
-  grants authorize access to all surviving live records even if clearing a
-  stale date fails. No new dataset epoch, archive or fresh-library prompt
-  is generated.
-* The scheduled worker only reconciles retention state in this phase. No
-  additional physical data deletion is enabled. A missing or late
-  scheduling event can retain data longer, never authorize destruction.
+Normal user-initiated record deletion and orphan PDF/cover garbage collection
+remain unchanged. Explicit account-scoped cloud erasure is tracked separately
+in #201. Device-local records are unaffected by entitlement loss.
 
-Apply migrations 0035 and 0036 before deploying the new Worker. 0035 is
-additive; legacy columns and existing epoch tokens remain for compatibility
-with deployed Workers/clients. The new runtime does not use lost_at or
-expired_at to make retention/access decisions. The legacy CHECK requires a
-derived loss timestamp until a subsequent contract migration. Existing
-historical archives are unchanged, not automatically restored or deleted.
-Do not remove legacy tokens until client compatibility is verified.
-Do not roll back across this change without reviewing retention state;
-old Workers implement irreversible expiry.
-
-The cleanup implementation must use bounded D1 detachment and the existing
-immutable R2 object journals/GC. Every destructive batch must recheck the
-current authoritative absence of a grant and the same due date in the
-transaction. Preserve device-local records: ordinary remote tombstones
-delete local records, so they cannot simply be reused for retention purge.
-Review the client reset/reconciliation contract and legacy archives before
-enabling physical cleanup. Production deletion requires separately
-approved dry-run evidence.
+Apply migrations 0035, 0036 and 0037 in order before deploying this Worker.
+Migration 0037 only replaces the trial verification trigger. Existing retention
+rows, deadlines, archives and epoch tokens remain untouched; the Worker does
+not read deletion dates or write the retention journal, and no retention
+reconciliation task runs. Retiring old schema, restoring historical archives
+and validating legacy client contracts are tracked in #211 and Orna #248.
+Do not roll back to an implementation that rotates or expires libraries.
 
 ### Extension billing discovery
 

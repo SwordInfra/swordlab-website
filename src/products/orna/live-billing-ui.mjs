@@ -135,5 +135,5 @@ export async function getCloudUsage(db,userId,now=Date.now()){
   const [usage,view,access]=await Promise.all([getBillingUsage(db,userId,now),getEntitlements(db,userId,now),cloudAccess(db,userId,now)]);
   return {storage_bytes:usage.storage_bytes,synced_records:usage.synced_records,
     effective_plan:view.effective_plan,limits:view.entitlements.limits,capabilities:view.entitlements.capabilities,
-    retention:access.state==='retained'?{state:access.state,deadline:access.deadline}:{state:access.state}};
+    retention:{state:access.allowed?'eligible':(usage.storage_bytes>0||usage.synced_records>0||access.state==='retained')?'retained':'unentitled'}};
 }

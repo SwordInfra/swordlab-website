@@ -5,7 +5,7 @@ const form=$('sync-form'), options=$('sync-options'), storage=$('pdf-storage-opt
 const dialog=$('sync-confirm');
 let current=null,loading=false,saving=false,uncertain=false,version=null,acceptedMode=null,pendingMode=null,disableVersion=null,stale=false;
 const path='/api/products/orna/settings';
-let availableModes=new Set(), cloudUsage=null,settingsCapabilities=null,freshLibraryRequired=false;
+let availableModes=new Set(), cloudUsage=null,settingsCapabilities=null;
 const validMode=mode=>['off','orna_cloud'].includes(mode);
 function signIn(){location.replace('/account/?product=orna');}
 let messageTimer=null;
@@ -42,7 +42,7 @@ async function request(body){
   return value;
 }
 function render(value){
-  settingsCapabilities=value.capabilities??null;freshLibraryRequired=value.fresh_library_required===true;
+  settingsCapabilities=value.capabilities??null;
   current=preferences(value);version=value.updated_at;acceptedMode=current.sync_mode;disableVersion=null;
   availableModes=new Set(value.providers?.filter(p=>p.available).map(p=>p.mode)||[]);
   for(const input of form.querySelectorAll('input[type=radio]')){
@@ -79,7 +79,7 @@ function metric(id,value,limit,unit){
   else setCopy(note,unit==='GB'?'{0} GB remaining':'{0} remaining',fmt(limit-value));
 }
 function renderUsage(value){
-  const {effective_plan:plan,limits,capabilities,storage_bytes:bytes,synced_records:records,retention}=value;
+  const {effective_plan:plan,limits,capabilities,storage_bytes:bytes,synced_records:records}=value;
   if(!['free','plus','pro'].includes(plan)||!limits||!capabilities||!Number.isSafeInteger(bytes)||bytes<0||!Number.isSafeInteger(records)||records<0||
     !Number.isSafeInteger(limits.storage_bytes)||limits.storage_bytes<0||!(limits.synced_records===null||Number.isSafeInteger(limits.synced_records)&&limits.synced_records>=0))throw Error('Invalid usage');
   cloudUsage=value;refresh();
@@ -88,12 +88,9 @@ function renderUsage(value){
   $('cloud-usage-message').hidden=plan!=='free';
   if(plan==='free')setCopy($('cloud-usage-message'),'Your plan does not include Cloud Sync.');
   $('cloud-usage-metrics').hidden=false;
-  const retained=plan==='free'&&retention?.state==='retained'&&(bytes>0||records>0);
+  const retained=plan==='free'&&(bytes>0||records>0);
   $('cloud-retained').hidden=!retained;
-  if(retained){
-    const deadline=$('cloud-retained-deadline');deadline.hidden=!Number.isSafeInteger(retention.deadline);
-    if(!deadline.hidden)setCopy(deadline,'Retained until {0}',new Intl.DateTimeFormat(globalThis.SwordLabI18n?.locale||document.documentElement.lang||'en',{dateStyle:'medium'}).format(retention.deadline));
-  }
+  if(retained)setCopy($('cloud-retained-note'),'Your cloud data is retained. An eligible plan restores access.');
   metric('storage',bytes,limits.storage_bytes,'GB');metric('records',records,limits.synced_records,'');
 }
 async function loadUsage(){
@@ -125,12 +122,12 @@ async function autosave(){
     // Never render a stale response over newer local selections.
     while(uncertain||!equal(current,selection())){
       const selected=selection();
-      const body=selected.sync_mode==='off'?{...selected,confirm_disable:true,expected_updated_at:disableVersion}:{...selected,expected_updated_at:version,...(freshLibraryRequired?{confirm_fresh_library:true}:{})};
+      const body=selected.sync_mode==='off'?{...selected,confirm_disable:true,expected_updated_at:disableVersion}:{...selected,expected_updated_at:version};
       const value=await request(body);
       if(!value)return;
       const confirmed=preferences(value);
       if(!equal(confirmed,selected))throw Error('Settings not confirmed');
-      current=confirmed;version=value.updated_at;freshLibraryRequired=value.fresh_library_required===true;settingsCapabilities=value.capabilities??settingsCapabilities;uncertain=false;
+      current=confirmed;version=value.updated_at;settingsCapabilities=value.capabilities??settingsCapabilities;uncertain=false;
     }
     say('Changes saved.','success');if(settingsCapabilities)void loadUsage();
   }catch(error){
@@ -146,7 +143,7 @@ function confirmMode(mode){
   const disabling=mode==='off';
   setCopy($('sync-confirm-title'),disabling?'Disable Cloud Sync?':'Enable Orna Cloud?');
   setCopy($('sync-confirm-copy'),disabling?'Cloud synchronization will stop across all your devices.':'Your reading progress and authorized library data will be synchronized with Orna Cloud across your devices.');
-  setCopy($('sync-confirm-warning'),disabling?'Your cloud and local data will be retained. You can turn Cloud Sync back on to resume synchronization.':freshLibraryRequired?'Your previous cloud library has expired. A new cloud library will be created; your local records will be preserved.':'Your local records will be preserved.');
+  setCopy($('sync-confirm-warning'),disabling?'Your cloud and local data will be retained. You can turn Cloud Sync back on to resume synchronization.':'Your local records will be preserved.');
   const extra=$('sync-confirm-extra'),flags=selection();
   extra.hidden=disabling||!flags.sync_local_pdfs&&!flags.store_online_pdfs;
   setCopy(extra,'Your previously enabled PDF storage preferences will also apply when supported.');

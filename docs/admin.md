@@ -80,8 +80,7 @@ complimentary Plus or Pro grant. Select a calendar date; a new expiry is the nex
 is unchanged; a complimentary grant can only raise the resulting effective
 plan, never reduce an existing entitlement. Expiry is evaluated against
 server time and automatically falls back to any active subscription/trial or
-Free. Cloud retention includes the grant and preserves the existing 60-day
-policy. The commercialization release gate remains unchanged; Admin grant
+Free. Grant loss alone never deletes cloud data. The commercialization release gate remains unchanged; Admin grant
 management is accessible while public billing is disabled.
 
 Apply `0025_orna_admin_grants.sql` before deploying the Worker. The migration
