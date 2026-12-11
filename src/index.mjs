@@ -15,6 +15,7 @@ import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.
 import { libraryRequest } from './products/orna/library.mjs';
 import {commercializationEnabled,checkoutEnabled,cloudEntitlementsEnabled,isCommercialRoute,isPrelaunchPage,getEntitlements,getTrialStatus} from './products/orna/billing.mjs';
 import {reconcileCloudRetention,cloudAccess} from './products/orna/cloud-retention.mjs';
+import {runRetentionCleanup} from './products/orna/retention-cleanup.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice, admitExtension } from './shared/auth/extension.mjs';
 import {deviceManagementAsset} from './products/orna/device-ui.mjs';
@@ -426,8 +427,16 @@ async function handle(request,env,ctx) {
 }
 export default {async scheduled(_event,env,ctx){
   if(env.ORNA_STORAGE)ctx.waitUntil(Promise.all([collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE),collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE)]));
-  // Production only: track entitlement loss, never remove account data here.
-  if(cloudEntitlementsEnabled(env))ctx.waitUntil(reconcileCloudRetention(env.AUTH_DB).catch(()=>console.warn('cloud_retention_reconciliation_failed')));
+  // Reconcile the deadline as before. The optional probe only reads a
+  // bounded sample and logs aggregate counts. No scheduled destructive
+  // retention cleanup is reachable until the separate rollout is approved.
+  if(cloudEntitlementsEnabled(env))ctx.waitUntil((async()=>{
+    await reconcileCloudRetention(env.AUTH_DB);
+    if(env.ORNA_RETENTION_GC_DRY_RUN==='true'){
+      const report=await runRetentionCleanup(env.AUTH_DB,{dryRun:true});
+      console.log('cloud_retention_gc_dry_run',report);
+    }
+  })().catch(()=>console.warn('cloud_retention_reconciliation_failed')));
   ctx.waitUntil((async()=>{
     const results=await Promise.allSettled([processLiveEvents(env),scanLiveAdjustments(env),reconcileLiveSubscriptions(env)]);
     const warnings=['live_event_processing_failed','live_adjustment_scan_failed','live_subscription_reconciliation_failed'];

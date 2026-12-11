@@ -296,14 +296,47 @@ Do not remove legacy tokens until client compatibility is verified.
 Do not roll back across this change without reviewing retention state;
 old Workers implement irreversible expiry.
 
-The cleanup implementation must use bounded D1 detachment and the existing
-immutable R2 object journals/GC. Every destructive batch must recheck the
-current authoritative absence of a grant and the same due date in the
-transaction. Preserve device-local records: ordinary remote tombstones
-delete local records, so they cannot simply be reused for retention purge.
-Review the client reset/reconciliation contract and legacy archives before
-enabling physical cleanup. Production deletion requires separately
-approved dry-run evidence.
+## Bounded retention cleanup (#198, phase 2)
+
+The internal cleanup module processes at most eight accounts per default
+invocation and at most 80 library rows and 80 progress rows per account.
+It uses the existing indexed deadline, with no cleanup-job table, lease,
+persistent cursor, dataset rotation or new per-record flag. Every bounded
+D1 batch rechecks the exact deadline and current entitlement evidence in
+the same transaction as deletion. Recent grants, uncertain paid state,
+unprocessed provider observations and in-flight checkout/management
+operations defer deletion. An expired local active subscription is not
+sufficient evidence that payment failed. Nonterminal past-due snapshots
+require recent successful provider reconciliation. An unresolved account
+does not authorize deletion merely because the deadline has passed.
+
+Deleting a bounded set of catalog rows detaches their PDF and cover
+pointers through existing foreign keys and usage triggers. The immutable
+object journals remain intact until existing PDF/cover GC completes R2
+deletion. An interrupted R2 operation is retryable; a failed D1 batch rolls
+back the pointer detachment. The same deadline remains scheduled until the
+active records/progress are detached (and no legacy archive remains).
+Restoring an entitlement stops further batches even if clearing the
+deadline fails. Already detached data is not recoverable.
+
+Migration 0037 adds a partial index for unresolved payment event lookups.
+The Worker can optionally emit a bounded aggregate read-only sample
+with the deployment variable `ORNA_RETENTION_GC_DRY_RUN=true` (default
+unset). This runs after ordinary retention reconciliation in the existing
+hourly Cron. It reports sampled eligible accounts, library rows, progress
+rows and referenced bytes, not total production data or physical bytes
+deleted. Archive-only accounts are reported separately. There are no user
+IDs, record keys, PDF names or URLs in the report. The flag does not
+enable destructive cleanup. Existing unrelated object GC is unchanged.
+
+The destructive function is available only as an internal implementation
+and exercised by isolated tests; no production request or scheduled entry
+point invokes it. Before connecting it to Cron, verify provider-state
+freshness and client reconciliation (an ordinary sync tombstone would
+delete a device-local record, so retention must not emit such tombstones).
+Review migration of existing archives independently. No production
+destruction without separately approved dry-run evidence and compatibility
+acceptance.
 
 ### Extension billing discovery
 
