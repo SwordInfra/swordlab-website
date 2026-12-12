@@ -12,8 +12,10 @@ test('product console has one page heading and a single compact management link'
   assert.doesNotMatch(html,/console-identity|console-brand|console-label|Your products/);
   const css=await read('public/assets/account.css');
   assert.doesNotMatch(css,/\.console-(?:identity|brand|label)\b/);
+  assert.match(css,/\.console-heading\{[^}]*border-bottom:1px solid var\(--line\)/);
+  assert.match(html,/<span id="orna-product-status" class="product-status" hidden><\/span>/);
   assert.doesNotMatch(html,/Manage your SwordLab products in one place\.|Manage your reading experience and cloud synchronization\.|product-card-footer/);
-  assert.match(html,/<a class="product-card" href="\/console\/orna\/" aria-label="Manage Orna">[\s\S]*?Browser-native reading companion[\s\S]*?<span>Manage<\/span>[\s\S]*?<\/a>/);
+  assert.match(html,/<a class="product-card" href="\/console\/orna\/" aria-label="Manage Orna" id="orna-product-action">[\s\S]*?Browser-native reading companion[\s\S]*?<span id="orna-product-action-label">Manage<\/span>[\s\S]*?<\/a>/);
 });
 test('compact product console copy is translated in all supported locales',async()=>{
   const context={};

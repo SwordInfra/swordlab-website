@@ -217,3 +217,51 @@ matrix, old and new credentials, side-effect-free denial, paid and granted
 but unactivated identities, grandfathered paid accounts, activation and
 logout. The final release must confirm both 0040 migrations by their
 full filenames (they were merged concurrently), not numeric prefix alone.
+
+## Public admission and Console (#224)
+
+The studio homepage, Orna marketing/product page, navigation and installation
+CTA remain unchanged. SwordLab account signup retains the existing form,
+email verification and Turnstile; its duplicate signup eyebrow is removed.
+Legacy account-invitation gating is deliberately retained until #225
+coordinates the production cutover and sets open SwordLab registration.
+
+The dedicated Orna pages are:
+
+- `/products/orna/early-access/` — guest email + Turnstile or verified account
+  application; no account creation or activation is implicit.
+- `/products/orna/activate/` — invitation or open-mode product activation,
+  explicit confirmation, pending/expired/revoked/wrong-account recovery.
+- `/console/` — independent account console with state-aware Orna card and
+  management link only for activated members.
+- `/admin/account/waitlist/` — existing protected UI now calls
+  `/admin/api/orna/waitlist` and uses the product activation status.
+
+The email invitation template is unchanged. The invitation fragment is
+removed from the URL immediately; its token lives only in page memory.
+Account signup/login and verification use a fixed first-party product
+return path. An optional non-secret invitation hint provides wrong-account
+recovery; it never grants permission or identifies an applicant. Once
+verified, the account's email-bound eligibility is loaded from the API.
+Neither signup nor login auto-activates Orna. The server remains authoritative
+and the UI never assumes that a trial was granted simply because activation
+succeeded (historical subscription/trial records may suppress a new trial).
+
+Direct product settings, devices and subscription requests denied with
+`orna_activation_required` redirect to the first-party activation page.
+Recognized subscription and device intents resume through fixed allowlisted
+destinations. Extension authorization retains its original consent tab,
+offering activation in a separate tab before retrying consent. No token or
+arbitrary redirect is stored or passed through account signup.
+
+The UI stays staged: admission config/status are unavailable before the
+durable cutover, and the existing Console remains usable in that state.
+No migration, environment flag change, marketing copy or invitation email
+change is part of this PR. #225 owns opening registration, retiring the
+obsolete account-level invitation runtime/navigation and final rollout.
+
+Browser acceptance exercises all four locales at desktop/mobile widths,
+both themes, guest and verified applications, Console states, explicit
+activation, invalid/wrong-account invitations, verification return,
+open mode and product admin approval. Real email delivery and live
+production activation are intentionally reserved for #225.

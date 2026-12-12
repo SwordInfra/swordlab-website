@@ -14,6 +14,7 @@ export async function testProductConsole(browser,url){
       try{
         page.on('pageerror',error=>errors.push(error.message));
         await page.route('**/api/auth/get-session',route=>route.fulfill({json:{user:{id:'reader',email:'reader@example.test',emailVerified:true}}}));
+        await page.route('**/api/products/orna/admission/v1/config',route=>route.fulfill({status:404,json:{}}));
         await page.route('**/api/products/orna/retain/v1/initialize',route=>route.fulfill({json:{initialize:null}}));
         for(const width of [1440,375,320]){
           await page.setViewportSize({width,height:900});
@@ -23,6 +24,8 @@ export async function testProductConsole(browser,url){
           assert.equal(await page.locator('.console-identity,.console-brand,.console-label').count(),0);
           assert.equal(await page.title(),title+' — SwordLab');
           assert.equal(await page.locator('h1').innerText(),title);
+          assert.equal(await page.locator('.console-heading').evaluate(el=>getComputedStyle(el).borderBottomWidth),'1px');
+          assert.equal(await page.locator('.console-heading').evaluate(el=>getComputedStyle(el).borderBottomStyle),'solid');
           const card=page.locator('.product-card');
           assert.equal(await card.locator('.product-card-type').innerText(),slogan);
           assert.equal(await card.locator('.product-card-action').innerText(),action);

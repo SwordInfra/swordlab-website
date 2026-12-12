@@ -13,6 +13,14 @@ const unused=`consumed_at IS NULL AND NOT EXISTS(SELECT 1 FROM user u JOIN orna_
 const approved=`w.consumed_at IS NULL AND w.revoked_at IS NULL AND w.approved_at IS NOT NULL AND w.delivery='sent' AND w.expires_at>?`;
 
 export async function admissionMode(env){
+  // Existing production consoles now discover this API even before the
+  // staged migration. Only a completely absent, unconfigured foundation
+  // is a legacy deployment; partial schema/configuration fails closed.
+  if(env.ORNA_ADMISSION_MODE===undefined){
+    const tables=await env.AUTH_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('orna_membership_cutover','orna_memberships')").all();
+    if(!tables.results.length)return null;
+    if(tables.results.length!==2)throw Error('admission_unavailable');
+  }
   if(await ornaMembershipCutover(env.AUTH_DB)===null)return null;
   if(!['waitlist','open'].includes(env.ORNA_ADMISSION_MODE))throw Error('admission_unavailable');
   return env.ORNA_ADMISSION_MODE;

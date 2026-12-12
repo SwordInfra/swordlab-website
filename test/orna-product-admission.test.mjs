@@ -10,6 +10,10 @@ test('product admission is separate from identity and atomically consumes eligib
  const originalFetch=globalThis.fetch;
  try{
   const db=await mf.getD1Database('AUTH_DB');
+  const legacyEnv={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()};
+  const discover=()=>new Request('https://swordlab.dev/api/products/orna/admission/v1/config');
+  assert.equal((await worker.fetch(discover(),legacyEnv,{})).status,404);
+  assert.equal((await worker.fetch(discover(),{...legacyEnv,ORNA_ADMISSION_MODE:'waitlist'},{})).status,503);
   const migrate=async file=>{
    const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
    for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
@@ -39,12 +43,17 @@ test('product admission is separate from identity and atomically consumes eligib
   assert.equal((await apply(' Reader@Example.TEST ')).status,200);
   assert.equal((await apply('reader@example.test')).status,200);
   const password='admission-test-password-123';
-  async function register(email,ip){
+  async function register(email,ip,productIntent){
    const headers={'cf-connecting-ip':ip};
-   const signup=await req('/api/auth/sign-up/email',{name:'Reader',email,password,turnstileToken:'valid'},headers);
+   const signup=await req('/api/auth/sign-up/email',{name:'Reader',email,password,turnstileToken:'valid',...(productIntent?{productIntent,invited:true}:{}),callbackURL:'https://evil.test/'},headers);
    assert.equal(signup.status,200,await signup.clone().text());
    const message=messages.filter(m=>m.to===email&&m.subject==='Welcome to SwordLab — verify your email').at(-1);
-   assert.equal((await worker.fetch(new Request(message.text.match(/https:\/\/[^\s]+/)[0]),env,{waitUntil:p=>tasks.push(p)})).status,302);
+   const link=new URL(message.text.match(/https:\/\/[^\s]+/)[0]);
+   const callback='/account/?verified=1'+(productIntent==='orna_activation'?'&product=orna&view=activation&invited=1':'');
+   assert.equal(new URL(link.searchParams.get('callbackURL'),origin).href,origin+callback);
+   const verified=await worker.fetch(new Request(link),env,{waitUntil:p=>tasks.push(p)});
+   assert.equal(verified.status,302);
+   assert.equal(new URL(verified.headers.get('location'),origin).href,origin+callback);
    await Promise.all(tasks);
    const login=await req('/api/auth/sign-in/email',{email,password},headers);
    assert.equal(login.status,200,await login.clone().text());
@@ -52,8 +61,8 @@ test('product admission is separate from identity and atomically consumes eligib
    const {user}=await (await req('/api/auth/get-session',undefined,{cookie})).json();
    return {cookie,id:user.id};
   }
-  const reader=await register('reader@example.test','198.51.100.11');
-  const other=await register('other@example.test','198.51.100.12');
+  const reader=await register('reader@example.test','198.51.100.11','orna_activation');
+  const other=await register('other@example.test','198.51.100.12','https://evil.test/');
   const trials=async()=>(await db.prepare('SELECT COUNT(*) AS n FROM orna_trials').first()).n;
   assert.equal(await trials(),0);
   assert.equal((await req(base+'/status',undefined,reader)).status,200);
