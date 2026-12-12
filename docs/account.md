@@ -58,6 +58,45 @@ During the approved closed beta, existing and newly invited verified users
 may use the normal production billing flow, not a separate testing checkout. Setting `ACCOUNT_INVITE_ONLY=false`
 restores open registration; this is an explicit release decision.
 
+## Early Access waitlist (staged backend)
+
+Apply additive AUTH_DB migration `0038_account_waitlist.sql` before enabling
+the new mode. The existing production invitation-only configuration remains
+unchanged in this phase. **Do not set `ACCOUNT_REGISTRATION_MODE=waitlist`
+until the public and admin UI cutover is deployed and tested.** Unsetting this
+new variable restores the previous registration configuration without deleting
+waitlist records or existing accounts.
+
+In waitlist mode:
+
+- `POST /api/account/waitlist` accepts `{email,turnstileToken}` from the same
+  origin. Turnstile is verified server-side; 10 successful challenge attempts
+  per client IP per hour are allowed. Rate keys are derived using the auth
+  secret and expired counters are pruned hourly. Duplicate submissions and
+  existing accounts receive the same success response, without creating users
+  or starting trials.
+- `GET /admin/api/account/waitlist` supports `page`, `limit`, `search` and
+  `status`. The same Access JWT and origin protections as existing admin
+  APIs apply. `POST` accepts `{action:"add",email}` or
+  `{action:"approve"|"resend"|"revoke",ids:[...]}` (up to 20 IDs).
+  Results are per entry; failed deliveries can be retried. Resending rotates
+  the old link; links expire after seven days. The admin list never exposes
+  plaintext tokens. Revocation and resend reject in-flight signup claims.
+- Signup requires `waitlistToken` plus the matching normalized email; the
+  old invitation code is not accepted in this mode. A short atomic claim
+  prevents concurrent redemption. The claim is released after the auth
+  request; existing accounts cannot redeem again and may use the standard
+  verification resend or recovery flow. Email verification and the automatic
+  trial remain unchanged.
+- The approved invitation uses the shared account email template. The link
+  carries a secret token; the cutover UI must remove it from the address bar
+  and prevent referrer leakage, preserve it only for the current signup flow,
+  and never include it in telemetry or logs.
+
+The remaining UI, public launch/open mode configuration, old-code removal
+and CI workflow cutover are tracked in
+[#215](https://github.com/SwordInfra/swordlab-website/issues/215).
+
 ## Profile settings
 
 Verified users open `/account/?view=profile` to edit their display name (the
