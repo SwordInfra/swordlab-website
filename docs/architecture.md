@@ -58,6 +58,6 @@ The shared auth module and migrations are implemented. Orna Cloud progress is a 
 
 ## First product: Orna
 
-The browser extension remains a separate client repository. Its current version stores reading records locally and supports manual backup and restore. Its product page and published privacy policy must reflect that behavior; do not advertise cloud synchronization as available until it is implemented.
+The browser extension remains a separate client repository. Its current version stores reading records locally and optionally synchronizes them through Orna Cloud. Manual local backup and import are retired; the Console Data Management page provides owner-authorized export of retained cloud reading metadata, excluding PDF and cover bytes.
 
 Future backend work may add optional account-based synchronization for records, categories, reading progress and covers. The specific data model, sync protocol, authorization and privacy changes require their own design and PRs.

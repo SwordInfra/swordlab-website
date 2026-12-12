@@ -13,7 +13,7 @@ catalog rows, credentials, device identifiers or billing data. It may include
 private URLs and local PDF source paths previously synced to Cloud, so handle the
 file as personal data. There is no import/restore action. Existing privacy contact
 channels remain available for broader data requests. Orna #263 removes manual
-local backup/import after this export is available; Cloud Sync remains optional.
+local backup/import now that this export is available and verified in production; Cloud Sync remains optional.
 Local-only data cannot be recovered after browser storage loss once that change
 is released.
 
