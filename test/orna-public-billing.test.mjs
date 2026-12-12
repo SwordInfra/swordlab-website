@@ -56,8 +56,11 @@ test('Paddle review documents are real public pages linked from pricing and prod
   assert.match(terms,/Merchant of Record/);
   assert.match(terms,/https:\/\/www\.paddle\.com\/legal\/buyer-terms/);
   assert.match(terms,/end of the current billing period/);
-  assert.match(terms,/60 continuous days/);
-  assert.match(await read('privacy/index.html'),/60 continuous days/);
+  for(const policy of [terms,await read('privacy/index.html'),await read('privacy/en/index.html')]){
+    assert.match(policy,/Losing Cloud Sync entitlement restricts access but does not by itself delete (?:existing )?cloud data/);
+    assert.match(policy,/Restoring an eligible entitlement restores access to remaining cloud data subject to your plan and sync settings/);
+    assert.doesNotMatch(policy,/60 (?:continuous )?days|eligible for deletion|pending deletion/i);
+  }
   const refunds=await read('refund-policy/index.html');
   assert.match(refunds,/https:\/\/www\.paddle\.com\/legal\/refund-policy/);
   assert.match(refunds,/https:\/\/paddle\.net/);
