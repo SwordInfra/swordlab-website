@@ -4,16 +4,16 @@ const message=document.getElementById('console-message');
 const retry=document.getElementById('console-retry');
 const products=document.getElementById('console-products');
 let busy=false;
-const card=document.getElementById('orna-product-card'),status=document.getElementById('orna-product-status'),description=document.getElementById('orna-product-description'),action=document.getElementById('orna-product-action');
+const card=document.getElementById('orna-product-action'),status=document.getElementById('orna-product-status'),label=document.getElementById('orna-product-action-label');
 const base='/api/products/orna/admission/v1';
 const states={
- not_applied:['Not applied','Request Early Access and activate Orna when invited.','Join the waitlist','/products/orna/early-access/'],
- pending:['Awaiting approval','Your application is awaiting approval. Keep an eye on your inbox.','On the waitlist',null],
- approved:['Invited','Your access is ready. Activate Orna to get started.','Activate Orna','/products/orna/activate/'],
- activated:['Activated','Manage your reading experience and cloud synchronization.','Manage product','/console/orna/'],
- expired:['Invitation expired','Your invitation has expired. Contact SwordLab for a new one.','Contact SwordLab','mailto:contact@swordlab.dev'],
- revoked:['Invitation revoked','This invitation is no longer valid. Contact SwordLab.','Contact SwordLab','mailto:contact@swordlab.dev'],
- open:['Open access','Activate now to start using Orna.','Activate Orna','/products/orna/activate/']
+ not_applied:['Not applied','Join the waitlist','/products/orna/early-access/'],
+ pending:['Awaiting approval','On the waitlist',null],
+ approved:['Invited','Activate Orna','/products/orna/activate/'],
+ activated:['Activated','Manage','/console/orna/'],
+ expired:['Invitation expired','Contact SwordLab','mailto:contact@swordlab.dev'],
+ revoked:['Invitation revoked','Contact SwordLab','mailto:contact@swordlab.dev'],
+ open:['Open access','Activate Orna','/products/orna/activate/']
 };
 async function loadAdmission(){
  const config=await fetch(base+'/config',{credentials:'same-origin',cache:'no-store'});
@@ -30,14 +30,13 @@ function renderAdmission(value){
  if(!copy)throw Error('Unknown admission state');
  card.dataset.admissionState=state||'legacy';
  status.hidden=!value;status.dataset.status=state||'activated';
- setCopy(status,copy[0]);setCopy(description,copy[1]);setCopy(action,copy[2]);
- action.classList.toggle('primary',['approved','open'].includes(state));
- action.classList.toggle('disabled',!copy[3]);
- if(copy[3]){action.href=copy[3];action.removeAttribute('aria-disabled');}
- else{action.removeAttribute('href');action.setAttribute('aria-disabled','true');}
- action.removeAttribute('aria-label');
- if(!value||state==='activated')globalThis.SwordLabI18n?.bindAttribute(action,'aria-label','Manage Orna');
- card.querySelector('.product-card-footer svg').hidden=['approved','open'].includes(state)||!copy[3];
+ setCopy(status,copy[0]);setCopy(label,copy[1]);
+ if(copy[2]){card.href=copy[2];card.removeAttribute('aria-disabled');}
+ else{card.removeAttribute('href');card.setAttribute('aria-disabled','true');}
+ const accessibleName=!value||state==='activated'?'Manage Orna':copy[1];
+ if(globalThis.SwordLabI18n)globalThis.SwordLabI18n.bindAttribute(card,'aria-label',accessibleName);
+ else card.setAttribute('aria-label',accessibleName);
+ card.querySelector('.product-card-action svg').hidden=!copy[2];
  return !value||state==='activated';
 }
 async function load(){

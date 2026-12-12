@@ -13,15 +13,17 @@
     <nav aria-label="Console navigation"><a href="/console/" aria-current="page">Products</a><a href="/account/?view=profile">Account</a></nav>
   </div></header>
   <main class="product-console">
-    <div class="console-heading"><span class="account-kicker">SWORDLAB · CONSOLE</span><h1>Your products</h1><p>Manage your SwordLab products in one place.</p></div>
+    <div class="console-heading">
+      <div class="console-identity"><span class="console-brand">SwordLab</span><span class="console-label">Console</span></div>
+      <h1>Your products</h1>
+    </div>
     <p id="console-message" role="status" aria-live="polite">Loading products…</p>
     <button id="console-retry" class="secondary" type="button" hidden>Retry</button>
     <section id="console-products" class="product-grid" aria-label="Products" hidden>
-      <article id="orna-product-card" class="product-card">
-        <div class="product-card-header"><img src="/assets/orna.png" alt="" width="52" height="52"><div><h2>Orna</h2><span class="product-card-type">Browser-native reader</span></div></div>
-        <span id="orna-product-status" class="product-status" hidden></span><p id="orna-product-description">Manage your reading experience and cloud synchronization.</p>
-        <div class="product-card-footer"><a id="orna-product-action" href="/console/orna/" aria-label="Manage Orna">Manage product</a><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-      </article>
+      <a class="product-card" href="/console/orna/" aria-label="Manage Orna" id="orna-product-action">
+        <div class="product-card-header"><img src="/assets/orna.png" alt="" width="46" height="46"><div class="product-card-info"><h2>Orna</h2><span class="product-card-type">Browser-native reading companion</span><span id="orna-product-status" class="product-status" hidden></span></div></div>
+        <div class="product-card-action"><span id="orna-product-action-label">Manage</span><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      </a>
     </section>
   </main>
 <script src="/assets/site-i18n-page.js"></script></body>
