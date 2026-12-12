@@ -298,6 +298,7 @@ async function handle(request,env,ctx) {
       if(!env.EMAIL?.send)return error(503,'email_unavailable');
       let body;try{body=await readBody(request);}catch{return error(400,'invalid_request');}
       if(typeof body.email!=='string'||body.email.length>254)return error(400,'invalid_request');
+      const verificationCallback=body.productIntent==='orna_activation'?'/account/?verified=1&product=orna&view=activation'+(body.invited===true?'&invited=1':''):'/account/?verified=1';
       let waitlistClaim=null;
       if(endpoint==='sign-up/email'){
         if(!env.TURNSTILE_SECRET_KEY||!env.TURNSTILE_SITE_KEY)return error(503,'registration_unavailable');
@@ -309,9 +310,9 @@ async function handle(request,env,ctx) {
           if(!waitlistClaim)return error(403,'waitlist_required');
           body.email=waitlistClaim.email;
         }else if(inviteRequired(env)&&!await claimInvitation(env.AUTH_DB,body.inviteCode,body.email))return error(403,'invitation_required');
-        body={name:body.name.trim(),email:body.email,password:body.password,callbackURL:'/account/?verified=1'};
+        body={name:body.name.trim(),email:body.email,password:body.password,callbackURL:verificationCallback};
       }else{
-        body=endpoint==='send-verification-email'?{email:body.email,callbackURL:'/account/?verified=1'}:{email:body.email,redirectTo:origin+'/account/'};
+        body=endpoint==='send-verification-email'?{email:body.email,callbackURL:verificationCallback}:{email:body.email,redirectTo:origin+'/account/'};
       }
       const headers=new Headers(request.headers);headers.delete('content-length');
       // Better Auth can swallow verification/reset callback exceptions and return 200.

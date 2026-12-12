@@ -8,8 +8,9 @@ test('product console has a prominent identity and a single compact management l
   const html=await read('public/console/index.html');
   assert.match(html,/<div class="console-identity">[\s\S]*?<span class="console-brand">SwordLab<\/span>[\s\S]*?<span class="console-label">Console<\/span>/);
   assert.match(html,/<h1>Your products<\/h1>/);
+  assert.match(html,/<span id="orna-product-status" class="product-status" hidden><\/span>/);
   assert.doesNotMatch(html,/Manage your SwordLab products in one place\.|Manage your reading experience and cloud synchronization\.|product-card-footer/);
-  assert.match(html,/<a class="product-card" href="\/console\/orna\/" aria-label="Manage Orna">[\s\S]*?Browser-native reading companion[\s\S]*?<span>Manage<\/span>[\s\S]*?<\/a>/);
+  assert.match(html,/<a class="product-card" href="\/console\/orna\/" aria-label="Manage Orna" id="orna-product-action">[\s\S]*?Browser-native reading companion[\s\S]*?<span id="orna-product-action-label">Manage<\/span>[\s\S]*?<\/a>/);
 });
 test('compact product console copy is translated in all supported locales',async()=>{
   const context={};

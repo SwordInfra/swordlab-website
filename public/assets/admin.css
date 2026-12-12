@@ -136,7 +136,7 @@ html[data-theme="light"] .admin-plan-badge[data-source="trial"]{color:#245ba1;ba
 .waitlist-actions button{margin-right:6px;padding:6px 10px;font-size:12px}
 .waitlist-actions button:last-child{margin-right:0}
 .waitlist-empty{text-align:center;color:var(--muted);padding:32px!important}
-.waitlist-admin .invite-state[data-state="invited"],.waitlist-admin .invite-state[data-state="registered"]{color:var(--success)}
+.waitlist-admin .invite-state[data-state="invited"],.waitlist-admin .invite-state[data-state="activated"]{color:var(--success)}
 .waitlist-admin .invite-state[data-state="pending"]{color:var(--accent)}
 .waitlist-admin .invite-state[data-state="delivery_failed"]{color:var(--error)}
 #waitlist-status:empty{display:none}

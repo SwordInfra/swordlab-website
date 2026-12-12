@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id);
-const path='/admin/api/account/waitlist',limit=20;
+const path='/admin/api/orna/waitlist',limit=20;
 const content=$('waitlist-content'),rows=$('waitlist-rows'),status=$('waitlist-status'),retry=$('waitlist-retry'),selectAll=$('waitlist-select-all');
-const labels={pending:'等待审批',invited:'已邀请',registered:'已注册',delivery_failed:'发送失败',expired:'已过期',revoked:'已撤销',sending:'发送中'};
+const labels={pending:'等待审批',invited:'已邀请',activated:'已开通',delivery_failed:'发送失败',expired:'已过期',revoked:'已撤销',sending:'发送中'};
 const actions={approve:'审批',resend:'重发',revoke:'撤销'};
 let page=1,search='',filter='all',total=0,busy=false,entries=[];
 const selected=new Set();
@@ -41,7 +41,7 @@ function render(){
   const state=cell(tr,labels[e.status]||'未知');state.className='invite-state';state.dataset.state=e.status;
   cell(tr,date(e.requested_at));cell(tr,date(e.approved_at));cell(tr,date(e.expires_at));
   const action=cell(tr);action.className='waitlist-actions';
-  const available=canApprove(e)?['approve']:e.status==='registered'?[]:['resend','revoke'];
+  const available=canApprove(e)?['approve']:e.status==='activated'?[]:['resend','revoke'];
   for(const op of available){
    const button=document.createElement('button');button.type='button';button.dataset.rowAction=op;button.textContent=actions[op];button.onclick=()=>mutate(op,[e.id]);action.append(button);
   }
@@ -76,7 +76,7 @@ function report(action,result){
 }
 function mutate(action,ids){
  if(busy||!ids.length)return;
- const question=action==='approve'?'确定审批 '+ids.length+' 条申请并发送邀请邮件？':action==='resend'?'确定重发邀请？旧注册链接将失效。':'确定撤销注册资格？已注册账号不受影响。';
+ const question=action==='approve'?'确定审批 '+ids.length+' 条申请并发送邀请邮件？':action==='resend'?'确定重发邀请？旧注册链接将失效。':'确定撤销开通资格？已开通用户不受影响。';
  if(!confirm(question))return;
  void run(async()=>{const result=await api({action,ids});report(actions[action],result);await load();});
 }
