@@ -285,15 +285,20 @@ dataset epoch protocol and fresh-library settings option are removed; no
 historical data conversion or compatibility layer is needed.
 Existing entitlement, account, settings, revision and object checks remain.
 
-Production preflight for #211 on December 12, 2026 found zero archived
-datasets, zero archived rows and zero nonempty epochs. Recheck these
-conditions after applying 0037 and before releasing the independent
-Worker; stop if either condition changes. Do not restore or delete archives
-automatically. The current change does not drop any table or modify its data.
-Retire the schema only in a subsequent reviewed migration, after this Worker
-is deployed and current-version regression tests in Orna #248 have passed.
-Do not roll back to an implementation that depends on the retired tables
-after schema contraction, or to one that rotates or expires libraries.
+Three production read-only inventories for #211 on December 12, 2026
+found zero archived datasets, archived rows, nonempty epochs and loss/expiry
+deadlines. Migration 0040 removes the three obsolete retention/archive
+tables, after migration 0037 has disabled their last writer and the
+retention-independent Worker has been deployed. It refuses to proceed
+if any historical state or archive rows exist. The remaining inert entitlement
+journal rows are not used by the current runtime. No active reading records,
+settings, PDF/cover references or R2 objects are removed.
+
+Before applying 0040, verify the deployed Worker is independent of these
+tables, review a database recovery point and recheck production state.
+Apply pending migrations in order. If the guard fails, stop and investigate;
+do not bypass it. Do not roll back to an implementation that depends on the
+retired tables after schema contraction, or one that rotates or expires libraries.
 
 ### Extension billing discovery
 

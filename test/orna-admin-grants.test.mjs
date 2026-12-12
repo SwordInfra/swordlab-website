@@ -49,7 +49,7 @@ test('admin mutation validates origin, actor, target, expiry and preserves subsc
     assert.equal((await getEntitlements(db,'a')).effective_plan,'plus');
     assert.equal((await db.prepare("SELECT plan FROM orna_subscriptions WHERE user_id='a'").first()).plan,'plus');
     assert.equal((await update(body)).status,200);
-    assert.equal((await db.prepare("SELECT * FROM orna_cloud_retention WHERE user_id='a'").first()),null);
+    assert.equal(await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='orna_cloud_retention'").first(),null);
     assert.equal((await cloudAccess(db,'a',until+1000)).state,'retained');
     const audit=(await db.prepare('SELECT * FROM orna_admin_grant_audit WHERE user_id=? ORDER BY changed_at').bind('a').all()).results;
     assert.equal(audit.length,3);assert.equal(audit.filter(row=>row.reason==='').length,2);assert.ok(audit.some(row=>row.reason==='complimentary access'));assert.ok(audit.every(row=>row.actor==='admin-sub'));assert.ok(audit.some(row=>row.previous_plan==='pro'&&row.plan==='free'));
