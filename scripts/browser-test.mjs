@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {testInvitations} from './account-invitations-browser-test.mjs';
+import {testWaitlistAdmin} from './account-waitlist-browser-test.mjs';
 import {testPublicBilling} from './orna-public-billing-browser-test.mjs';
 import {testConsoleLayout} from './orna-console-layout-browser-test.mjs';
 import {testLiveBilling} from './orna-live-billing-browser-test.mjs';
@@ -777,6 +778,7 @@ try {
   }
   await testSiteLocales(browser,url);
   await testInvitations(browser,url);
+  await testWaitlistAdmin(browser,url);
   await testPublicBilling(browser,url);
   await testLiveBilling(browser,url);
   await testBillingStateMatrix(browser,url);

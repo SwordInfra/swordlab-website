@@ -115,3 +115,31 @@ html[data-theme="light"] .admin-plan-badge[data-source="trial"]{color:#245ba1;ba
 #invite-create select:focus-visible{outline:2px solid var(--accent)}
 .invite-hint{padding:0 20px 12px}
 .invite-admin #invite-days[hidden],.invite-admin #invite-test-hint[hidden]{display:none}
+
+/* Early Access waitlist */
+.admin-sidebar nav{display:grid;gap:6px}
+.waitlist-admin .admin-sidebar a:not([aria-current]),.admin-sidebar a[href="/admin/account/waitlist/"]:not([aria-current]){border-color:transparent;background:transparent;color:var(--muted)}
+.waitlist-admin [hidden]{display:none!important}
+.waitlist-add-panel{margin-bottom:18px}
+#waitlist-add,#waitlist-search,.waitlist-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%}
+#waitlist-add input,#waitlist-search input,#waitlist-search select,#waitlist-add button,#waitlist-search button,.waitlist-toolbar button{height:40px;box-sizing:border-box}
+#waitlist-search select{border:1px solid var(--line-strong);border-radius:7px;padding:8px 12px;font:inherit;background:var(--surface-raised);color:var(--ink)}
+#waitlist-search select:focus-visible{outline:2px solid var(--accent)}
+.admin-page button.waitlist-primary{background:var(--button);color:white;border-color:var(--button)}
+.waitlist-toolbar{padding:12px 20px;border-top:1px solid var(--line)}
+#waitlist-selected{margin-right:auto}
+.admin-page .waitlist-table{min-width:850px}
+.waitlist-table th:first-child,.waitlist-table td:first-child{width:42px;padding-right:4px}
+.waitlist-table input[type=checkbox]{width:16px;height:16px;padding:0;accent-color:var(--button);vertical-align:middle;cursor:pointer}
+.waitlist-email{max-width:240px;overflow-wrap:anywhere;font-weight:600}
+.waitlist-table td:not(.waitlist-email){white-space:nowrap}
+.waitlist-actions button{margin-right:6px;padding:6px 10px;font-size:12px}
+.waitlist-actions button:last-child{margin-right:0}
+.waitlist-empty{text-align:center;color:var(--muted);padding:32px!important}
+.waitlist-admin .invite-state[data-state="invited"],.waitlist-admin .invite-state[data-state="registered"]{color:var(--success)}
+.waitlist-admin .invite-state[data-state="pending"]{color:var(--accent)}
+.waitlist-admin .invite-state[data-state="delivery_failed"]{color:var(--error)}
+#waitlist-status:empty{display:none}
+#waitlist-status[data-tone="error"]{color:var(--error)}
+#waitlist-page{margin-right:auto}
+@media(max-width:500px){#waitlist-add input,#waitlist-search input{width:100%;flex-basis:100%}#waitlist-add button{flex:1}#waitlist-search select{flex:1;min-width:0}.waitlist-toolbar{padding:12px 16px}}

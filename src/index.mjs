@@ -1,4 +1,5 @@
 import {inviteRequired,claimInvitation,issueInvitation,listInvitations,revokeInvitation} from './shared/auth/invitations.mjs';
+import {waitlistEnabled,joinWaitlist,addAndInviteWaitlist,normalizeWaitlistEmail,validWaitlistEmail,allowWaitlistRequest,pruneWaitlistRate,listWaitlist,inviteWaitlist,revokeWaitlist,claimWaitlist,releaseWaitlistClaim} from './shared/auth/waitlist.mjs';
 import brandAssets,{fixturePage} from './brand-assets.mjs';
 import {crxInstallRelease} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
@@ -16,7 +17,7 @@ import { libraryRequest } from './products/orna/library.mjs';
 import {commercializationEnabled,checkoutEnabled,cloudEntitlementsEnabled,isCommercialRoute,isPrelaunchPage,getEntitlements,getTrialStatus} from './products/orna/billing.mjs';
 import {cloudAccess} from './products/orna/cloud-retention.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
-import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice, admitExtension } from './shared/auth/extension.mjs';
+import { digest, authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice, admitExtension } from './shared/auth/extension.mjs';
 import {deviceManagementAsset} from './products/orna/device-ui.mjs';
 import {deviceDescription,listOnlineSessions,removeOnlineSession} from './products/orna/online-leases.mjs';
 import {profilePatch,passwordPatch,PROFILE_BODY_LIMIT} from './shared/auth/profile.mjs';
@@ -130,7 +131,27 @@ async function handle(request,env,ctx) {
     if(!env.AUTH_DB||!config)return error(503,'admin_unavailable');
     const actor=await accessAllowed(request,config);
     if(!actor)return error(403,'access_required');
+    if(path==='/admin/api/account/waitlist'){
+      if(!waitlistEnabled(env))return error(404,'not_found');
+      try{
+        if(request.method==='GET')return json(await listWaitlist(env.AUTH_DB,{limit:Number(url.searchParams.get('limit')??50),page:Number(url.searchParams.get('page')??1),search:url.searchParams.get('search')??'',status:url.searchParams.get('status')??'all'}));
+        if(request.method!=='POST')return error(405,'method_not_allowed');
+        if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+        let input;try{input=await readBody(request,4096);}catch{return error(400,'invalid_request');}
+        if(input.action==='add'&&Object.keys(input).length===2)return json(await joinWaitlist(env.AUTH_DB,input.email));
+        if(input.action==='add_and_approve'&&Object.keys(input).length===2)return json({results:[await addAndInviteWaitlist(env,input.email,actor)]});
+        if(Object.keys(input).length!==2||!['approve','resend','revoke'].includes(input.action)||!Array.isArray(input.ids)||input.ids.length<1||input.ids.length>20||!input.ids.every(id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)))return error(400,'invalid_request');
+        const results=[];
+        for(const id of new Set(input.ids)){
+          try{
+            results.push(input.action==='revoke'?{id,status:await revokeWaitlist(env.AUTH_DB,id,actor)?'revoked':'unavailable'}:await inviteWaitlist(env,id,actor,{resend:input.action==='resend'}));
+          }catch{results.push({id,status:'unavailable'});}
+        }
+        return json({results});
+      }catch(e){return e.message==='invalid_waitlist'?error(400,'invalid_request'):error(503,'waitlist_unavailable');}
+    }
     if(path==='/admin/api/account/invitations'){
+      if(waitlistEnabled(env))return error(404,'not_found');
       try{
         if(request.method==='GET')return json(await listInvitations(env.AUTH_DB,Number(url.searchParams.get('limit')??50),Number(url.searchParams.get('page')??1)));
         if(request.method!=='POST')return error(405,'method_not_allowed');
@@ -171,10 +192,23 @@ async function handle(request,env,ctx) {
   // paths before touching account or storage bindings.
   if(path.startsWith('/api/products/orna/install/')||path.startsWith('/api/products/orna/download/'))return error(404,'not_found');
   const accountAvailable=!!(env.AUTH_DB&&env.BETTER_AUTH_SECRET?.length>=32);
-  if(path==='/api/account/config')return json({accountAvailable,registrationAvailable:!!(accountAvailable&&env.EMAIL?.send&&env.TURNSTILE_SECRET_KEY&&env.TURNSTILE_SITE_KEY),turnstileSiteKey:env.TURNSTILE_SITE_KEY||null,inviteRequired:inviteRequired(env)});
+  if(path==='/api/account/config')return json({accountAvailable,registrationAvailable:!!(accountAvailable&&env.EMAIL?.send&&env.TURNSTILE_SECRET_KEY&&env.TURNSTILE_SITE_KEY),turnstileSiteKey:env.TURNSTILE_SITE_KEY||null,inviteRequired:!waitlistEnabled(env)&&inviteRequired(env),...(waitlistEnabled(env)?{registrationMode:'waitlist'}:{})});
   if(!accountAvailable)return error(503,'account_unavailable');
   // Do not trust arbitrary Host headers for auth links. Preview requires an explicitly configured origin.
   if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
+  if(path==='/api/account/waitlist'){
+    if(!waitlistEnabled(env))return error(404,'not_found');
+    if(request.method!=='POST')return error(405,'method_not_allowed');
+    if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+    if(!env.TURNSTILE_SECRET_KEY||!env.TURNSTILE_SITE_KEY)return error(503,'registration_unavailable');
+    let input;try{input=await readBody(request,4096);}catch{return error(400,'invalid_request');}
+    if(!validWaitlistEmail(normalizeWaitlistEmail(input.email)))return error(400,'invalid_request');
+    const failure=await human(input.turnstileToken,env,request);
+    if(failure)return error(failure.status,failure.code);
+    const ip=request.headers.get('cf-connecting-ip')||'unknown';
+    if(!await allowWaitlistRequest(env.AUTH_DB,await digest(env.BETTER_AUTH_SECRET+':waitlist:'+ip)))return error(429,'rate_limited');
+    return json(await joinWaitlist(env.AUTH_DB,input.email));
+  }
   // Anonymous, read-only feature discovery for fresh installs. The commercial
   // route gate above denies discovery before launch, without any account lookup.
   if(path==='/api/products/orna/billing/v1/config')return request.method==='GET'?json({enabled:true}):error(405,'method_not_allowed');
@@ -198,12 +232,17 @@ async function handle(request,env,ctx) {
       if(!env.EMAIL?.send)return error(503,'email_unavailable');
       let body;try{body=await readBody(request);}catch{return error(400,'invalid_request');}
       if(typeof body.email!=='string'||body.email.length>254)return error(400,'invalid_request');
+      let waitlistClaim=null;
       if(endpoint==='sign-up/email'){
         if(!env.TURNSTILE_SECRET_KEY||!env.TURNSTILE_SITE_KEY)return error(503,'registration_unavailable');
         if(typeof body.name!=='string'||body.name.trim().length<2||body.name.trim().length>64||typeof body.password!=='string'||body.password.length<12||body.password.length>128)return error(400,'invalid_request');
         const failure=await human(body.turnstileToken,env,request);
         if(failure)return error(failure.status,failure.code);
-        if(inviteRequired(env)&&!await claimInvitation(env.AUTH_DB,body.inviteCode,body.email))return error(403,'invitation_required');
+        if(waitlistEnabled(env)){
+          waitlistClaim=await claimWaitlist(env.AUTH_DB,body.waitlistToken,body.email);
+          if(!waitlistClaim)return error(403,'waitlist_required');
+          body.email=waitlistClaim.email;
+        }else if(inviteRequired(env)&&!await claimInvitation(env.AUTH_DB,body.inviteCode,body.email))return error(403,'invitation_required');
         body={name:body.name.trim(),email:body.email,password:body.password,callbackURL:'/account/?verified=1'};
       }else{
         body=endpoint==='send-verification-email'?{email:body.email,callbackURL:'/account/?verified=1'}:{email:body.email,redirectTo:origin+'/account/'};
@@ -211,7 +250,9 @@ async function handle(request,env,ctx) {
       const headers=new Headers(request.headers);headers.delete('content-length');
       // Better Auth can swallow verification/reset callback exceptions and return 200.
       let emailFailed=false;
-      const result=await createAuth(env,origin,ctx,()=>{emailFailed=true;}).handler(new Request(request.url,{method:'POST',headers,body:JSON.stringify(body)}));
+      let result;
+      try{result=await createAuth(env,origin,ctx,()=>{emailFailed=true;}).handler(new Request(request.url,{method:'POST',headers,body:JSON.stringify(body)}));}
+      finally{if(waitlistClaim)await releaseWaitlistClaim(env.AUTH_DB,waitlistClaim);}
       if(result.status===429)return result;
       if(emailFailed||result.status>=500)return error(503,'email_unavailable');
       if(endpoint==='sign-up/email'&&!result.ok)return result;
@@ -424,6 +465,7 @@ async function handle(request,env,ctx) {
   return error(404,'not_found');
 }
 export default {async scheduled(_event,env,ctx){
+  if(waitlistEnabled(env)&&env.AUTH_DB)ctx.waitUntil(pruneWaitlistRate(env.AUTH_DB).catch(()=>console.warn('waitlist_rate_cleanup_failed')));
   if(env.ORNA_STORAGE)ctx.waitUntil(Promise.all([collectPdfGarbage(env.AUTH_DB,env.ORNA_STORAGE),collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE)]));
   ctx.waitUntil((async()=>{
     const results=await Promise.allSettled([processLiveEvents(env),scanLiveAdjustments(env),reconcileLiveSubscriptions(env)]);
