@@ -6,6 +6,7 @@ import {testInvitations} from './account-invitations-browser-test.mjs';
 import {testWaitlistAdmin} from './account-waitlist-browser-test.mjs';
 import {testPublicBilling} from './orna-public-billing-browser-test.mjs';
 import {testConsoleLayout} from './orna-console-layout-browser-test.mjs';
+import {testProductConsole} from './product-console-browser-test.mjs';
 import {testLiveBilling} from './orna-live-billing-browser-test.mjs';
 import {testBillingStateMatrix} from './orna-billing-state-browser-test.mjs';
 import {testSiteLocales} from './i18n-browser-test.mjs';
@@ -24,6 +25,7 @@ try {
   }
   await mkdir('artifacts',{recursive:true});
   browser = await chromium.launch({headless:true});
+  await testProductConsole(browser,url);
   for(const width of [1440,375]){
     const page=await browser.newPage({viewport:{width,height:900},colorScheme:width===1440?'dark':'light',locale:width===1440?'en-US':'zh-CN'});
     const users=Array.from({length:26},(_,i)=>({id:'user-'+i,name:i===0?'<script>Reader</script>':'Reader '+i,email:'reader'+i+'@example.test',email_verified:i%2===0,created_at:1796000000000,sync_mode:i===0?'orna_cloud':'off',cloud_record_count:i===0?6:0,web_record_count:i===0?4:0,online_pdf_record_count:i===0?2:0,local_pdf_record_count:0,progress_record_count:i===0?2:0,cloud_storage_bytes:i===0?1572864:i===2?1024:0,last_cloud_sync_at:i===0?1796000000000:null,effective_plan:i===0?'plus':'free',entitlement_source:i===0?'subscription':'free',subscription:i===0?{plan:'plus',active:true,period_end_at:Date.now()+86400000}:null,trial:{status:'not_started'},admin_grant:null}));
