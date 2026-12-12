@@ -58,7 +58,11 @@ During the approved closed beta, existing and newly invited verified users
 may use the normal production billing flow, not a separate testing checkout. Setting `ACCOUNT_INVITE_ONLY=false`
 restores open registration; this is an explicit release decision.
 
-## Early Access waitlist (staged backend)
+## Early Access waitlist (superseded staged backend)
+
+The account-level waitlist design below is superseded by [#215](https://github.com/SwordInfra/swordlab-website/issues/215).
+Do not enable it in production. See the [Orna product membership architecture](orna-membership.md) for the replacement.
+
 
 Apply additive AUTH_DB migration `0038_account_waitlist.sql` before enabling
 the new mode. The existing production invitation-only configuration remains
