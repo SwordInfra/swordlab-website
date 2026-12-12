@@ -2,8 +2,9 @@
 
 Status: staged foundation for [#215](https://github.com/SwordInfra/swordlab-website/issues/215)
 and [#221](https://github.com/SwordInfra/swordlab-website/issues/221).
-It does not yet expose an activation API, enable account signup, or enforce
-membership on existing product routes.
+The staged admission API and product authorization checks become active only
+after the durable cutover. Account signup and the production cutover are
+still unchanged.
 
 ## Independent lifecycles
 
@@ -43,8 +44,8 @@ The admission implementation in #222 must condition membership insertion
 on valid authorization and consume the waitlist eligibility in the **same**
 D1 transaction. Never implement this as an independent eligibility read
 followed by an unguarded activation call. Admission policy must be
-independent of identity and billing. #223 will enforce membership across
-all relevant routes; verified identity alone will not imply product access.
+independent of identity and billing. #223 enforces membership across
+all relevant routes after the durable cutover; verified identity alone does not imply product access.
 
 ## Staging and atomic cutover
 
@@ -149,3 +150,70 @@ retrieve the verified account's admission status. Since approval is
 email-bound, the authenticated Console can resume without retaining the
 secret across page loads. No product invitation should be sent in
 production until that destination and enforcement are deployed.
+
+## Product authorization contract (#223)
+
+Verified identity and paid entitlements alone do not grant product access.
+After the durable cutover marker, each authenticated product operation
+requires a membership. The same versioned error is returned across web and
+extension APIs, including the activation endpoint when eligibility is denied:
+
+```http
+HTTP/1.1 403 Forbidden
+Cache-Control: no-store
+Content-Type: application/json
+
+{"error":"orna_activation_required","schema_version":1,"activation_url":"https://swordlab.dev/products/orna/activate/"}
+```
+
+Admission policy (waitlist/open) governs *obtaining* membership; it cannot
+disable membership enforcement. Removing or invalidating the admission mode
+does not reopen product routes. A missing/invalid credential still yields
+the preexisting authentication error, not an activation error. Device limit
+and legacy device-session errors retain their existing HTTP 409 contract.
+Server/database failures fail closed (503). During staging only, before
+0039 is applied, both membership tables may be absent if admission mode is
+unconfigured; partial schema or a configured admission mode with missing
+schema fails closed. Once 0039 is applied its durable singleton is the sole
+cutover boundary. Never restore a pre-0039 database or an old Worker as a
+post-cutover rollback.
+
+| Surface | Membership policy |
+| --- | --- |
+| SwordLab account signup, profile, verification, login, recovery, logout | Independent of Orna membership. |
+| Orna public pages, install/update assets, billing config | Public as before. |
+| Product admission status/application/invitation/activate | Admission-specific checks; no prior membership required. |
+| Web authorization code issuance and extension code exchange | Required before issuing code or creating device; a previously issued valid but denied code is consumed, so start a fresh authorization after activation. |
+| Legacy upgrade, refresh, exact replay, previous access token, heartbeat | Required before session creation, rotation or lease renewal. |
+| Extension account/me, settings, library, progress, metadata, PDF upload/open/content | Common bearer admission gate before product work and lease renewal. |
+| Signed PDF content tickets (GET/HEAD, including Range) | Verify ticket/session and require membership before R2 access. |
+| Console devices, settings, entitlements, trial, usage, checkout, transaction recovery, payment management and Retain | Required before user-scoped product reads/writes/provider calls. |
+| Access-protected Paddle sandbox user operations | Required; operator-only static preview and admin tools remain accessible. |
+| Paddle webhooks, reconciliation, background cleanup, operator grants | Independent of interactive membership gate. Grants/paid state cannot bypass it. |
+| Extension logout | Always permitted to revoke valid credentials. |
+
+Direct R2 presigned URLs are capabilities with their existing expiration;
+the Worker cannot retroactively revoke a signature already issued to R2.
+Issuing new read/upload capabilities requires product membership. All
+existing pre-cutover accounts, including those with active credentials,
+are grandfathered; the gate does not invalidate their issued URLs or
+change subscriptions. The membership record is immutable in normal product
+operation and no membership revocation API is introduced.
+
+The extension must handle the 403 code explicitly in SwordInfra/Orna#262:
+offer the first-party activation page, do not retry denied requests
+automatically, and resume authorization after activation. Older clients
+may display a generic authorization error until upgraded. A product denial
+must never trigger record deletion, local PDF deletion, Cloud Sync data
+erasure, or an automatic account sign-out by new clients. Offline/local
+reading does not contact the Worker; it is not a remotely enforceable
+admission surface. Keep user-owned local data readable. Console UI and
+activation destination integration are tracked in #224; this PR does not
+change UI or enable production cutover.
+
+`test/orna-membership-enforcement.test.mjs` exercises real D1 migrations
+in lexical order, the durable boundary, the web/extension/ticket route
+matrix, old and new credentials, side-effect-free denial, paid and granted
+but unactivated identities, grandfathered paid accounts, activation and
+logout. The final release must confirm both 0040 migrations by their
+full filenames (they were merged concurrently), not numeric prefix alone.

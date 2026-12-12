@@ -1,3 +1,4 @@
+import {ornaProductAccessAllowed,ornaActivationRequired} from './products/orna/membership.mjs';
 import {admissionBase,adminAdmissionPath,admissionMode,allowOrnaApplication,joinOrnaWaitlist,listOrnaWaitlist,inviteOrnaWaitlist,addAndInviteOrnaWaitlist,revokeOrnaWaitlist,inspectOrnaInvitation,getOrnaAdmission,activateOrnaAdmission} from './products/orna/admission.mjs';
 import {inviteRequired,claimInvitation,issueInvitation,listInvitations,revokeInvitation} from './shared/auth/invitations.mjs';
 import {waitlistEnabled,joinWaitlist,addAndInviteWaitlist,normalizeWaitlistEmail,validWaitlistEmail,allowWaitlistRequest,pruneWaitlistRate,listWaitlist,inviteWaitlist,revokeWaitlist,claimWaitlist,releaseWaitlistClaim} from './shared/auth/waitlist.mjs';
@@ -25,6 +26,8 @@ import {profilePatch,passwordPatch,PROFILE_BODY_LIMIT} from './shared/auth/profi
 const authPaths = new Set(['sign-up/email','sign-in/email','sign-out','get-session','verify-email','send-verification-email','request-password-reset','reset-password','update-user','change-password']);
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const error=(status,code)=>json({error:code},status);
+const activationDenied=()=>json(ornaActivationRequired,403);
+const extensionFailure=result=>json(result,result.error===ornaActivationRequired.error?403:409);
 const cloudRequestAllowed=async(db,user)=>(await cloudAccess(db,user)).allowed;
 const bearer=request=>request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
 async function readBody(request,maxBytes=16384) {
@@ -112,6 +115,7 @@ function ambiguousProtectedPath(path){
 }
 async function handle(request,env,ctx) {
   const url=new URL(request.url),path=url.pathname,origin=url.origin;
+  const productAccess=userId=>ornaProductAccessAllowed(env,userId);
   // Asset-origin requests must never enter the website/auth/admin router.
   if(url.hostname==='assets.swordlab.dev')return brandAssets.fetch(request,env);
   if(ambiguousProtectedPath(path)||path==='/api')return error(404,'not_found');
@@ -185,6 +189,7 @@ async function handle(request,env,ctx) {
     if(path==='/admin/api'||path.startsWith('/admin/api/'))return adminRequest(request,env.AUTH_DB,actor);
     if(path.startsWith(paddleSandboxBase)){
       const session=env.BETTER_AUTH_SECRET?.length>=32?await createAuth(env,origin,ctx).api.getSession({headers:request.headers}):null;
+      if(session?.user.emailVerified&&![paddleSandboxBase,paddleSandboxBase+'sandbox.js',paddleSandboxBase+'sandbox.css'].includes(path)&&!await productAccess(session.user.id))return activationDenied();
       return sandboxPageRequest(request,env,session?.user.emailVerified?session.user.id:null);
     }
     // The design-only commercial previews are retired. Never let their
@@ -254,7 +259,7 @@ async function handle(request,env,ctx) {
     }
     if(Object.keys(input).some(key=>key!=='token'))return error(400,'invalid_request');
     const result=await activateOrnaAdmission(env.AUTH_DB,user.id,mode,input.token);
-    return result?json(result):error(403,'orna_activation_required');
+    return result?json(result):activationDenied();
   }
   if(path==='/api/account/waitlist'){
     if(!waitlistEnabled(env))return error(404,'not_found');
@@ -327,6 +332,7 @@ async function handle(request,env,ctx) {
     if(failure)return error(failure.status,failure.code);
     const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
     if(!session?.user.emailVerified)return error(401,'sign_in_required');
+    if(!await productAccess(session.user.id))return activationDenied();
     return json({redirect:await issueCode(env.AUTH_DB,input,session.session.id,env.ORNA_CRX_EXTENSION_ID)});
   }
   // Console access is independent of extension quota, including when all slots are full.
@@ -335,6 +341,7 @@ async function handle(request,env,ctx) {
     if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
+    if(!await productAccess(user.id))return activationDenied();
     if(request.method==='GET')return json(await listOnlineSessions(env.AUTH_DB,user.id));
     let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
     if(Object.keys(input).length!==1||typeof input.device_id!=='string'||! /^[0-9a-f-]{36}$/i.test(input.device_id))return error(400,'invalid_request');
@@ -346,8 +353,8 @@ async function handle(request,env,ctx) {
   const authOperation=['token','upgrade','refresh','logout'].some(op=>path==='/api/orna/v1/account/'+op);
   const pdfTicket=path.startsWith('/api/orna/v1/pdf/')&&path.endsWith('/content')&&!bearer(request);
   if(path.startsWith('/api/orna/v1/')&&!authOperation&&!pdfTicket){
-    const admitted=await admitExtension(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID,Date.now(),description);
-    if(admitted?.error)return json(admitted,409);
+    const admitted=await admitExtension(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID,Date.now(),description,productAccess);
+    if(admitted?.error)return extensionFailure(admitted);
     if(!admitted)return error(401,'sign_in_required');
   }
   if(path==='/api/orna/v1/account/heartbeat'&&request.method==='POST'){
@@ -356,12 +363,12 @@ async function handle(request,env,ctx) {
   }
   if(path==='/api/orna/v1/account/token'&&request.method==='POST'){
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-    const token=await exchangeCode(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID,Date.now(),description);return token?.error?json(token,409):token?json(token):error(400,'invalid_grant');
+    const token=await exchangeCode(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID,Date.now(),description,productAccess);return token?.error?extensionFailure(token):token?json(token):error(400,'invalid_grant');
   }
   if(['upgrade','refresh'].some(op=>path==='/api/orna/v1/account/'+op)&&request.method==='POST'){
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-    const token=path.endsWith('/upgrade')?await upgradeDevice(env.AUTH_DB,bearer(request),input,env.ORNA_CRX_EXTENSION_ID,Date.now(),description):await refreshDevice(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID,Date.now(),description);
-    return token?.error?json(token,409):token?json(token):error(400,'invalid_grant');
+    const token=path.endsWith('/upgrade')?await upgradeDevice(env.AUTH_DB,bearer(request),input,env.ORNA_CRX_EXTENSION_ID,Date.now(),description,productAccess):await refreshDevice(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID,Date.now(),description,productAccess);
+    return token?.error?extensionFailure(token):token?json(token):error(400,'invalid_grant');
   }
   if(path==='/api/orna/v1/account/me'&&request.method==='GET'){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);return user?json({user}):error(401,'sign_in_required');
@@ -374,12 +381,14 @@ async function handle(request,env,ctx) {
     if(url.search)return error(400,'invalid_request');
     const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
+    if(!await productAccess(user.id))return activationDenied();
     try{return json(await liveRetainInitialization(env,user.id));}catch{return error(503,'live_retain_unavailable');}
   }
   if(['/api/products/orna/billing/v1/usage','/api/products/orna/billing/v1/cloud-usage'].includes(path)){
     if(request.method!=='GET')return error(405,'method_not_allowed');
     const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
+    if(!await productAccess(user.id))return activationDenied();
     try{return json(await (path.endsWith('/cloud-usage')?getCloudUsage:getBillingUsage)(env.AUTH_DB,user.id));}catch{return error(503,'billing_usage_unavailable');}
   }
   if(path===liveCheckoutPath){
@@ -387,6 +396,7 @@ async function handle(request,env,ctx) {
     if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
+    if(!await productAccess(user.id))return activationDenied();
     if(request.method==='GET')return json(await liveCheckoutStatus(env,user.id));
     let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
     if(Object.keys(input).length!==1||!['plus','pro'].includes(input.plan))return error(400,'invalid_plan');
@@ -404,6 +414,7 @@ async function handle(request,env,ctx) {
     if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
+    if(!await productAccess(user.id))return activationDenied();
     let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
     if(Object.keys(input).length!==1||typeof input.transaction_id!=='string'||!/^txn_[A-Za-z0-9_]{1,96}$/.test(input.transaction_id))return error(400,'invalid_request');
     try{
@@ -417,6 +428,7 @@ async function handle(request,env,ctx) {
     if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
+    if(!await productAccess(user.id))return activationDenied();
     let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
     const abandon=path.endsWith('/abandon');
     if(abandon?(Object.keys(input).length!==1||input.confirm!==true):Object.keys(input).length!==0)return error(400,'invalid_request');
@@ -433,6 +445,7 @@ async function handle(request,env,ctx) {
     if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
+    if(!await productAccess(user.id))return activationDenied();
     let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
     if(op==='preview'?(Object.keys(input).length!==1||!['plus','pro'].includes(input.to)):op==='change'?(Object.keys(input).length!==2||input.confirm!==true||!input.quote||typeof input.quote!=='object'):['cancel','resume'].includes(op)?(Object.keys(input).length!==1||input.confirm!==true):Object.keys(input).length!==0)return error(400,'invalid_request');
     try{return json(await ({portal:createLivePortal,cancel:cancelLiveSubscription,resume:resumeLiveSubscription,sync:syncLiveSubscription,preview:previewLivePlanChange,change:applyLivePlanChange}[op])(env,user.id,...(op==='preview'?[input.to]:op==='change'?[input.quote]:[])));}
@@ -446,6 +459,7 @@ async function handle(request,env,ctx) {
       await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID):
       (await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
     if(!user||(path.startsWith('/api/products/')&&!user.emailVerified))return error(401,'sign_in_required');
+    if(path.startsWith('/api/products/')&&!await productAccess(user.id))return activationDenied();
     try{return json(await getEntitlements(env.AUTH_DB,user.id));}catch{return error(503,'entitlements_unavailable');}
   }
   // Trials are granted at verified registration. Legacy POST is read-only
@@ -457,6 +471,7 @@ async function handle(request,env,ctx) {
     const user=web?(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user:
       await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
     if(!user||(web&&!user.emailVerified))return error(401,'sign_in_required');
+    if(web&&!await productAccess(user.id))return activationDenied();
     if(request.method==='POST'){
       let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
       if(input.confirm!==true||Object.keys(input).length!==1)return error(400,'invalid_request');
@@ -472,6 +487,7 @@ async function handle(request,env,ctx) {
     if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
     if(!session?.user.emailVerified)return error(401,'sign_in_required');
+    if(!await productAccess(session.user.id))return activationDenied();
     return settingsRequest(request,env,session.user.id);
   }
   if(path==='/api/orna/v1/settings'){
