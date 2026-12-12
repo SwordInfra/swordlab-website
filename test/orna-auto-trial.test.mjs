@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {getEntitlements,TRIAL_DURATION_MS} from '../src/products/orna/billing.mjs';
-import {cloudAccess,cloudAccessCondition,CLOUD_RETENTION_MS} from '../src/products/orna/cloud-retention.mjs';
+import {cloudAccess,cloudAccessCondition} from '../src/products/orna/cloud-retention.mjs';
 
 test('new verified registrations get one automatic trial; preexisting and subscribed accounts do not',async()=>{
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'auto-trial'},compatibilityDate:'2026-10-26'}));
@@ -21,6 +21,7 @@ test('new verified registrations get one automatic trial; preexisting and subscr
     await migrate('0031_orna_automatic_trial.sql');
     await migrate('0035_orna_retention_deadline.sql');
     await migrate('0036_orna_trial_retention_deadline.sql');
+    await migrate('0037_orna_disable_retention_scheduling.sql');
     await add('new');await add('paid');
     assert.equal(await trial('new'),null);
     await db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES ('paid','plus','active',?,?,0,?)").bind(Date.now()-1000,Date.now()+3600000,Date.now()).run();
@@ -31,7 +32,8 @@ test('new verified registrations get one automatic trial; preexisting and subscr
     assert.equal(first.ends_at-first.started_at,TRIAL_DURATION_MS);
     assert.equal((await getEntitlements(db,'new')).effective_plan,'pro');
     assert.equal((await cloudAccess(db,'new',first.ends_at-1)).state,'eligible');
-    assert.equal((await cloudAccess(db,'new',first.ends_at)).deadline,first.ends_at+60*86400000);
+    assert.deepEqual(await cloudAccess(db,'new',first.ends_at),{allowed:false,state:'retained'});
+    assert.equal(await db.prepare("SELECT * FROM orna_cloud_retention WHERE user_id='new'").first(),null);
     // New registrations may have received a complimentary grant before verification.
     // Remaining data is accessible when a valid trial starts.
     for(const [id,age] of [['retained',30],['expired',61]]){
@@ -42,6 +44,7 @@ test('new verified registrations get one automatic trial; preexisting and subscr
       const started=(await trial(id)).started_at;
       const journal=await db.prepare('SELECT * FROM orna_cloud_retention WHERE user_id=?').bind(id).first();
       assert.equal(journal.records_delete_at,null);
+      assert.equal(journal.eligible_until,ended);
       assert.equal((await getEntitlements(db,id)).effective_plan,'pro');
       assert.equal((await cloudAccess(db,id,started)).allowed,true);
       const gate=cloudAccessCondition(id,started,true);

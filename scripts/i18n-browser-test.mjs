@@ -132,7 +132,15 @@ export async function testSiteLocales(browser,url) {
       assert.equal(await page.locator('#privacy-policy h2').count(),5);
       assert.equal(await page.locator('#privacy-policy p').count(),9);
       assert.deepEqual(await page.locator('#privacy-policy a').evaluateAll(links=>links.map(link=>link.getAttribute('href'))),['https://www.paddle.com/legal/privacy','mailto:contact@swordlab.dev']);
-      assert.match(await page.locator('#privacy-policy').textContent(),/60/);
+      const policy=await page.locator('#privacy-policy').textContent();
+      const retentionCopy={
+        'zh-CN':[/失去 Cloud Sync 权益只会限制访问，不会因此删除云端数据/,/恢复符合条件的权益后，可根据当前套餐和同步设置访问剩余云端数据/],
+        'zh-TW':[/失去 Cloud Sync 權益只會限制存取，不會因此刪除雲端資料/,/恢復符合條件的權益後，可依目前方案和同步設定存取剩餘雲端資料/],
+        ja:[/Cloud Sync の利用権を失うとアクセスは制限されますが、それだけを理由にクラウドデータが削除されることはありません/,/対象プランの利用権を回復すると、現在のプランと同期設定に応じて残っているデータにアクセスできます/],
+        en:[/Losing Cloud Sync entitlement restricts access but does not by itself delete cloud data/,/Restoring an eligible entitlement restores access to remaining cloud data subject to your plan and sync settings/]
+      };
+      for(const expected of retentionCopy[lang])assert.match(policy,expected);
+      assert.doesNotMatch(policy,/60\s*(?:continuous\s+)?(?:days|天|日)/i);
       assert.match(await page.locator('#privacy-policy').textContent(),/Paddle/);
       if(lang!=='en')assert.doesNotMatch(await page.locator('#privacy-policy').textContent(),/Orna does not upload progress by default/);
       else assert.match(await page.locator('#privacy-policy').textContent(),/Orna does not upload progress by default/);

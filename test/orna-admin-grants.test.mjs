@@ -4,7 +4,7 @@ import {readFile,readdir} from 'node:fs/promises';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {adminRequest} from '../src/shared/admin/admin.mjs';
 import {getEntitlements,resolveEntitlements} from '../src/products/orna/billing.mjs';
-import {cloudAccess,reconcileCloudRetention} from '../src/products/orna/cloud-retention.mjs';
+import {cloudAccess} from '../src/products/orna/cloud-retention.mjs';
 
 const origin='https://swordlab.dev';
 const endpoint='/admin/api/orna/users/a/entitlement';
@@ -19,7 +19,7 @@ test('complimentary grant only raises the existing effective plan and expires ex
   assert.equal(resolveEntitlements(null,null,now-1,grant).effective_plan,'free');
   assert.throws(()=>resolveEntitlements(null,null,now,{...grant,ends_at:now}));
 });
-test('admin mutation validates origin, actor, target, expiry and preserves subscription state; audit and retention are atomic',async()=>{
+test('admin mutation validates origin, actor, target, expiry and preserves subscription state; audit and grant are atomic',async()=>{
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'grants'},compatibilityDate:'2026-11-28'}));
   try{
     const db=await mf.getD1Database('AUTH_DB');
@@ -49,7 +49,7 @@ test('admin mutation validates origin, actor, target, expiry and preserves subsc
     assert.equal((await getEntitlements(db,'a')).effective_plan,'plus');
     assert.equal((await db.prepare("SELECT plan FROM orna_subscriptions WHERE user_id='a'").first()).plan,'plus');
     assert.equal((await update(body)).status,200);
-    await reconcileCloudRetention(db,until+1000);
+    assert.equal((await db.prepare("SELECT * FROM orna_cloud_retention WHERE user_id='a'").first()),null);
     assert.equal((await cloudAccess(db,'a',until+1000)).state,'retained');
     const audit=(await db.prepare('SELECT * FROM orna_admin_grant_audit WHERE user_id=? ORDER BY changed_at').bind('a').all()).results;
     assert.equal(audit.length,3);assert.equal(audit.filter(row=>row.reason==='').length,2);assert.ok(audit.some(row=>row.reason==='complimentary access'));assert.ok(audit.every(row=>row.actor==='admin-sub'));assert.ok(audit.some(row=>row.previous_plan==='pro'&&row.plan==='free'));

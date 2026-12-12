@@ -1,5 +1,4 @@
 import {resolveEntitlements} from './billing.mjs';
-import {retentionStatement} from './cloud-retention.mjs';
 
 // Internal service only. No Worker route calls it in this phase.
 // Future adapters must authenticate events, fetch the authoritative provider
@@ -60,15 +59,13 @@ export async function reconcilePaymentEvent(db,event,fetchCurrent){
     AND generation=? AND pending_event_id=?
     AND NOT EXISTS (SELECT 1 FROM orna_payment_receipts WHERE provider=? AND event_id=?)`;
   const params=[claim.user_id,...ids,claim.generation,key,ids[0],key];
-  const [,write]=await db.batch([
-    retentionStatement(db,claim.user_id,now),
+  const [write]=await db.batch([
     db.prepare(`INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at${hasDowngrade?',pending_downgrade_at':''})
       SELECT user_id,?,?,?,?,?,?${hasDowngrade?',?':''} FROM orna_payment_identities WHERE ${guard}
       ON CONFLICT(user_id) DO UPDATE SET plan=excluded.plan,status=excluded.status,
         period_start_at=excluded.period_start_at,period_end_at=excluded.period_end_at,
         cancel_at_period_end=excluded.cancel_at_period_end,updated_at=excluded.updated_at${hasDowngrade?',pending_downgrade_at=excluded.pending_downgrade_at':''}`)
       .bind(row.plan,row.status,row.period_start_at,row.period_end_at,row.cancel_at_period_end,row.updated_at,...(hasDowngrade?[row.pending_downgrade_at]:[]),...params),
-    retentionStatement(db,claim.user_id,now),
     db.prepare(`INSERT INTO orna_payment_receipts(provider,event_id,processed_at)
       SELECT provider,?,? FROM orna_payment_identities WHERE ${guard}`).bind(key,now,...params)
   ]);
