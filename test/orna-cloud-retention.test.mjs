@@ -64,12 +64,23 @@ test('legacy deadline and epoch remain untouched; no scheduled retention mutatio
   assert.equal((await cloudAccess(db,'legacy',now)).allowed,false);
   assert.equal(Object.hasOwn(await cloudAccess(db,'legacy',now),'deadline'),false);
   await setAccountGrant(db,'legacy',{plan:'pro',ends_at:now+DAY},'fixture',now);
-  assert.equal((await cloudAccess(db,'legacy',now)).dataset_epoch,'old-token');
-  assert.equal(await gate(db,'legacy',now,'old-token'),true);
-  assert.equal(await gate(db,'legacy',now,''),false);
+  assert.equal((await cloudAccess(db,'legacy',now)).dataset_epoch,undefined);
+  assert.equal(await gate(db,'legacy',now,'old-token'),false);
+  assert.equal(await gate(db,'legacy',now,''),true);
   const tasks=[];
   await worker.scheduled({scheduledTime:now},{AUTH_DB:db,ORNA_CLOUD_ENTITLEMENTS_ENABLED:'true'},{waitUntil(task){tasks.push(task);}});
   await Promise.all(tasks);
   assert.deepEqual(await row(db,'legacy'),before);
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM orna_expired_cloud_datasets").first()).n,1);
+}));
+
+test('entitlement gates do not depend on retired retention schema',()=>fixture(async(db,now)=>{
+  for(const table of ['orna_expired_cloud_rows','orna_expired_cloud_datasets','orna_cloud_retention'])
+    await db.prepare('DROP TABLE '+table).run();
+  assert.equal((await cloudAccess(db,'trial',now)).allowed,false);
+  await activateTrial(db,'trial',now);
+  assert.equal((await cloudAccess(db,'trial',now)).allowed,true);
+  assert.equal(await gate(db,'trial',now,''),true);
+  assert.equal(await gate(db,'trial',now,'obsolete'),false);
+  assert.equal(await gate(db,'trial',now+365*DAY,''),false);
 }));
