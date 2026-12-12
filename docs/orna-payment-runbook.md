@@ -82,8 +82,9 @@ events at least two hours old or with at least three attempts, subscription
 reconciliation overdue by two hours, two consecutive scheduled failures,
 and financial review signals. Persistent conditions are reminded daily.
 See [monitor details](orna-payment-provider.md#live-operational-alerts).
-Capacity and actual alert mail receipt still require independent verification;
-D1 or email service failure can prevent delivery, so inspect Worker logs.
+Actual alert delivery was verified on 2026-12-09 (see acceptance below).
+Capacity under sustained load still requires independent verification; D1
+or email service failure can prevent delivery, so inspect Worker logs.
 At 10 adjustments/hour a full scan needs at least ceil(N/10) hourly
 runs for N records; account for the additional wraparound run and retries.
 Do not assume a one-hour full reconciliation at higher volume.
@@ -103,39 +104,65 @@ The review view represents current signals, not a resolved-case ledger;
 persistent operator resolution tracking remains a separate task. The
 deployed monitor reports aggregate financial review signals.
 
-## Acceptance evidence and remaining work (2026-12-07)
+## Acceptance evidence (2026-12-11)
+
+The owner approved independent Paddle integration acceptance after confirming
+all three stages of Paddle's Live checklist (account setup, verification,
+test and go live) show Complete in the dashboard. This is not approval to
+remove the invitation-only beta gate.
 
 - Live zero-total real-card checkout (#177): completed USD 0 transaction,
   owner-bound customer/subscription, genuine signed transaction.completed,
   subscription.created and subscription.activated, Plus entitlement.
-- Retain (#152): dashboard activation and four enabled recovery controls
-  verified, owner confirmed remaining dashboard settings; issue closed.
-  Actual failed-renewal email or in-app notification delivery is separate.
 - Live cleanup (#178): authoritative cancellation, null next billing date,
   processed subscription.canceled event and receipt, D1 canceled snapshot,
-  Free effective entitlement without a grant/trial, retention loss recorded,
-  zero unprocessed events. One completed zero-total transaction and one
-  canceled unpaid attempt. Completed checkout and receipts retained for
-  audit. Owner confirmed discount archival through the dashboard; #178
-  and #177 are closed. No runtime discount permissions were added.
-- Sandbox: local/CI lifecycle fixtures cover duplicate/out-of-order events,
-  expiry, failure/recovery and downgrade boundaries. Actual Sandbox
-  initial purchase (USD 5) and upgrade (USD 4.98), scheduled cancellation,
-  portal session and authoritative cancellation reversal were verified.
-  Two new genuine subscription-update receipts and local period state
-  reflect the accelerated real Sandbox renewal, scheduled 2026-12-07
-  15:20:10 UTC; the completed renewal is still unverified. Verify the
-  new recurring transaction, period and receipt, then cancel the test
-  subscription before another renewal. Sandbox adjustment and
-  notification-settings reads return 403. A dedicated failure-card
-  Sandbox checkout is still needed. Simulator payloads do not change
-  provider state. Never reuse Live payment details.
-- #191 deployed and 0033 applied. First scheduled execution and real
-  alert delivery are still unverified.
-- Remaining: #148 final deployed credential/management verification,
-  genuine Sandbox renewal, failure/recovery and adjustments, actual
-  alert delivery and operator resolution tracking. Do not close #153
-  based solely on this runbook.
+  Free entitlement and retention loss recorded. Owner confirmed discount
+  archival. Historical receipts and bindings retained.
+- Retain and payout (#152): dashboard activation and four recovery controls
+  verified; the owner confirmed remaining sender, recovery and payout
+  settings. Actual Live failed-renewal Retain notification delivery was not
+  independently induced; do not create a real failed payment for this test.
+- Sandbox: initial purchase (USD 5), upgrade, scheduled cancellation,
+  portal session and cancellation reversal verified. Genuine recurring
+  USD 10 payment renewed the period on December 7; on December 8 a second
+  renewal failed, resulting in past_due and Free, then recovered on the
+  same transaction to active Pro with matching D1 state and 18 receipts.
+  Test subscription left with scheduled cancellation and no next billing.
+- Refunds: genuine Sandbox partial USD 2 and full USD 10 refunds approved
+  December 8. Production adjustment logic checked against real Sandbox
+  read responses in isolated D1: correct ledger, partial review absent,
+  full review present, unchanged subscription and deduplication. Issuer
+  chargeback and reversal covered by automated tests; no genuine issuer
+  dispute was induced. No production financial mutation in this test.
+- Alerts: actual production monitor module deployed to an isolated temporary
+  Cloudflare Worker with synthetic incident state and real restricted EMAIL
+  binding. Send returned a message ID, repeated condition suppressed, owner
+  confirmed receipt December 9. Temporary Worker and domain deleted.
+  Production hourly monitoring and D1 queue read on December 11 at
+  14:00:49 UTC showed zero consecutive failures, zero pending Live events
+  and zero financial review signals.
+- Least privilege (#148): operator Live key authenticated with exactly the
+  seven required scopes, and Worker secret update reported success. The
+  encrypted deployed value was not independently matched. Owner explicitly
+  accepted that limitation and closed #148; successful payment operations
+  alone cannot establish absence of excess permissions.
+- Official onboarding audit: December 11 authenticated Live API root,
+  active USD 5/10 monthly prices and transaction/subscription/adjustment
+  reads passed. Ten administrative reads returned expected 403 responses
+  under the least-privilege key, not configuration failures. Owner's
+  dashboard confirmation and existing acceptance evidence were accepted
+  instead of granting broader permissions or adding an OAuth audit login.
+- Main CI for b77c5e8 completed successfully. Operator resolution tracking
+  and high-volume reconciliation capacity remain separate operational
+  improvements, not claimed as implemented or load-tested here.
+
+Evidence is retained in [#153](https://github.com/SwordInfra/swordlab-website/issues/153),
+[#148](https://github.com/SwordInfra/swordlab-website/issues/148),
+[#152](https://github.com/SwordInfra/swordlab-website/issues/152),
+[#177](https://github.com/SwordInfra/swordlab-website/issues/177)
+and [#178](https://github.com/SwordInfra/swordlab-website/issues/178).
+The temporary Paddle agent skills installed by #140 are no longer required;
+use the official checklist and provider documentation for future audits.
 
 See [provider integration](orna-payment-provider.md), [billing
 contract](orna-billing.md), [Paddle webhook delivery](https://developer.paddle.com/webhooks/about/respond-to-webhooks/),
