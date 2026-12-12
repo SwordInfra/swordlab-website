@@ -88,3 +88,64 @@ migrations, staged behavior, failed and repeated cutover, concurrent account
 creation, grandfathering, pending verification, approval without activation,
 activation races, existing commercial rights and atomic failure rollback.
 Existing account and billing tests continue covering the pre-cutover contract.
+
+## Product admission API (staged #222)
+
+Migration `0040_orna_product_waitlist.sql` adds the Orna-scoped waitlist and
+consumption trigger. It copies legacy application IDs, email and request time
+without deleting the old rows. Revocations are preserved. Old account-signup
+approvals must be reissued as product invitations; old link digests are not
+copied. The cutover runbook must verify that legacy staging did not receive
+additional applications after this migration. Do not enable the superseded
+account-level waitlist in production.
+
+The API is unavailable until the durable membership cutover exists.
+`ORNA_ADMISSION_MODE` must then be explicitly `waitlist` or `open`;
+missing/invalid values fail closed. No production variable is set by #222.
+
+The following endpoints are under `/api/products/orna/admission/v1/`.
+All responses are no-store; mutations require the first-party Origin.
+
+| Method / path | Request and behavior |
+| --- | --- |
+| GET config | Public, returns admission mode only. |
+| GET status | Verified web session; own status (`not_applied`, `pending`, `approved`, `expired`, `revoked`, `activated`), membership and invitation expiry if approved. Open mode reports approved for an unactivated verified user. |
+| POST waitlist | Waitlist mode only. Guest sends email and turnstileToken; verified session sends an empty object and uses its account email. Deduplicated, rate-limited, generic success without account enumeration. |
+| POST invitation | Waitlist mode only; body token. Returns valid:true or invitation_invalid without disclosing applicant identity or consuming the token. |
+| POST activate | Verified session; empty object for Console or token for invitation flow. Returns own activated membership; unauthorized admission returns 403 orna_activation_required. |
+
+A valid waitlist approval is bound to the verified email, unexpired,
+unrevoked, sent, and not consumed. A signed-in verified user can therefore
+activate from Console without copying the email link; the link is not a
+second authentication factor. If a token is supplied it must match the
+current approval digest. No trial starts merely from applying, approval,
+email inspection or account verification. Activation in open mode does
+not require an application. Successful retries return the original
+membership, without extending trials.
+
+The insertion selects a verified account and checks admission in the same
+SQL statement. The membership trigger consumes its matching application,
+clears its digest and writes the first trial atomically. Concurrent
+resend, revoke or activation is serialized by D1. Trial failure rolls back
+both membership and consumption. A consumed application stays consumed
+even if the account is subsequently deleted. No customer may activate
+another account by submitting a different email or user ID.
+
+The existing Access-protected admin contract is reused at
+`/admin/api/orna/waitlist`: GET page/limit/search/status; POST add,
+add_and_approve, approve/resend/revoke. The admin status is now activated,
+not registered. An existing SwordLab account without membership is
+eligible to apply. Batch results and delivery failures remain explicit.
+The prior page will be switched to this contract in #224. The legacy
+runtime remains unchanged until coordinated retirement in #225.
+
+Product invitations reuse the exact approved v4 email layout. Only the
+description and CTA change from account creation to Activate Orna.
+New links use `/products/orna/activate/#waitlist=...`; the fragment is
+never sent in the initial HTTP request. #224 owns the destination UI:
+remove the fragment from history, do not persist the secret, use a fixed
+first-party return destination through sign-in/signup/verification, then
+retrieve the verified account's admission status. Since approval is
+email-bound, the authenticated Console can resume without retaining the
+secret across page loads. No product invitation should be sent in
+production until that destination and enforcement are deployed.
