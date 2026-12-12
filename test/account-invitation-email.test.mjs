@@ -21,3 +21,15 @@ test('invitation escapes its registration URL and uses the normal account mail s
   assert.equal(sent[0].from.email,'accounts@swordlab.dev');
   assert.match(sent[0].html,/waitlist=example&amp;x=&quot;/);
 });
+
+test('product activation invitation preserves the exact approved v4 HTML layout', async()=>{
+  const approved=await readFile(new URL('./fixtures/orna-invitation-v4.html',import.meta.url),'utf8');
+  const productURL='https://swordlab.dev/products/orna/activate/#waitlist=example';
+  const expected=approved.replace(url,productURL)
+    .replace('Create your SwordLab account and enjoy','Activate Orna and enjoy')
+    .replace('Create account &rarr;','Activate Orna &rarr;');
+  const email=accountEmail('ornaInvite',productURL);
+  assert.equal(email.html.trim(),expected.trim());
+  assert.equal(email.subject,'Your invitation to Orna');
+  assert.match(email.text,/Activate Orna: https:\/\/swordlab.dev\/products\/orna\/activate\/#waitlist=example/);
+});
