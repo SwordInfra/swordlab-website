@@ -274,12 +274,22 @@ remain unchanged. Explicit account-scoped cloud erasure is tracked separately
 in #201. Device-local records are unaffected by entitlement loss.
 
 Apply migrations 0035, 0036 and 0037 in order before deploying this Worker.
-Migration 0037 only replaces the trial verification trigger. Existing retention
-rows, deadlines, archives and epoch tokens remain untouched; the Worker does
-not read deletion dates or write the retention journal, and no retention
-reconciliation task runs. Retiring old schema, restoring historical archives
-and validating legacy client contracts are tracked in #211 and Orna #248.
-Do not roll back to an implementation that rotates or expires libraries.
+Migration 0037 only replaces the trial verification trigger. The Worker
+no longer reads or writes any legacy retention or archive table and does not
+emit dataset epochs. Requests and signed read tickets without an epoch remain
+compatible; authenticated commercial sync requests carrying a nonempty
+obsolete epoch are rejected, rather than redirected into the active library.
+Existing entitlement, account, settings, revision and object checks remain.
+
+Production preflight for #211 on December 12, 2026 found zero archived
+datasets, zero archived rows and zero nonempty epochs. Recheck these
+conditions after applying 0037 and before releasing the independent
+Worker; stop if either condition changes. Do not restore or delete archives
+automatically. The current change does not drop any table or modify its data.
+Retire the schema only in a subsequent reviewed migration, after this Worker
+is deployed and the compatibility cases in Orna #248 have passed.
+Do not roll back to an implementation that depends on the retired tables
+after schema contraction, or to one that rotates or expires libraries.
 
 ### Extension billing discovery
 

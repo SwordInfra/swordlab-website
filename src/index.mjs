@@ -25,7 +25,7 @@ const authPaths = new Set(['sign-up/email','sign-in/email','sign-out','get-sessi
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const error=(status,code)=>json({error:code},status);
 const datasetEpoch=request=>request.headers.get('X-Orna-Dataset-Epoch')||'';
-const cloudRequestAllowed=async(db,user,request)=>{const access=await cloudAccess(db,user);return access.allowed&&(access.dataset_epoch||'')===datasetEpoch(request);};
+const cloudRequestAllowed=async(db,user,request)=>{const access=await cloudAccess(db,user);return access.allowed&&!datasetEpoch(request);};
 const bearer=request=>request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
 async function readBody(request,maxBytes=16384) {
   if (!request.headers.get('content-type')?.startsWith('application/json')) throw new Error('json_required');
@@ -47,7 +47,6 @@ async function settingsRequest(request,env,userId,requireVersion=false){
   const allowed=commercial&&capabilities.cloud_sync&&access.allowed;
   const canStart=allowed;
   const view=(settings,current=access)=>commercial?{...settings,
-    ...(current.dataset_epoch?{dataset_epoch:current.dataset_epoch}:{}),
     providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||capabilities.cloud_sync&&current.allowed)})),
     sync_mode:current.allowed?settings.sync_mode:'off',
     store_online_pdfs:current.allowed&&settings.store_online_pdfs&&capabilities.online_pdf_storage,
