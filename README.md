@@ -174,6 +174,7 @@ the CRX link; query strings are removed before navigation.
 
 - [SwordLab administration and administrator setup](docs/admin.md)
 - [Orna billing and entitlement contracts](docs/orna-billing.md)
+- [Orna legacy retention retirement and read-only preflight](docs/orna-legacy-retirement.md)
 - [Payment provider evaluation and reconciliation](docs/orna-payment-provider.md)
 - [Paddle live migration foundation](docs/orna-payment-provider.md#live-migration-isolated-provider-foundation)
 - [Live purchase and subscription UI](docs/orna-payment-provider.md#live-purchase-and-subscription-ui)
