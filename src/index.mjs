@@ -1,5 +1,5 @@
 import {inviteRequired,claimInvitation,issueInvitation,listInvitations,revokeInvitation} from './shared/auth/invitations.mjs';
-import {waitlistEnabled,joinWaitlist,normalizeWaitlistEmail,validWaitlistEmail,allowWaitlistRequest,pruneWaitlistRate,listWaitlist,inviteWaitlist,revokeWaitlist,claimWaitlist,releaseWaitlistClaim} from './shared/auth/waitlist.mjs';
+import {waitlistEnabled,joinWaitlist,addAndInviteWaitlist,normalizeWaitlistEmail,validWaitlistEmail,allowWaitlistRequest,pruneWaitlistRate,listWaitlist,inviteWaitlist,revokeWaitlist,claimWaitlist,releaseWaitlistClaim} from './shared/auth/waitlist.mjs';
 import brandAssets,{fixturePage} from './brand-assets.mjs';
 import {crxInstallRelease} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
@@ -140,6 +140,7 @@ async function handle(request,env,ctx) {
         if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
         let input;try{input=await readBody(request,4096);}catch{return error(400,'invalid_request');}
         if(input.action==='add'&&Object.keys(input).length===2)return json(await joinWaitlist(env.AUTH_DB,input.email));
+        if(input.action==='add_and_approve'&&Object.keys(input).length===2)return json({results:[await addAndInviteWaitlist(env,input.email,actor)]});
         if(Object.keys(input).length!==2||!['approve','resend','revoke'].includes(input.action)||!Array.isArray(input.ids)||input.ids.length<1||input.ids.length>20||!input.ids.every(id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)))return error(400,'invalid_request');
         const results=[];
         for(const id of new Set(input.ids)){

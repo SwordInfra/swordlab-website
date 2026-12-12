@@ -78,6 +78,7 @@ In waitlist mode:
 - `GET /admin/api/account/waitlist` supports `page`, `limit`, `search` and
   `status`. The same Access JWT and origin protections as existing admin
   APIs apply. `POST` accepts `{action:"add",email}` or
+  `{action:"add_and_approve",email}` (add and immediately invite), or
   `{action:"approve"|"resend"|"revoke",ids:[...]}` (up to 20 IDs).
   Results are per entry; failed deliveries can be retried. Resending rotates
   the old link; links expire after seven days. The admin list never exposes
@@ -93,7 +94,11 @@ In waitlist mode:
   and prevent referrer leakage, preserve it only for the current signup flow,
   and never include it in telemetry or logs.
 
-The remaining UI, public launch/open mode configuration, old-code removal
+The protected `/admin/account/waitlist/` page supports search, status filters,
+pagination, bulk approval, individual resend/revoke and direct email invitation.
+It remains inactive until the new mode is enabled.
+
+The remaining public UI, public launch/open mode configuration, old-code removal
 and CI workflow cutover are tracked in
 [#215](https://github.com/SwordInfra/swordlab-website/issues/215).
 

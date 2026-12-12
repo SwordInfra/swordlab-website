@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+  <title>候补名单 — SwordLab</title>
+  <link rel="icon" href="/assets/swordlab.svg"><script src="/assets/theme.js"></script>
+  <link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="/assets/admin.css">
+  <script type="module" src="/assets/admin-waitlist.js"></script>
+</head>
+<body class="admin-page waitlist-admin">
+<header class="admin-header"><a class="wordmark" href="/admin/"><img src="/assets/swordlab.svg" alt=""><span class="brand-sword">Sword</span>Lab</a><span class="admin-label">管理后台</span><a class="admin-exit" href="/console/">退出后台 ↗</a></header>
+<div class="admin-layout">
+  <aside class="admin-sidebar"><p class="admin-kicker">产品</p><nav aria-label="管理导航"><a href="/admin/orna/"><img src="/assets/orna.png" width="26" height="26" alt=""> Orna <span aria-hidden="true">›</span></a><a href="/admin/orna/preview/paddle/">Paddle 沙盒 <span aria-hidden="true">›</span></a><a href="/admin/account/invitations/">邀请码 <span aria-hidden="true">›</span></a><a href="/admin/account/waitlist/" aria-current="page">候补名单 <span aria-hidden="true">›</span></a></nav></aside>
+  <main class="admin-main">
+    <div class="admin-heading"><p class="admin-kicker">ORNA / EARLY ACCESS</p><h1>候补名单</h1><p class="admin-muted">管理申请与注册资格。</p></div>
+    <p id="waitlist-status" role="status" aria-live="polite">正在加载候补名单…</p>
+    <button id="waitlist-retry" type="button" hidden>重试</button>
+    <div id="waitlist-content" hidden>
+      <section class="admin-panel waitlist-add-panel" aria-labelledby="waitlist-add-title">
+        <div class="admin-panel-head"><div><h2 id="waitlist-add-title">主动邀请</h2><p class="admin-muted">注册链接有效期为 7 天。</p></div>
+          <form id="waitlist-add"><label class="visually-hidden" for="waitlist-email">邀请邮箱</label><input id="waitlist-email" type="email" maxlength="254" placeholder="name@example.com" required><button type="submit" value="add">添加</button><button type="submit" value="add_and_approve" class="waitlist-primary">添加并邀请</button></form>
+        </div>
+      </section>
+      <section class="admin-panel" aria-labelledby="waitlist-title">
+        <div class="admin-panel-head"><div><h2 id="waitlist-title">申请列表</h2><p id="waitlist-total" class="admin-muted"></p></div>
+          <form id="waitlist-search"><label for="waitlist-query" class="visually-hidden">搜索邮箱</label><input id="waitlist-query" type="search" maxlength="254" placeholder="搜索邮箱"><label for="waitlist-filter" class="visually-hidden">状态筛选</label><select id="waitlist-filter"><option value="all">全部状态</option><option value="pending">等待审批</option><option value="invited">已邀请</option><option value="registered">已注册</option><option value="delivery_failed">发送失败</option><option value="expired">已过期</option><option value="revoked">已撤销</option><option value="sending">发送中</option></select><button type="submit">搜索</button></form>
+        </div>
+        <div class="waitlist-toolbar"><span id="waitlist-selected" class="admin-muted" aria-live="polite">已选 0 项</span><button id="waitlist-bulk" class="waitlist-primary" type="button" disabled>批量审批</button><button id="waitlist-refresh" type="button">刷新</button></div>
+        <div class="admin-table-wrap" tabindex="0" role="region" aria-label="候补名单">
+          <table class="waitlist-table"><thead><tr><th scope="col"><input id="waitlist-select-all" type="checkbox" aria-label="选择本页可审批申请"></th><th scope="col">邮箱</th><th scope="col">状态</th><th scope="col">申请时间</th><th scope="col">邀请时间</th><th scope="col">有效期至</th><th scope="col">操作</th></tr></thead><tbody id="waitlist-rows"></tbody></table>
+        </div>
+        <div class="admin-pagination"><span id="waitlist-page" class="admin-muted"></span><button id="waitlist-prev" type="button">上一页</button><button id="waitlist-next" type="button">下一页</button></div>
+      </section>
+    </div>
+  </main>
+</div>
+</body></html>
