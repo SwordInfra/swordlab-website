@@ -80,6 +80,13 @@ test('waitlist worker: application, approval, email binding, claim, retry, expir
   assert.equal((await (await manage()).json()).entries[0].status,'registered');
   assert.equal((await manage({action:'add',email:'other@example.test'})).status,200);
   assert.equal((await (await manage(undefined,'?status=pending')).json()).total,1);
+  const added=await (await manage({action:'add_and_approve',email:' New@Example.TEST '})).json();
+  assert.equal(added.results[0].status,'invited');
+  assert.equal(messages.at(-1).to,'new@example.test');
+  const before=messages.length;
+  assert.equal((await (await manage({action:'add_and_approve',email:'new@example.test'})).json()).results[0].status,'unavailable');
+  assert.equal((await (await manage({action:'add_and_approve',email:'reader@example.test'})).json()).results[0].status,'unavailable');
+  assert.equal(messages.length,before);
   for(let i=0;i<10;i++)assert.equal(await allowWaitlistRequest(db,'test',0),true);
   assert.equal(await allowWaitlistRequest(db,'test',0),false);
   assert.equal(await allowWaitlistRequest(db,'test',3600000),true);

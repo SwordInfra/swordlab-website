@@ -28,6 +28,13 @@ export async function joinWaitlist(db,input,now=Date.now()){
     ON CONFLICT(email) DO NOTHING`).bind(crypto.randomUUID(),email,now,email).run();
   return {ok:true};
 }
+export async function addAndInviteWaitlist(env,input,actor){
+  const email=normalizeWaitlistEmail(input);
+  await joinWaitlist(env.AUTH_DB,email);
+  const row=await env.AUTH_DB.prepare('SELECT id FROM account_waitlist WHERE email=? AND NOT EXISTS(SELECT 1 FROM user WHERE lower(user.email)=account_waitlist.email)').bind(email).first();
+  if(!row)return {status:'unavailable'};
+  return inviteWaitlist(env,row.id,actor);
+}
 const statusSQL=`CASE WHEN EXISTS(SELECT 1 FROM user WHERE lower(user.email)=w.email) THEN 'registered'
  WHEN w.revoked_at IS NOT NULL THEN 'revoked'
  WHEN w.approved_at IS NULL THEN 'pending'
