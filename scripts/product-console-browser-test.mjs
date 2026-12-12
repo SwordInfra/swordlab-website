@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 
 export async function testProductConsole(browser,url){
   const translations=[
-    ['en-US','Product Console','Browser-native reading companion','Manage','Manage Orna'],
-    ['zh-CN','产品控制台','浏览器原生阅读伴侣','管理','管理 Orna'],
-    ['zh-TW','產品控制台','瀏覽器原生閱讀伴侶','管理','管理 Orna'],
-    ['ja-JP','製品コンソール','ブラウザーで使う読書ツール','管理','Orna を管理'],
+    ['en-US','Product List','Browser-native reading companion','Manage','Manage Orna'],
+    ['zh-CN','产品列表','浏览器原生阅读伴侣','管理','管理 Orna'],
+    ['zh-TW','產品列表','瀏覽器原生閱讀伴侶','管理','管理 Orna'],
+    ['ja-JP','製品一覧','ブラウザーで使う読書ツール','管理','Orna を管理'],
   ];
   for(const [locale,title,slogan,action,accessibleName] of translations){
     for(const colorScheme of ['dark','light']){
