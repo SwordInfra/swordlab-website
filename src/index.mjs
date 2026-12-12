@@ -1,5 +1,5 @@
 import {inviteRequired,claimInvitation,issueInvitation,listInvitations,revokeInvitation} from './shared/auth/invitations.mjs';
-import {waitlistEnabled,joinWaitlist,addAndInviteWaitlist,normalizeWaitlistEmail,validWaitlistEmail,allowWaitlistRequest,pruneWaitlistRate,listWaitlist,inviteWaitlist,revokeWaitlist,claimWaitlist,releaseWaitlistClaim} from './shared/auth/waitlist.mjs';
+import {waitlistEnabled,joinWaitlist,addAndInviteWaitlist,normalizeWaitlistEmail,validWaitlistEmail,allowWaitlistRequest,pruneWaitlistRate,listWaitlist,inviteWaitlist,revokeWaitlist,claimWaitlist,inspectWaitlist,releaseWaitlistClaim} from './shared/auth/waitlist.mjs';
 import brandAssets,{fixturePage} from './brand-assets.mjs';
 import {crxInstallRelease} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
@@ -197,6 +197,14 @@ async function handle(request,env,ctx) {
   if(!accountAvailable)return error(503,'account_unavailable');
   // Do not trust arbitrary Host headers for auth links. Preview requires an explicitly configured origin.
   if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
+  if(path==='/api/account/waitlist/invitation'){
+    if(!waitlistEnabled(env))return error(404,'not_found');
+    if(request.method!=='POST')return error(405,'method_not_allowed');
+    if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+    let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
+    const invitation=await inspectWaitlist(env.AUTH_DB,input.token);
+    return invitation?json(invitation):error(403,'waitlist_required');
+  }
   if(path==='/api/account/waitlist'){
     if(!waitlistEnabled(env))return error(404,'not_found');
     if(request.method!=='POST')return error(405,'method_not_allowed');

@@ -28,6 +28,7 @@ const accountNav = document.querySelector('[data-account-nav]');
 if (accountNav) {
   const guests = accountNav.querySelectorAll('.nav-account');
   const consoleLink = accountNav.querySelector('.nav-console');
+  const signupLink=accountNav.querySelector('.nav-signup');
   const profile = accountNav.querySelector('.nav-profile');
   const name = profile.querySelector('.nav-profile-name');
   let requestId = 0;
@@ -43,6 +44,18 @@ if (accountNav) {
       else globalThis.SwordLabI18n.bindAttribute(profile,'aria-label','Account');
     } else profile.setAttribute('aria-label', signedIn ? 'Account: ' + user.name : 'Account');
     accountNav.dataset.sessionState = signedIn ? 'signed-in' : 'guest';
+  }
+  async function refreshRegistrationEntry() {
+    if(!signupLink)return;
+    try{
+      const response=await fetch('/api/account/config',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(5000)});
+      if(!response.ok)return;
+      const config=await response.json(),waiting=config.registrationMode==='waitlist';
+      signupLink.href=waiting?'/account/?mode=waitlist':'/account/?mode=signup';
+      accountNav.classList.toggle('nav-waitlist',waiting);
+      if(globalThis.SwordLabI18n)globalThis.SwordLabI18n.bindText(signupLink,waiting?'Early Access':'Sign up');
+      else signupLink.textContent=waiting?'Early Access':'Sign up';
+    }catch{/* The existing registration link remains a safe fallback. */}
   }
   async function refreshAccount() {
     const id = ++requestId;
@@ -62,4 +75,5 @@ if (accountNav) {
     if (document.visibilityState === 'visible') refreshAccount();
   });
   refreshAccount();
+  refreshRegistrationEntry();
 }

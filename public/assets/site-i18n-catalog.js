@@ -1,6 +1,15 @@
 // English source strings with localized application copy. Product names and system identifiers remain unchanged.
 globalThis.SwordLabTranslations = {
   "zh-CN": {
+    "Join the waitlist": "加入候补名单",
+    "Early Access": "抢先体验",
+    "ORNA · EARLY ACCESS": "ORNA · 抢先体验",
+    "You’re on the waitlist": "申请已提交",
+    "Orna is in Early Access. Leave your email and we’ll invite you when access is available.": "Orna 目前处于抢先体验阶段。留下邮箱，开放体验资格后我们将向你发送邀请。",
+    "We’ll send you an invitation when access is available.": "开放体验资格后，我们将通过邮件邀请你。",
+    "Your Early Access invitation is ready. Create your SwordLab account.": "你的抢先体验资格已开放，请创建 SwordLab 账号。",
+    "This invitation is invalid or expired. Please contact SwordLab for a new invitation.": "此邀请已失效，请联系 SwordLab 获取新的邀请。",
+    "Unable to check your invitation. Open the email link and try again.": "暂时无法验证邀请，请重新打开邮件中的链接。",
     "{0} GB": "{0} GB",
     "Not included": "套餐不包含",
     "Trial active": "试用中",
@@ -744,6 +753,15 @@ globalThis.SwordLabTranslations = {
     "Records are stored in browser extension local storage and covers in IndexedDB. Orna does not upload progress by default. When available and explicitly selected in the Orna product settings, Orna Cloud stores account-scoped URL hashes for online PDFs, page numbers, random device and mutation identifiers, revisions and timestamps. Progress sync itself does not upload original links or titles. When full library synchronization is available and you confirm the expanded scope, Orna Cloud also stores saved online PDF and webpage URLs, titles, categories, reading status, creation times, and local PDF source file URLs, record IDs and optional content hashes. SwordLab stores this metadata without application-layer end-to-end encryption. Local PDF source paths and total page counts are private catalog metadata. Saved PDF thumbnails are synchronized in private account-scoped object storage; webpage thumbnails and browsing history are not uploaded. Separately enabling Sync local PDFs permits archiving authorized saved local PDFs and syncing their reading pages. Separately enabling Store online PDFs permits archiving saved online PDF bytes in private account-scoped cloud storage. Turning off Cloud Sync pauses synchronization on all Orna devices. Existing reading progress, saved records, categories, PDF thumbnails and archived PDFs in Orna Cloud are retained to allow you to resume synchronization. Losing Cloud Sync entitlement restricts access but does not by itself delete cloud data. Restoring an eligible entitlement restores access to remaining cloud data subject to your plan and sync settings. Data already deleted cannot be recovered. Device-local data is unaffected. Orna does not sell user data or use advertising or analytics tracking. Requests to source websites are subject to those websites' privacy policies.": "阅读记录保存在浏览器扩展的本地存储中，封面保存在 IndexedDB 中。Orna 默认不上传阅读进度。当 Orna Cloud 可用且用户在 Orna 产品设置中主动选择该模式时，云端会保存账号范围内的在线 PDF URL 哈希、页码、随机设备标识与变更操作标识、修订版本及时间戳。进度同步本身不上传原始链接或标题。当完整阅读库同步功能可用且用户确认扩大同步范围后，Orna Cloud 还会保存已收藏的在线 PDF 和网页的 URL、标题、类别、阅读状态、创建时间，以及本地 PDF 的源文件 URL、记录标识和可选内容哈希。SwordLab 存储这些元数据时不使用应用层端到端加密。本地 PDF 源文件路径及总页数属于私有阅读库元数据。已收藏 PDF 的缩略图在按账号隔离的私有对象存储中同步，不上传网页缩略图或浏览历史。单独启用「同步本地 PDF」后，可归档获授权读取的已收藏本地 PDF，并同步其阅读页码；单独启用「存储在线 PDF」后，可将已收藏在线 PDF 的文件内容归档至按账号隔离的私有云存储。关闭云同步后，所有 Orna 设备将暂停同步。Orna Cloud 保留已有的阅读进度、收藏记录、类别、PDF 缩略图及归档 PDF，以便您恢复同步。失去 Cloud Sync 权益只会限制访问，不会因此删除云端数据。恢复符合条件的权益后，可根据当前套餐和同步设置访问剩余云端数据。已删除的数据无法恢复。设备本地数据不受影响。Orna 不出售用户数据，也不使用广告或分析追踪。对来源网站发出的请求受该网站自身隐私政策约束。"
   },
   "zh-TW": {
+    "Join the waitlist": "加入候補名單",
+    "Early Access": "搶先體驗",
+    "ORNA · EARLY ACCESS": "ORNA · 搶先體驗",
+    "You’re on the waitlist": "申請已送出",
+    "Orna is in Early Access. Leave your email and we’ll invite you when access is available.": "Orna 目前處於搶先體驗階段。留下電子郵件，開放體驗資格後我們將向你寄送邀請。",
+    "We’ll send you an invitation when access is available.": "開放體驗資格後，我們將透過電子郵件邀請你。",
+    "Your Early Access invitation is ready. Create your SwordLab account.": "你的搶先體驗資格已開放，請建立 SwordLab 帳號。",
+    "This invitation is invalid or expired. Please contact SwordLab for a new invitation.": "此邀請已失效，請聯絡 SwordLab 取得新的邀請。",
+    "Unable to check your invitation. Open the email link and try again.": "暫時無法驗證邀請，請重新開啟郵件中的連結。",
     "{0} GB": "{0} GB",
     "Not included": "方案不包含",
     "Trial active": "試用中",
@@ -1487,6 +1505,15 @@ globalThis.SwordLabTranslations = {
     "Records are stored in browser extension local storage and covers in IndexedDB. Orna does not upload progress by default. When available and explicitly selected in the Orna product settings, Orna Cloud stores account-scoped URL hashes for online PDFs, page numbers, random device and mutation identifiers, revisions and timestamps. Progress sync itself does not upload original links or titles. When full library synchronization is available and you confirm the expanded scope, Orna Cloud also stores saved online PDF and webpage URLs, titles, categories, reading status, creation times, and local PDF source file URLs, record IDs and optional content hashes. SwordLab stores this metadata without application-layer end-to-end encryption. Local PDF source paths and total page counts are private catalog metadata. Saved PDF thumbnails are synchronized in private account-scoped object storage; webpage thumbnails and browsing history are not uploaded. Separately enabling Sync local PDFs permits archiving authorized saved local PDFs and syncing their reading pages. Separately enabling Store online PDFs permits archiving saved online PDF bytes in private account-scoped cloud storage. Turning off Cloud Sync pauses synchronization on all Orna devices. Existing reading progress, saved records, categories, PDF thumbnails and archived PDFs in Orna Cloud are retained to allow you to resume synchronization. Losing Cloud Sync entitlement restricts access but does not by itself delete cloud data. Restoring an eligible entitlement restores access to remaining cloud data subject to your plan and sync settings. Data already deleted cannot be recovered. Device-local data is unaffected. Orna does not sell user data or use advertising or analytics tracking. Requests to source websites are subject to those websites' privacy policies.": "閱讀記錄儲存在瀏覽器擴充套件的本地儲存中，封面儲存在 IndexedDB 中。Orna 預設不上傳閱讀進度。當 Orna Cloud 可用且使用者在 Orna 產品設定中主動選擇該模式時，雲端會儲存賬號範圍內的線上 PDF URL 雜湊、頁碼、隨機裝置標識與變更操作標識、修訂版本及時間戳。進度同步本身不上傳原始連結或標題。當完整閱讀庫同步功能可用且使用者確認擴大同步範圍後，Orna Cloud 還會儲存已收藏的線上 PDF 和網頁的 URL、標題、類別、閱讀狀態、建立時間，以及本地 PDF 的原始檔 URL、記錄標識和可選內容雜湊。SwordLab 儲存這些中繼資料時不使用應用層端到端加密。本地 PDF 原始檔路徑及總頁數屬於私有閱讀庫中繼資料。已收藏 PDF 的縮圖在按賬號隔離的私有物件儲存中同步，不上傳網頁縮圖或瀏覽歷史。單獨啟用「同步本地 PDF」後，可歸檔獲授權讀取的已收藏本地 PDF，並同步其閱讀頁碼；單獨啟用「儲存線上 PDF」後，可將已收藏線上 PDF 的檔案內容歸檔至按賬號隔離的私有云儲存。關閉雲端同步後，所有 Orna 裝置將暫停同步。Orna Cloud 保留既有的閱讀進度、收藏記錄、類別、PDF 縮圖及歸檔 PDF，以便您恢復同步。失去 Cloud Sync 權益只會限制存取，不會因此刪除雲端資料。恢復符合條件的權益後，可依目前方案和同步設定存取剩餘雲端資料。已刪除的資料無法復原。裝置本機資料不受影響。Orna 不出售使用者資料，也不使用廣告或分析追蹤。對來源網站發出的請求受該網站自身隱私政策約束。"
   },
   "ja": {
+    "Join the waitlist": "順番待ちに登録",
+    "Early Access": "先行アクセス",
+    "ORNA · EARLY ACCESS": "ORNA · 先行アクセス",
+    "You’re on the waitlist": "登録を受け付けました",
+    "Orna is in Early Access. Leave your email and we’ll invite you when access is available.": "Orna は先行アクセス期間中です。メールアドレスをご登録いただくと、利用可能になり次第ご招待します。",
+    "We’ll send you an invitation when access is available.": "利用可能になり次第、メールでご招待します。",
+    "Your Early Access invitation is ready. Create your SwordLab account.": "先行アクセスにご招待します。SwordLab アカウントを作成してください。",
+    "This invitation is invalid or expired. Please contact SwordLab for a new invitation.": "招待が無効か期限切れです。新しい招待について SwordLab へお問い合わせください。",
+    "Unable to check your invitation. Open the email link and try again.": "招待を確認できません。メールのリンクを開き直してください。",
     "{0} GB": "{0} GB",
     "Not included": "プラン対象外",
     "Trial active": "体験中",

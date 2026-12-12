@@ -8,6 +8,23 @@ const hasAuthorization=!!authorize.client_id;
 const returnToOrna=params.get('product')==='orna'&&!hasAuthorization;
 const showProfile=params.get('view')==='profile'&&!hasAuthorization;
 const resetToken=params.get('token');
+// Keep the invitation secret only in this tab's JS memory; never persist it.
+const fragment=new URLSearchParams(location.hash.slice(1));
+let waitlistToken=fragment.get('waitlist')||params.get('waitlist')||'',invitedEmail='';
+const invitationRequested=fragment.has('waitlist')||params.has('waitlist');
+if(invitationRequested){
+  const clean=new URL(location.href);clean.searchParams.delete('waitlist');clean.hash='';
+  history.replaceState(null,'',clean.pathname+clean.search);
+}
+// Opening another email link in an existing /account/ tab can be a
+// same-document fragment navigation. Reload only for a new waitlist link,
+// never for the Orna extension authorization callback fragment.
+window.addEventListener('hashchange',()=>{
+  if(new URLSearchParams(location.hash.slice(1)).has('waitlist'))location.reload();
+});
+const waitlistMode=()=>config.registrationMode==='waitlist';
+const challengeMode=()=>mode==='signup'||mode==='waitlist';
+const registrationEntry=()=>waitlistMode()&&!invitedEmail?'waitlist':'signup';
 const form=$('account-form');
 const fields=form.elements;
 const invite=fields.inviteCode;
@@ -22,22 +39,22 @@ async function api(path,body){
   return data;
 }
 async function renderChallenge(){
-  if(mode!=='signup'||!config.registrationAvailable)return;
+  if(!challengeMode()||!config.registrationAvailable)return;
   if(!challengeLoading)challengeLoading=new Promise((resolve,reject)=>{
     const script=document.createElement('script');script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
     script.onload=resolve;script.onerror=reject;document.head.append(script);
   });
   await challengeLoading;
-  if(mode==='signup'&&widget===null)widget=window.turnstile.render('#turnstile',{
+  if(challengeMode()&&widget===null)widget=window.turnstile.render('#turnstile',{
     sitekey:config.turnstileSiteKey,
     'refresh-expired':'auto',
-    callback:token=>{if(mode==='signup'){challengeToken=token;syncSubmit();}},
+    callback:token=>{if(challengeMode()){challengeToken=token;syncSubmit();}},
     'expired-callback':()=>{challengeToken='';syncSubmit();},
-    'error-callback':()=>{challengeToken='';syncSubmit();if(mode==='signup')message('Security check failed. Please refresh the page and try again.');}
+    'error-callback':()=>{challengeToken='';syncSubmit();if(challengeMode())message('Security check failed. Please refresh the page and try again.');}
   });
 }
-function available(){return config.accountAvailable===true&&(mode!=='signup'||config.registrationAvailable);}
-function syncSubmit(){submit.disabled=busy||!available()||(mode==='signup'&&!challengeToken)||(needsInvitation()&&!/^[A-Z2-9]{24}$/.test(invite.value.trim().toUpperCase()));}
+function available(){return config.accountAvailable===true&&(!challengeMode()||config.registrationAvailable);}
+function syncSubmit(){submit.disabled=busy||!available()||(challengeMode()&&!challengeToken)||(needsInvitation()&&!/^[A-Z2-9]{24}$/.test(invite.value.trim().toUpperCase()));}
 invite.addEventListener('input',syncSubmit);
 function validatePassword(){
   const newPassword=mode==='signup'||mode==='reset';
@@ -61,29 +78,33 @@ function show(next){
   document.body.classList.remove('account-consent');
   if(widget!==null){window.turnstile.remove(widget);widget=null;}
   challengeToken='';mode=next;message('');
-  const signup=mode==='signup',reset=mode==='reset',forgot=mode==='forgot',verify=mode==='verify';
-  setCopy($('account-title'),{login:'Sign in',signup:'Sign up',reset:'Choose a new password',forgot:'Reset your password',verify:'Check your inbox'}[mode]);
-  setCopy($('account-intro'),{login:'Your account for SwordLab products.',signup:'One account for all SwordLab products.',reset:'Choose a secure new password.',forgot:'Enter your account email to reset your password.',verify:''}[mode]);
+  const signup=mode==='signup',reset=mode==='reset',forgot=mode==='forgot',verify=mode==='verify',joining=mode==='waitlist',joined=mode==='waitlisted',done=verify||joined;
+  setCopy($('account-title'),{login:'Sign in',signup:'Sign up',reset:'Choose a new password',forgot:'Reset your password',verify:'Check your inbox',waitlist:'Join the waitlist',waitlisted:'You’re on the waitlist'}[mode]);
+  setCopy($('account-intro'),{login:'Your account for SwordLab products.',signup:'One account for all SwordLab products.',reset:'Choose a secure new password.',forgot:'Enter your account email to reset your password.',verify:'',waitlist:'Orna is in Early Access. Leave your email and we’ll invite you when access is available.',waitlisted:'We’ll send you an invitation when access is available.'}[mode]);
   $('account-intro').hidden=verify;
+  setCopy($('account-kicker'),joining||joined||(signup&&waitlistMode())?'ORNA · EARLY ACCESS':'ONE ACCOUNT · SWORDLAB');
   $('name-label').hidden=!signup;fields.name.required=signup;fields.name.disabled=!signup;
   $('invite-label').hidden=!needsInvitation();invite.required=needsInvitation();invite.disabled=!needsInvitation();
   if(!needsInvitation())invite.value='';
   if(needsInvitation())setCopy($('account-intro'),'Registration is by invitation only.');
-  $('email-label').hidden=reset;fields.email.required=!reset;fields.email.disabled=reset;
-  $('password-label').hidden=forgot;fields.password.required=!forgot;fields.password.disabled=forgot;
+  if(signup&&waitlistMode())setCopy($('account-intro'),'Your Early Access invitation is ready. Create your SwordLab account.');
+  $('email-label').hidden=reset||done;fields.email.required=!reset&&!done;fields.email.disabled=reset||done;
+  fields.email.readOnly=signup&&waitlistMode()&&!!invitedEmail;
+  if(fields.email.readOnly)fields.email.value=invitedEmail;
+  $('password-label').hidden=forgot||joining||done;fields.password.required=!forgot&&!joining&&!done;fields.password.disabled=forgot||joining||done;
   fields.password.minLength=signup||reset?12:0;fields.password.autocomplete=signup||reset?'new-password':'current-password';
   fields.password.value='';passwordValidated=false;validatePassword();
-  $('turnstile').hidden=!signup;form.hidden=verify;$('account-links').hidden=verify;$('signed-in').hidden=true;
+  $('turnstile').hidden=!challengeMode();form.hidden=done;$('account-links').hidden=verify;$('signed-in').hidden=true;
   $('verification-panel').hidden=!verify;
-  setCopy($('mode-prompt'),mode==='login'?'New to SwordLab?':signup?'Already have an account?':'');
-  $('mode-prompt').hidden=!['login','signup'].includes(mode);
-  setCopy($('mode-toggle'),mode==='login'?'Sign up':'Sign in');
+  setCopy($('mode-prompt'),mode==='login'?'New to SwordLab?':signup||joining||joined?'Already have an account?':'');
+  $('mode-prompt').hidden=!['login','signup','waitlist','waitlisted'].includes(mode);
+  setCopy($('mode-toggle'),mode==='login'?(waitlistMode()&&!invitedEmail?'Join the waitlist':'Sign up'):'Sign in');
   $('forgot').hidden=mode!=='login';
-  setCopy(submit,{login:'Sign in',signup:'Create account',reset:'Set password',forgot:'Send reset email',verify:''}[mode]);
+  setCopy(submit,{login:'Sign in',signup:'Create account',reset:'Set password',forgot:'Send reset email',verify:'',waitlist:'Join the waitlist',waitlisted:''}[mode]);
   syncSubmit();
   if(!config.accountAvailable)message('The account service is currently unavailable. Please try again later.');
-  else if(signup&&!config.registrationAvailable)message('Registration is temporarily unavailable. Please try again later.');
-  else if(signup)renderChallenge().catch(()=>{if(mode==='signup')message('Security check unavailable. Please try again.');});
+  else if(challengeMode()&&!config.registrationAvailable)message('Registration is temporarily unavailable. Please try again later.');
+  else if(challengeMode())renderChallenge().catch(()=>{if(challengeMode())message('Security check unavailable. Please try again.');});
 }
 function verify(email){
   verificationEmail=email;
@@ -93,6 +114,7 @@ function verify(email){
   setRichCopy($('verification-address'),'Check {0} for your verification link. It expires in one hour.',address);
 }
 function profile(user){
+  waitlistToken='';invitedEmail='';
   if(returnToOrna){
     // Only fixed, first-party destinations are allowed. A plan is an intent,
     // not authorization to create or pay a transaction.
@@ -111,7 +133,7 @@ function profile(user){
   if(!hasAuthorization)profileEditor.render(user);
   form.hidden=true;$('account-links').hidden=true;$('verification-panel').hidden=true;$('signed-in').hidden=false;$('authorize-panel').hidden=!hasAuthorization;
 }
-$('mode-toggle').onclick=()=>{if(!busy)show(mode==='login'?'signup':'login');};
+$('mode-toggle').onclick=()=>{if(!busy)show(mode==='login'?registrationEntry():'login');};
 $('forgot').onclick=()=>{if(!busy)show('forgot');};
 $('verification-signin').onclick=()=>{if(!busy)show('login');};
 $('resend').onclick=async()=>{
@@ -156,8 +178,15 @@ form.onsubmit=async event=>{
       const token=challengeToken;
       if(!token){message('Complete the security check first.');return;}
       challengeToken='';
-      await api('/api/auth/sign-up/email',{name:fields.name.value.trim(),email,password,turnstileToken:token,...(needsInvitation()?{inviteCode:invite.value.trim().toUpperCase()}: {})});
+      await api('/api/auth/sign-up/email',{name:fields.name.value.trim(),email,password,turnstileToken:token,...(needsInvitation()?{inviteCode:invite.value.trim().toUpperCase()}: {}),...(waitlistMode()?{waitlistToken}: {})});
+      waitlistToken='';invitedEmail='';
       verify(email);
+    }else if(mode==='waitlist'){
+      const token=challengeToken;
+      if(!token){message('Complete the security check first.');return;}
+      challengeToken='';
+      await api('/api/account/waitlist',{email,turnstileToken:token});
+      show('waitlisted');
     }else if(mode==='forgot'){
       await api('/api/auth/request-password-reset',{email});
       show('login');message('If your account is eligible, an email is on its way.','success');
@@ -172,19 +201,33 @@ form.onsubmit=async event=>{
     }
   }catch(error){
     if(mode==='login'&&error.code==='EMAIL_NOT_VERIFIED'){verify(email);return;}
-    if(mode==='signup'&&error.code==='email_unavailable'){verify(email);message('Email delivery is temporarily unavailable. Use Resend to request a new link.');return;}
+    if(mode==='signup'&&error.code==='email_unavailable'){waitlistToken='';invitedEmail='';verify(email);message('Email delivery is temporarily unavailable. Use Resend to request a new link.');return;}
+    if(mode==='signup'&&error.code==='waitlist_required'){
+      waitlistToken='';invitedEmail='';show('waitlist');message('This invitation is invalid or expired. Please contact SwordLab for a new invitation.');return;
+    }
     message(error.code==='invitation_required'?'Enter a valid, unused invitation code.':error.code==='verification_expired'?'Security check expired. Wait for it to refresh, then try again.':error.code==='verification_failed'?'Security check could not be verified. Please try again after it refreshes.':error.code==='verification_configuration_error'||error.code==='verification_unavailable'?'Security verification is temporarily unavailable. Please try again later.':error.status===429?'Too many attempts. Please try again later.':error.status===503?'The account service is currently unavailable. Please try again later.':mode==='login'?'Unable to sign in. Check your credentials and verify your email.':'Unable to complete the request. Please try again.');
     if(widget!==null){challengeToken='';window.turnstile.reset(widget);}
   }finally{busy=false;syncSubmit();}
 };
 (async()=>{
-  const initial=params.get('mode')==='signup'?'signup':'login';
+  const initial=()=>params.get('mode')==='signup'||params.get('mode')==='waitlist'?registrationEntry():'login';
   try{
     config=await api('/api/account/config');
-    if(!config.accountAvailable){show(initial);return;}
+    if(!config.accountAvailable){show(initial());return;}
     if(resetToken){history.replaceState(null,'','/account/');show('reset');return;}
     const session=await api('/api/auth/get-session');
     if(session?.user?.emailVerified)profile(session.user);
-    else{show(initial);if(params.has('error'))message('This account link is invalid or expired. Sign in to request a new verification email.');else if(params.get('verified')==='1')message('Email verified. You can now sign in.','success');}
-  }catch{config={};show(initial);}
+    else{
+      if(invitationRequested&&waitlistMode()){
+        try{
+          const result=await api('/api/account/waitlist/invitation',{token:waitlistToken});
+          if(typeof result.email!=='string'||!result.email)throw Error('invalid_invitation');
+          invitedEmail=result.email;show('signup');return;
+        }catch(error){
+          waitlistToken='';invitedEmail='';show('waitlist');
+          message(error.status===403?'This invitation is invalid or expired. Please contact SwordLab for a new invitation.':'Unable to check your invitation. Open the email link and try again.');return;
+        }
+      }
+      show(initial());if(params.has('error'))message('This account link is invalid or expired. Sign in to request a new verification email.');else if(params.get('verified')==='1')message('Email verified. You can now sign in.','success');}
+  }catch{config={};show(initial());}
 })();

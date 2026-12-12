@@ -43,8 +43,12 @@ test('waitlist worker: application, approval, email binding, claim, retry, expir
   const id=list.entries[0].id;
   const approve=await (await manage({action:'approve',ids:[id]})).json();
   assert.equal(approve.results[0].status,'invited');
-  const token=()=>new URL(messages.filter(m=>m.subject==='Your invitation to Orna').at(-1).text.match(/https:\/\/[^\s]+/)[0]).searchParams.get('waitlist');
+  const token=()=>new URLSearchParams(new URL(messages.filter(m=>m.subject==='Your invitation to Orna').at(-1).text.match(/https:\/\/[^\s]+/)[0]).hash.slice(1)).get('waitlist');
   const first=token();
+  assert.equal((await req(path+'/invitation',{token:first})).status,200);
+  assert.deepEqual(await (await req(path+'/invitation',{token:first})).json(),{email:'reader@example.test'});
+  assert.equal((await req(path+'/invitation',{token:'x'.repeat(43)})).status,403);
+  assert.equal((await req(path+'/invitation',{token:first},{origin:'https://evil.test'})).status,403);
   assert.match(first,/^[A-Za-z0-9_-]{43}$/);
   assert.equal(messages.at(-1).to,'reader@example.test');
   assert.ok(!JSON.stringify(await (await manage()).json()).includes(first));
@@ -64,6 +68,7 @@ test('waitlist worker: application, approval, email binding, claim, retry, expir
   assert.notEqual(second,first);
   assert.equal((await manage({action:'revoke',ids:[id]}).then(r=>r.json())).results[0].status,'revoked');
   assert.equal(await claimWaitlist(db,second,'reader@example.test'),null);
+  assert.equal((await req(path+'/invitation',{token:second})).status,403);
   assert.equal((await manage({action:'approve',ids:[id]}).then(r=>r.json())).results[0].status,'invited');
   const third=token();
   const signup=(email,waitlistToken)=>req('/api/auth/sign-up/email',{name:'Reader',email,password:'waitlist-test-password-123',turnstileToken:'valid',waitlistToken});
@@ -72,6 +77,7 @@ test('waitlist worker: application, approval, email binding, claim, retry, expir
   const registered=await signup('reader@example.test',third);
   assert.equal(registered.status,200,await registered.clone().text());
   assert.equal((await signup('reader@example.test',third)).status,403);
+  assert.equal((await req(path+'/invitation',{token:third})).status,403);
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_trials').first()).n,0);
   const verify=messages.find(m=>m.subject==='Welcome to SwordLab — verify your email');
   assert.equal((await worker.fetch(new Request(verify.text.match(/https:\/\/[^\s]+/)[0]),env,{waitUntil:p=>tasks.push(p)})).status,302);

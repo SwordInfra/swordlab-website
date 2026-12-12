@@ -58,7 +58,7 @@ During the approved closed beta, existing and newly invited verified users
 may use the normal production billing flow, not a separate testing checkout. Setting `ACCOUNT_INVITE_ONLY=false`
 restores open registration; this is an explicit release decision.
 
-## Early Access waitlist (staged backend)
+## Early Access waitlist (staged rollout)
 
 Apply additive AUTH_DB migration `0038_account_waitlist.sql` before enabling
 the new mode. The existing production invitation-only configuration remains
@@ -90,15 +90,18 @@ In waitlist mode:
   verification resend or recovery flow. Email verification and the automatic
   trial remain unchanged.
 - The approved invitation uses the shared account email template. The link
-  carries a secret token; the cutover UI must remove it from the address bar
-  and prevent referrer leakage, preserve it only for the current signup flow,
-  and never include it in telemetry or logs.
+  carries a secret token in the URL fragment (not the HTTP request).
+  The account page removes the fragment, keeps the token in memory only,
+  and uses a same-origin POST to resolve the bound email without consuming
+  the invitation. The email is prefilled and read-only for signup. Reloading
+  requires reopening the email link. The public signup entry shows the
+  waitlist form in this mode; joining does not create an account.
 
 The protected `/admin/account/waitlist/` page supports search, status filters,
 pagination, bulk approval, individual resend/revoke and direct email invitation.
 It remains inactive until the new mode is enabled.
 
-The remaining public UI, public launch/open mode configuration, old-code removal
+The remaining public launch/open mode configuration, old-code removal
 and CI workflow cutover are tracked in
 [#215](https://github.com/SwordInfra/swordlab-website/issues/215).
 

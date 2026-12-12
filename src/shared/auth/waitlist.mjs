@@ -68,7 +68,9 @@ export async function inviteWaitlist(env,id,actor,{resend=false,now=Date.now()}=
     RETURNING email`).bind(now,actor,hash,now+WEEK,now,id,now,now-LEASE).first();
   if(!row)return {id,status:'unavailable'};
   const url=new URL('/account/',env.AUTH_ORIGIN||'https://swordlab.dev');
-  url.searchParams.set('waitlist',token);
+  // Fragment stays in the browser; the invitation secret is not in the
+  // initial HTTP request, access logs or referrer.
+  url.hash='waitlist='+token;
   let delivery='sent';
   try{await sendAccountEmail(env,row.email,'invite',url.href);}catch{delivery='failed';}
   await env.AUTH_DB.prepare('UPDATE account_waitlist SET delivery=? WHERE id=? AND token_hash=?').bind(delivery,id,hash).run();
@@ -88,6 +90,10 @@ export async function claimWaitlist(db,token,input,now=Date.now()){
     WHERE email=? AND token_hash=? AND revoked_at IS NULL AND expires_at>? AND ${unused}
     AND (claim_until IS NULL OR claim_until<=?) RETURNING id`).bind(claim,now+LEASE,email,await digest(token),now,now).first();
   return row?{id:row.id,claim,email}:null;
+}
+export async function inspectWaitlist(db,token,now=Date.now()){
+  if(typeof token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(token))return null;
+  return await db.prepare(`SELECT email FROM account_waitlist WHERE token_hash=? AND revoked_at IS NULL AND expires_at>? AND ${unused}`).bind(await digest(token),now).first();
 }
 export async function releaseWaitlistClaim(db,claim){
   await db.prepare('UPDATE account_waitlist SET claim_id=NULL,claim_until=NULL WHERE id=? AND claim_id=?').bind(claim.id,claim.claim).run();
