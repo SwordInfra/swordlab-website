@@ -280,10 +280,9 @@ in #201. Device-local records are unaffected by entitlement loss.
 
 Apply migrations 0035, 0036 and 0037 in order before deploying this Worker.
 Migration 0037 only replaces the trial verification trigger. The Worker
-no longer reads or writes any legacy retention or archive table and does not
-emit dataset epochs. Requests and signed read tickets without an epoch remain
-compatible; authenticated commercial sync requests carrying a nonempty
-obsolete epoch are rejected, rather than redirected into the active library.
+no longer reads or writes any legacy retention or archive table. The old
+dataset epoch protocol and fresh-library settings option are removed; no
+historical data conversion or compatibility layer is needed.
 Existing entitlement, account, settings, revision and object checks remain.
 
 Production preflight for #211 on December 12, 2026 found zero archived
@@ -292,7 +291,7 @@ conditions after applying 0037 and before releasing the independent
 Worker; stop if either condition changes. Do not restore or delete archives
 automatically. The current change does not drop any table or modify its data.
 Retire the schema only in a subsequent reviewed migration, after this Worker
-is deployed and the compatibility cases in Orna #248 have passed.
+is deployed and current-version regression tests in Orna #248 have passed.
 Do not roll back to an implementation that depends on the retired tables
 after schema contraction, or to one that rotates or expires libraries.
 
