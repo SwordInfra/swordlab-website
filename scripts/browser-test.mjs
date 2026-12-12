@@ -208,6 +208,13 @@ try {
     assert.ok(await page.getByText('is our first product',{exact:false}).isVisible());
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.screenshot({path:'artifacts/welcome-email-'+width+'.png',fullPage:true});
+    const invitation=accountEmail('invite','https://swordlab.dev/account/?waitlist=example');
+    await page.setContent(invitation.html.replace(brandLogoURL,url+'/assets/swordlab-email.png'));
+    await page.waitForFunction(()=>document.querySelector('#email-brand img')?.naturalWidth===144);
+    assert.ok(await page.getByRole('heading',{name:'You’re invited to Orna.'}).isVisible());
+    assert.equal(await page.getByRole('link',{name:'Create account →'}).getAttribute('href'),'https://swordlab.dev/account/?waitlist=example');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.screenshot({path:'artifacts/orna-invitation-email-'+width+'.png',fullPage:true});
     await page.close();
   }
   for (const width of [1440, 768, 601, 600, 501, 500, 430, 400, 390, 375, 361, 360, 340, 320]) {
