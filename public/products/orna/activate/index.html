@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+  <title>Orna — SwordLab</title><link rel="icon" href="/assets/swordlab.svg">
+  <script src="/assets/site-i18n-catalog.js"></script><script src="/assets/site-i18n.js"></script><script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/account.css"><script type="module" src="/assets/orna-admission.js"></script>
+</head>
+<body class="account-page">
+<header class="site-header"><div class="shell nav"><a class="wordmark" href="/"><img src="/assets/swordlab.svg" width="30" height="30" alt=""><span class="brand-sword">Sword</span>Lab</a><nav class="profile-header-nav"><a href="/console/">Console</a><a href="/products/orna/">Back to product</a></nav></div></header>
+<main class="account-main"><section class="account-card admission-card" id="admission-card" aria-labelledby="admission-title">
+<div class="admission-brand"><img src="/assets/orna.png" width="42" height="42" alt=""><strong>Orna</strong></div>
+<div id="admission-icon" class="admission-icon" hidden></div>
+<h1 id="admission-title">Loading…</h1><p id="admission-description"></p>
+<p id="admission-message" role="status" aria-live="polite" hidden></p>
+<div class="admission-identity" id="admission-identity" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></svg><div><small>SwordLab Account</small><span id="admission-address"></span></div></div>
+<div class="admission-trial" id="admission-trial" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></svg><div><strong>7 days of Orna Pro</strong><small>Starts on first activation. No payment required.</small></div></div>
+<form id="admission-form" hidden><label id="admission-email-label">Email<input id="admission-email" type="email" autocomplete="email" maxlength="254"></label><div id="admission-turnstile" hidden></div><button class="primary account-submit" id="admission-submit" type="submit">Join the waitlist</button></form>
+<div id="admission-actions" class="admission-actions" hidden>
+<a id="admission-signin" class="primary" href="/account/?product=orna&amp;view=activation" hidden>Sign in</a><a id="admission-signup" class="secondary" href="/account/?mode=signup&amp;product=orna&amp;view=activation" hidden>Create account</a>
+<button id="admission-activate" class="primary" type="button" hidden>Activate Orna</button>
+<a id="admission-install" class="primary" href="/products/orna/download/" hidden>Install Orna</a><a id="admission-manage" class="secondary" href="/console/orna/" hidden>Manage product</a>
+<a id="admission-back" class="secondary" href="/products/orna/" hidden>Back to product</a><a id="admission-contact" class="primary" href="mailto:contact@swordlab.dev" hidden>Contact SwordLab</a>
+<button id="admission-retry" type="button" class="secondary" hidden>Retry</button>
+</div><div class="account-links" id="admission-links" hidden><span id="admission-existing">Already have an account?</span><a id="admission-login" href="/account/?product=orna&amp;view=activation">Sign in</a><button id="admission-switch" type="button" hidden>Switch account</button></div>
+<p class="account-footnote">Private by design. Your data stays yours.</p>
+</section></main><script src="/assets/site-i18n-page.js"></script></body></html>

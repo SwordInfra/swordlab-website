@@ -8,6 +8,9 @@ const hasAuthorization=!!authorize.client_id;
 const returnToOrna=params.get('product')==='orna'&&!hasAuthorization;
 const showProfile=params.get('view')==='profile'&&!hasAuthorization;
 const resetToken=params.get('token');
+const activationReturn=returnToOrna&&params.get('view')==='activation';
+const invitedHint=activationReturn&&params.get('invited')==='1';
+const activationIntent=activationReturn?{productIntent:'orna_activation',...(invitedHint?{invited:true}:{})}:{};
 const form=$('account-form');
 const fields=form.elements;
 const invite=fields.inviteCode;
@@ -64,6 +67,8 @@ function show(next){
   const signup=mode==='signup',reset=mode==='reset',forgot=mode==='forgot',verify=mode==='verify';
   setCopy($('account-title'),{login:'Sign in',signup:'Sign up',reset:'Choose a new password',forgot:'Reset your password',verify:'Check your inbox'}[mode]);
   setCopy($('account-intro'),{login:'Your account for SwordLab products.',signup:'One account for all SwordLab products.',reset:'Choose a secure new password.',forgot:'Enter your account email to reset your password.',verify:''}[mode]);
+  $('account-kicker').hidden=signup;
+  setCopy($('account-privacy-copy'),signup?'Private by design. Your data stays yours.':'Private by design. Your reading records stay yours.');
   $('account-intro').hidden=verify;
   $('name-label').hidden=!signup;fields.name.required=signup;fields.name.disabled=!signup;
   $('invite-label').hidden=!needsInvitation();invite.required=needsInvitation();invite.disabled=!needsInvitation();
@@ -93,6 +98,7 @@ function verify(email){
   setRichCopy($('verification-address'),'Check {0} for your verification link. It expires in one hour.',address);
 }
 function profile(user){
+  if(activationReturn){location.replace('/products/orna/activate/'+(invitedHint?'?invited=1':''));return;}
   if(returnToOrna){
     // Only fixed, first-party destinations are allowed. A plan is an intent,
     // not authorization to create or pay a transaction.
@@ -106,6 +112,9 @@ function profile(user){
   $('profile-settings').hidden=hasAuthorization;
   document.querySelector('.account-identity').hidden=!hasAuthorization;
   document.body.classList.toggle('account-consent',hasAuthorization);
+  $('account-kicker').hidden=false;
+  setCopy($('account-privacy-copy'),'Private by design. Your reading records stay yours.');
+  $('authorize-activation').hidden=true;$('authorize').hidden=false;
   message('');setCopy($('account-title'),hasAuthorization?'Your account':'Profile');$('account-intro').hidden=false;setCopy($('account-intro'),hasAuthorization?'Continue with SwordLab in Orna.':'Manage your personal information.');
   $('account-profile').textContent=user.name+' · '+user.email;
   if(!hasAuthorization)profileEditor.render(user);
@@ -117,7 +126,7 @@ $('verification-signin').onclick=()=>{if(!busy)show('login');};
 $('resend').onclick=async()=>{
   if(busy||mode!=='verify'||!verificationEmail)return;
   busy=true;$('resend').disabled=true;message('');
-  try{await api('/api/auth/send-verification-email',{email:verificationEmail});message('Verification link requested. Check your inbox and spam folder.','success');}
+  try{await api('/api/auth/send-verification-email',{email:verificationEmail,...activationIntent});message('Verification link requested. Check your inbox and spam folder.','success');}
   catch(error){message(error.status===429?'Too many attempts. Please try again later.':error.code==='email_unavailable'?'Email delivery is temporarily unavailable. Please try again later.':'Unable to resend the email. Please try again.');}
   finally{busy=false;$('resend').disabled=false;}
 };
@@ -135,6 +144,11 @@ $('authorize').onclick=async()=>{
       $('authorize').disabled=false;
     }else location.assign(destination);
   }catch(error){
+    if(error.code==='orna_activation_required'){
+      $('authorize-activation').hidden=false;
+      message('Activate Orna first, then return here to connect.');
+      $('authorize').disabled=false;return;
+    }
     const copy={
       invalid_request:'Invalid Orna sign-in request. Restart sign-in from the extension.',
       unapproved_extension:'This extension is not approved. Install Orna from the official website and try again.',
@@ -156,7 +170,7 @@ form.onsubmit=async event=>{
       const token=challengeToken;
       if(!token){message('Complete the security check first.');return;}
       challengeToken='';
-      await api('/api/auth/sign-up/email',{name:fields.name.value.trim(),email,password,turnstileToken:token,...(needsInvitation()?{inviteCode:invite.value.trim().toUpperCase()}: {})});
+      await api('/api/auth/sign-up/email',{name:fields.name.value.trim(),email,password,turnstileToken:token,...activationIntent,...(needsInvitation()?{inviteCode:invite.value.trim().toUpperCase()}: {})});
       verify(email);
     }else if(mode==='forgot'){
       await api('/api/auth/request-password-reset',{email});

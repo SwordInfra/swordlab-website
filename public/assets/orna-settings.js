@@ -36,6 +36,7 @@ function refresh(){
 async function request(body){
   const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
   if(response.status===401){signIn();return null;}
+  if(response.status===403&&(await response.clone().json().catch(()=>null))?.error==='orna_activation_required'){location.replace('/products/orna/activate/');return null;}
   if(!response.ok){const error=Error('Settings unavailable');error.status=response.status;throw error;}
   const value=await response.json();
   if(!['source','cloud',undefined].includes(value.online_pdf_preference)||!validMode(value.sync_mode)||typeof value.sync_local_pdfs!=='boolean'||typeof value.store_online_pdfs!=='boolean')throw Error('Unsupported settings');

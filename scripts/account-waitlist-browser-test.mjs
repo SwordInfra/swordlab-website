@@ -8,11 +8,11 @@ export async function testWaitlistAdmin(browser,url){
    const entries=[
     {id:'a',email:'alice@example.test',status:'pending',requested_at:now},
     {id:'b',email:'bob@example.test',status:'pending',requested_at:now},
-    {id:'c',email:'charlie@example.test',status:'registered',requested_at:now,approved_at:now,expires_at:now+604800000},
+    {id:'c',email:'charlie@example.test',status:'activated',requested_at:now,approved_at:now,expires_at:now+604800000},
     {id:'d',email:'<script>@example.test',status:'delivery_failed',requested_at:now,approved_at:now,expires_at:now+604800000}
    ];
    let disabled=false,forbidden=false;
-   await page.route('**/admin/api/account/waitlist**',route=>{
+   await page.route('**/admin/api/orna/waitlist**',route=>{
     if(disabled||forbidden)return route.fulfill({status:disabled?404:403,json:{error:'unavailable'}});
     const req=route.request(),q=new URL(req.url()).searchParams;
     if(req.method()==='GET'){

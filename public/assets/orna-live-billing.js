@@ -24,6 +24,7 @@ const money=value=>new Intl.NumberFormat(document.documentElement.lang||'en',{st
 function message(source='',tone='',...args){copy('message',source,...args);$('message').dataset.tone=tone;}
 function syncDisabled(){for(const b of actions)b.disabled=busy||checkoutOpen||processing;$('confirm').disabled=busy;$('back').disabled=busy;}
 function failure(error){
+  if(error?.code==='orna_activation_required'){const query=new URLSearchParams({continue:'subscription'});if(paymentLink)query.set('_ptxn',paymentLink);else if(preferredPlan)query.set('plan',preferredPlan);location.replace('/products/orna/activate/?'+query);return;}
   if(error?.status===401||error?.code==='session_changed'){location.replace(signIn);return;}
   const messages={
     live_payment_link_unavailable:'This payment link is unavailable for your account. Manage billing or contact support.',

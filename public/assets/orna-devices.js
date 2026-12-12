@@ -11,6 +11,7 @@ const date=value=>Number.isFinite(value)?new Intl.DateTimeFormat(locale(),{dateS
 const say=(copy='')=>setCopy($('device-message'),copy);
 async function request(body){
   const res=await fetch(path,{credentials:'same-origin',cache:'no-store',method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  if(res.status===403&&(await res.clone().json().catch(()=>null))?.error==='orna_activation_required'){location.replace('/products/orna/activate/?continue=devices');return null;}
   if(res.status===401){location.replace('/account/?product=orna&view=devices');return null;}
   if(!res.ok){const e=Error('Device request failed');e.status=res.status;throw e;}
   return res.json();

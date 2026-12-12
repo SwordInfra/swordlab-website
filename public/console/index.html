@@ -17,11 +17,11 @@
     <p id="console-message" role="status" aria-live="polite">Loading products…</p>
     <button id="console-retry" class="secondary" type="button" hidden>Retry</button>
     <section id="console-products" class="product-grid" aria-label="Products" hidden>
-      <a class="product-card" href="/console/orna/" aria-label="Manage Orna">
+      <article id="orna-product-card" class="product-card">
         <div class="product-card-header"><img src="/assets/orna.png" alt="" width="52" height="52"><div><h2>Orna</h2><span class="product-card-type">Browser-native reader</span></div></div>
-        <p>Manage your reading experience and cloud synchronization.</p>
-        <div class="product-card-footer"><span>Manage product</span><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-      </a>
+        <span id="orna-product-status" class="product-status" hidden></span><p id="orna-product-description">Manage your reading experience and cloud synchronization.</p>
+        <div class="product-card-footer"><a id="orna-product-action" href="/console/orna/" aria-label="Manage Orna">Manage product</a><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      </article>
     </section>
   </main>
 <script src="/assets/site-i18n-page.js"></script></body>
