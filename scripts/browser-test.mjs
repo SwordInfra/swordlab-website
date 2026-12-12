@@ -682,12 +682,12 @@ try {
       await page.unroute('**/api/account/authorize');
       await page.goto(url+'/account/');
       await page.waitForURL('**/console/');
-      await page.getByRole('heading',{name:'Product Console'}).waitFor();
+      await page.getByRole('heading',{name:'Product List'}).waitFor();
       await page.getByRole('link',{name:'Account',exact:true}).click();
       await page.getByRole('heading',{name:'Profile',exact:true}).waitFor();
       assert.equal(await page.getByRole('heading',{name:'Cloud Sync'}).count(),0);
       await page.getByRole('link',{name:'Console',exact:true}).click();
-      await page.getByRole('heading',{name:'Product Console'}).waitFor();
+      await page.getByRole('heading',{name:'Product List'}).waitFor();
       await page.screenshot({path:'artifacts/product-console-'+width+'.png',fullPage:true});
       await page.getByRole('link',{name:'Manage Orna'}).click();
       await page.waitForURL('**/console/orna/');
@@ -772,7 +772,7 @@ try {
       assert.equal(syncMode,'off');
       await page.locator('#sync-message').waitFor({state:'hidden',timeout:5000});
       await page.getByRole('link',{name:'All products'}).click();
-      await page.getByRole('heading',{name:'Product Console'}).waitFor();
+      await page.getByRole('heading',{name:'Product List'}).waitFor();
       // Wait for the signed-in session to finish loading before expiring it.
       await page.locator('#console-products').waitFor({state:'visible'});
       signedIn=false;

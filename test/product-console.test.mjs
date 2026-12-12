@@ -6,8 +6,8 @@ const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
 
 test('product console has one page heading and a single compact management link',async()=>{
   const html=await read('public/console/index.html');
-  assert.match(html,/<title>Product Console — SwordLab<\/title>/);
-  assert.match(html,/<h1 class="console-heading">Product Console<\/h1>/);
+  assert.match(html,/<title>Product List — SwordLab<\/title>/);
+  assert.match(html,/<h1 class="console-heading">Product List<\/h1>/);
   assert.equal([...html.matchAll(/<h1\b/g)].length,1);
   assert.doesNotMatch(html,/console-identity|console-brand|console-label|Your products/);
   const css=await read('public/assets/account.css');
@@ -22,15 +22,15 @@ test('compact product console copy is translated in all supported locales',async
   runInNewContext(await read('public/assets/site-i18n-catalog.js'),context);
   const c=context.SwordLabTranslations;
   for(const [locale,title,slogan,manage] of [
-    ['zh-CN','产品控制台','浏览器原生阅读伴侣','管理'],
-    ['zh-TW','產品控制台','瀏覽器原生閱讀伴侶','管理'],
-    ['ja','製品コンソール','ブラウザーで使う読書ツール','管理'],
+    ['zh-CN','产品列表','浏览器原生阅读伴侣','管理'],
+    ['zh-TW','產品列表','瀏覽器原生閱讀伴侶','管理'],
+    ['ja','製品一覧','ブラウザーで使う読書ツール','管理'],
   ]){
     assert.equal(c[locale].SwordLab,"SwordLab");
-    assert.equal(c[locale]['Product Console'],title);
-    assert.equal(c[locale]['Product Console — SwordLab'],title+' — SwordLab');
+    assert.equal(c[locale]['Product List'],title);
+    assert.equal(c[locale]['Product List — SwordLab'],title+' — SwordLab');
     assert.equal(c[locale]['Browser-native reading companion'],slogan);
     assert.equal(c[locale].Manage,manage);
-    for(const key of ['Your products','Products — SwordLab','SWORDLAB · CONSOLE','Manage your SwordLab products in one place.','Manage your reading experience and cloud synchronization.','Manage product'])assert.ok(!Object.hasOwn(c[locale],key));
+    for(const key of ['Product Console','Product Console — SwordLab','Your products','Products — SwordLab','SWORDLAB · CONSOLE','Manage your SwordLab products in one place.','Manage your reading experience and cloud synchronization.','Manage product'])assert.ok(!Object.hasOwn(c[locale],key));
   }
 });
