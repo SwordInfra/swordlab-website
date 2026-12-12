@@ -20,6 +20,7 @@ test('compact product console copy is translated in all supported locales',async
     ['zh-TW','控制台','瀏覽器原生閱讀伴侶','管理'],
     ['ja','コンソール','ブラウザーで使う読書ツール','管理'],
   ]){
+    assert.equal(c[locale].SwordLab,"SwordLab");
     assert.equal(c[locale].Console,consoleLabel);
     assert.equal(c[locale]['Browser-native reading companion'],slogan);
     assert.equal(c[locale].Manage,manage);
