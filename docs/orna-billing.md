@@ -207,6 +207,11 @@ origin, 503 entitlements_unavailable when the database/state cannot be read.
 
 ## Automatic Pro trial
 
+The current production lifecycle below remains unchanged during the staged
+[product activation refactor](orna-membership.md). After the coordinated
+cutover, first Orna activation replaces account verification as the trial
+trigger for new accounts.
+
 New accounts created after migration 0031 receive one seven-day Pro trial
 when their email is first verified. Registration and email verification are
 atomic with trial eligibility and entitlement creation. No card, Paddle

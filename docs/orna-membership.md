@@ -1,0 +1,90 @@
+# Orna product membership and activation
+
+Status: staged foundation for [#215](https://github.com/SwordInfra/swordlab-website/issues/215)
+and [#221](https://github.com/SwordInfra/swordlab-website/issues/221).
+It does not yet expose an activation API, enable account signup, or enforce
+membership on existing product routes.
+
+## Independent lifecycles
+
+- SwordLab identity: account, verified email, sessions and profile. After
+  cutover, account registration will be open independently of Orna.
+- Orna admission: a product-specific waitlist or open admission policy.
+  Approval is eligibility, not activation, and grants no trial.
+- Orna membership: one immutable first-activation record per account.
+- Orna entitlements: existing trial, subscription and complimentary grants.
+  Membership is not itself a paid entitlement.
+
+## Storage and transaction contract
+
+Migration `0039_orna_memberships.sql` adds two tables:
+
+| Table | Meaning |
+| --- | --- |
+| orna_membership_cutover | Immutable singleton and database-clock boundary in epoch milliseconds; absent during staging. |
+| orna_memberships | User ID (primary key and account FK), activation timestamp, source (`grandfathered` or `activation`). |
+
+An account deletion cascades to its membership. Membership has no separate
+expiry or subscription-derived state. Grandfathered timestamps record the
+migration boundary, not an invented historical first-use timestamp.
+
+The internal `prepareOrnaActivation` statement inserts a membership only
+for an existing verified account after the cutover marker. A database
+trigger atomically inserts one seven-day Pro trial with the same timestamp
+unless a trial or any subscription snapshot already exists. Existing
+subscriptions, trials (including expired ones), complimentary grants,
+retention state and reading data are untouched. A retry or concurrent
+activation cannot change the first timestamp or extend the trial.
+If the trial write fails, the membership insert and the enclosing D1 batch
+roll back. `activateOrnaMembership` is an internal/test convenience, not a
+public admission API.
+
+The admission implementation in #222 must condition membership insertion
+on valid authorization and consume the waitlist eligibility in the **same**
+D1 transaction. Never implement this as an independent eligibility read
+followed by an unguarded activation call. Admission policy must be
+independent of identity and billing. #223 will enforce membership across
+all relevant routes; verified identity alone will not imply product access.
+
+## Staging and atomic cutover
+
+Applying 0039 alone is safe before the coordinated release: membership is
+empty, no activation is possible, and the current registration/verification
+trial mechanism remains unchanged.
+
+The separate `scripts/sql/orna-membership-cutover.sql` is a release-only
+single SQL statement. It is deliberately outside the automatic migrations
+directory. **Do not execute it before #225's coordinated production release.**
+
+The singleton insert and its backfill trigger are one SQLite statement,
+serialized against account inserts. All accounts present at that instant
+(including Free, local-only, paid, granted and unverified accounts) receive
+a grandfathered membership. This never starts a new trial. A simultaneous
+registration either precedes the marker (and is grandfathered) or follows
+it (and is not). The legacy registration trigger, replaced by 0039, stops
+creating eligibility rows as soon as the marker exists. Failure rolls back
+both marker and backfill. Repeating the statement is a no-op.
+
+The legacy verification trigger from 0037 still completes pending
+pre-cutover trial registrations once, preserving the promise originally
+made to those users. Older accounts without such an eligibility row get
+no new trial. New accounts created after cutover have no legacy eligibility
+row and receive no trial on verification.
+
+Before the cutover, verify backups, database migration state, account
+volume/transaction limits and deployment sequencing. Product API gates
+and account signup must use the same durable boundary; no transient
+permission bypass or unintended trial window is acceptable. The marker is
+not a reversible feature flag. After cutover, rollback must keep the
+boundary and authorization enforced; never revert to an old Worker that
+does not understand product membership. Recovery after cutover is a
+forward fix or a separately designed compatible rollback. #225 owns
+actual execution and acceptance. No live change is made by this PR.
+
+## Verification
+
+`node --test test/orna-membership.test.mjs` exercises real Miniflare D1
+migrations, staged behavior, failed and repeated cutover, concurrent account
+creation, grandfathering, pending verification, approval without activation,
+activation races, existing commercial rights and atomic failure rollback.
+Existing account and billing tests continue covering the pre-cutover contract.
