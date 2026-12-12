@@ -287,7 +287,7 @@ export async function pdfRequest(env,request,key,op,user,token){
   const db=env.AUTH_DB,bucket=env.ORNA_STORAGE,commercial=cloudEntitlementsEnabled(env);
   if(commercial&&op!=='upload-abort'){
     const gate=await cloudAccess(db,user.id);
-    if(!gate.allowed||(gate.dataset_epoch||'')!==epoch)return error(409,'sync_mode_inactive');
+    if(!gate.allowed||epoch)return error(409,'sync_mode_inactive');
   }
   if(!bucket)return error(503,'pdf_storage_unavailable');
   if(['upload-start','upload-part','upload-complete','upload-abort'].includes(op))return directUpload(env,request,user.id,key,token,op,epoch);
@@ -314,7 +314,7 @@ export async function pdfRequest(env,request,key,op,user,token){
     if(row.failure)return row.failure;
     if(!row.object_key||!await bucket.head(row.object_key))return error(404,'pdf_missing');
     const scope=await extensionSessionScope(db,token,env.ORNA_CRX_EXTENSION_ID);if(!scope)return error(401,'sign_in_required');
-    const ticket=await new SignJWT({key,session:scope,...(epoch?{dataset_epoch:epoch}:{})}).setProtectedHeader({alg:'HS256'})
+    const ticket=await new SignJWT({key,session:scope}).setProtectedHeader({alg:'HS256'})
       .setIssuer('swordlab-orna-pdf').setAudience('orna-pdf-reader').setSubject(user.id).setIssuedAt().setExpirationTime('2h').sign(ticketKey(env.BETTER_AUTH_SECRET));
     const url=new URL('/api/orna/v1/pdf/'+key+'/content',request.url);url.searchParams.set('ticket',ticket);
     return json({url:url.href});

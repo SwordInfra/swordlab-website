@@ -299,6 +299,17 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM orna_expired_cloud_datasets WHERE user_id='a'").first()).n,0);
 
     assert.equal((await request(path+'/content','GET',undefined,'b')).status,409);
-
+    // Old clients omit the optional epoch. The current Worker must support
+    // their existing catalog and read tickets even after schema contraction.
+    for(const table of ['orna_expired_cloud_rows','orna_expired_cloud_datasets','orna_cloud_retention'])
+      await db.prepare('DROP TABLE '+table).run();
+    assert.equal((await lib('list',{after:0})).status,200);
+    assert.equal(await (await request(path+'/content','GET',undefined,'d')).text(),pdf);
+    assert.deepEqual(Buffer.from(await (await request(coverPath)).arrayBuffer()),jpeg);
+    assert.equal((await worker.fetch(new Request(deviceUrl),env,{})).status,200);
+    assert.equal((await request('progress/pull','POST',JSON.stringify({keys:[key]}),'a',{'content-type':'application/json'})).status,200);
+    for(const [route,method,body] of [[path+'/content','GET',undefined],[coverPath,'GET',undefined],['library/list','POST',JSON.stringify({after:0})],['progress/pull','POST',JSON.stringify({keys:[key]})]])
+      assert.equal((await request(route,method,body,'a',{'content-type':'application/json','X-Orna-Dataset-Epoch':crypto.randomUUID()})).status,409,route);
+    for(const k of [...retainedPdfKeys,...retainedCoverKeys])assert.ok(await bucket.head(k));
   }finally{await mf.dispose();}
 });
