@@ -8,7 +8,7 @@ test('Orna documentation is public, linked from product pages only and has navig
   for(const html of [product,download,doc])assert.match(html.split('</header>')[0],/class="nav-docs" href="\/products\/orna\/documentation\/"/);
   assert.match(doc,/class="nav-docs"[^>]+aria-current="page"/);
   assert.match(doc,/<h1[^>]*>Documentation<\/h1>/);
-  for(const id of ['getting-started','save-records','my-records','continue-reading','cloud-sync','pdf-storage','backup','settings','faq']){
+  for(const id of ['getting-started','save-records','my-records','continue-reading','cloud-sync','pdf-storage','data-management','settings','faq']){
     assert.match(doc,new RegExp('href="#'+id+'"'));
     assert.match(doc,new RegExp('id="'+id+'"'));
   }
@@ -62,5 +62,16 @@ test('local PDF guide documents automatic source restoration, cloud-first readin
   for(const [locale,strings] of Object.entries(context.SwordLabTranslations)){
     for(const key of revised)assert.ok(strings[key]&&strings[key]!==key,locale+': '+key);
     for(const key of Object.keys(strings))assert.doesNotMatch(key,/relink|Local PDF file upload is not available/i);
+  }
+});
+
+
+test('cloud data export replaces local backup and import in all public product surfaces',async()=>{
+  const guide=await read('products/orna/documentation/index.html');
+  assert.match(guide,/href="\/console\/orna\/data\/"/);
+  assert.match(guide,/does not restore records/);
+  assert.match(guide,/unsynchronized local-only records/);
+  for(const file of ['index.html','products/orna/index.html','products/orna/pricing/index.html','products/orna/documentation/index.html','privacy/index.html','privacy/en/index.html','assets/orna-guide/settings.svg']){
+    assert.doesNotMatch(await read(file),/Export backup|Import backup|Backup and restore|manually export or import JSON backups/i,file);
   }
 });
