@@ -10,15 +10,14 @@ export const providers=Object.freeze([
   {mode:'evernote',available:false}
 ]);
 export const supportedMode=mode=>providers.some(p=>p.mode===mode&&p.available);
-export const modeStatement=(db,userId,now=Date.now(),commercial=false,epoch)=>{
-  const gate=cloudAccessCondition(userId,now,commercial,epoch);
+export const modeStatement=(db,userId,now=Date.now(),commercial=false)=>{
+  const gate=cloudAccessCondition(userId,now,commercial);
   return db.prepare(`SELECT CASE WHEN ${gate.sql} THEN sync_mode ELSE 'off' END AS sync_mode,updated_at FROM orna_settings WHERE user_id=?`).bind(...gate.args,userId);
 };
 export function validSettings(input){
   if(!supportedMode(input.sync_mode))return false;
   if(Object.hasOwn(input,'online_pdf_preference')&&!['source','cloud'].includes(input.online_pdf_preference))return false;
-  if(Object.hasOwn(input,'confirm_fresh_library')&&(input.confirm_fresh_library!==true||input.sync_mode!=='orna_cloud'||!Object.hasOwn(input,'expected_updated_at')||typeof input.sync_local_pdfs!=='boolean'||typeof input.store_online_pdfs!=='boolean'))return false;
-  const keys=Object.keys(input).filter(key=>key!=='online_pdf_preference'&&key!=='confirm_fresh_library');
+  const keys=Object.keys(input).filter(key=>key!=='online_pdf_preference');
   const flags=typeof input.sync_local_pdfs==='boolean'&&typeof input.store_online_pdfs==='boolean';
   if(Object.hasOwn(input,'online_pdf_preference')&&!flags)return false;
   if(input.confirm_disable===true&&input.sync_mode==='off'&&Number.isSafeInteger(input.expected_updated_at)&&input.expected_updated_at>=0){
@@ -33,7 +32,7 @@ export function validSettings(input){
 // accept an owner identifier or a legacy blind update from these clients.
 export function validVersionedSettings(input){
   if(!validSettings(input)||!Object.hasOwn(input,'expected_updated_at'))return false;
-  const allowed=['sync_mode','sync_local_pdfs','store_online_pdfs','online_pdf_preference','expected_updated_at','confirm_disable','confirm_fresh_library'];
+  const allowed=['sync_mode','sync_local_pdfs','store_online_pdfs','online_pdf_preference','expected_updated_at','confirm_disable'];
   if(Object.keys(input).some(key=>!allowed.includes(key)))return false;
   if(input.sync_mode==='off')return input.confirm_disable===true;
   return !Object.hasOwn(input,'confirm_disable')&&typeof input.sync_local_pdfs==='boolean'&&typeof input.store_online_pdfs==='boolean';

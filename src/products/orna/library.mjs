@@ -100,8 +100,8 @@ function accessError(mode,state){
   if(!state)return error(403,'library_consent_required');
   return null;
 }
-export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial=false,epoch){
-  const gate=cloudAccessCondition(userId,now,commercial,epoch);
+export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial=false){
+  const gate=cloudAccessCondition(userId,now,commercial);
   if(op==='consent'){
     if(!exact(body,['version'])||body.version!==1)return error(400,'invalid_request');
   }else if(op==='list'){
@@ -112,7 +112,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial
 
   if(op==='consent'){
     const [mode,_,stateResult]=await db.batch([
-      modeStatement(db,userId,now,commercial,epoch),
+      modeStatement(db,userId,now,commercial),
       db.prepare(`INSERT INTO orna_library_state(user_id,consent_version,consented_at)
         SELECT ?,1,? WHERE EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
         AND (${gate.sql})
@@ -126,7 +126,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial
     // Sequence cursor is durable, unlike timestamps or OFFSET. A row changed
     // during pagination moves forward and will be seen in a later page.
     const [mode,stateResult,rows]=await db.batch([
-      modeStatement(db,userId,now,commercial,epoch),stateStatement(db,userId),
+      modeStatement(db,userId,now,commercial),stateStatement(db,userId),
       db.prepare('SELECT '+columns+metadataColumns+' FROM orna_library WHERE user_id=? AND sequence>? ORDER BY sequence LIMIT ?').bind(userId,body.after,BATCH_SIZE+1)
     ]);
     const state=stateResult.results[0],failure=accessError(mode,state);
@@ -176,7 +176,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial
       .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,mutationTimes(c),userId,MAX_REVISION,userId,...gate.args,userId,c.key,c.base_revision,serialize(c.payload),...(commercial?[]:[userId,LEGACY_MAX_ROWS]),...quota.args,c.base_revision,MAX_REVISION),
     select(db,userId,c.key,quota.args.length?quota:null)
   ];});
-  const [mode,stateResult,...results]=await db.batch([modeStatement(db,userId,now,commercial,epoch),stateStatement(db,userId),...statements]);
+  const [mode,stateResult,...results]=await db.batch([modeStatement(db,userId,now,commercial),stateStatement(db,userId),...statements]);
   const failure=accessError(mode,stateResult.results[0]);
   if(failure)return failure;
   return json({results:body.changes.map((c,i)=>{
