@@ -30,3 +30,29 @@ export async function activateOrnaMembership(db,userId,now=Date.now()){
   ]);
   return result.results[0]??null;
 }
+
+// The durable database boundary, not an environment feature flag, governs
+// product authorization. A missing/invalid admission mode cannot undo it.
+export const ornaActivationRequired=Object.freeze({
+  error:'orna_activation_required',
+  schema_version:1,
+  activation_url:'https://swordlab.dev/products/orna/activate/'
+});
+export async function ornaProductAccessAllowed(env,userId){
+  const db=env.AUTH_DB;
+  // Before migration, preserve existing production access only when neither
+  // foundation table exists and admission is unconfigured. Do not cache
+  // this absence: the next request may observe a migrated database.
+  if(env.ORNA_ADMISSION_MODE===undefined){
+    const tables=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('orna_membership_cutover','orna_memberships')").all();
+    if(!tables.results.length)return true;
+    if(tables.results.length!==2)throw Error('membership_unavailable');
+  }
+  // A configured deployment (or an existing foundation) fails closed on
+  // any database failure. Membership enforcement is independent of mode.
+  const row=await db.prepare(`SELECT
+    EXISTS(SELECT 1 FROM orna_membership_cutover WHERE id=1) AS enforced,
+    EXISTS(SELECT 1 FROM orna_memberships WHERE user_id=?) AS member`).bind(userId).first();
+  if(!row)throw Error('membership_unavailable');
+  return !row.enforced||!!row.member;
+}

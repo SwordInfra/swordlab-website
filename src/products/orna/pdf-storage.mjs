@@ -1,3 +1,4 @@
+import {ornaProductAccessAllowed,ornaActivationRequired} from './membership.mjs';
 import {SignJWT,jwtVerify} from 'jose';
 import {cloudAccess,cloudAccessCondition} from './cloud-retention.mjs';
 import {cloudEntitlementsEnabled,effectivePlanSql,getEntitlements} from './billing.mjs';
@@ -281,7 +282,10 @@ async function content(bucket,row,request){
 export async function pdfRequest(env,request,key,op,user,token){
   if(!keyPattern.test(key))return error(404,'not_found');
   const method=request.method;
-  if(op==='content'&&!user)user=await ticketUser(env,request,key);
+  if(op==='content'&&!user){
+    user=await ticketUser(env,request,key);
+    if(user&&!await ornaProductAccessAllowed(env,user.id))return json(ornaActivationRequired,403);
+  }
   if(!user)return error(401,'sign_in_required');
   const db=env.AUTH_DB,bucket=env.ORNA_STORAGE,commercial=cloudEntitlementsEnabled(env);
   if(commercial&&op!=='upload-abort'){
