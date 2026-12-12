@@ -52,7 +52,7 @@
         <a href="#continue-reading">Continue reading</a>
         <a href="#cloud-sync">Cloud Sync</a>
         <a href="#pdf-storage">PDF storage</a>
-        <a href="#backup">Backup and restore</a>
+        <a href="#data-management">Data Management</a>
         <a href="#settings">Settings</a>
         <a href="#faq">Common questions</a>
       </nav>
@@ -120,11 +120,13 @@
         <figure class="guide-figure narrow"><img src="/assets/orna-guide/cloud-states.svg" width="640" height="124" alt="Four solid Orna Cloud icons: purple check for synced, purple arrows for syncing, purple with coral exclamation for failed, and gray for not synced."><figcaption>Hover over the icon for details. Click a failed icon to retry.</figcaption></figure>
         <p>When your library syncs, Orna restores the original local PDF path. With Sync local PDFs enabled, Orna opens the cloud copy first when available, or the original local file if accessible. Without a cloud copy, you need access to the original file. No manual path entry is needed.</p>
       </section>
-      <section id="backup" class="guide-section">
-        <h2>Backup and restore</h2>
-        <ol><li>Open the full library, then <strong>Settings → Backup and restore</strong>.</li><li>Choose <strong>Export backup</strong> and keep the downloaded file somewhere safe.</li><li>To recover records, choose <strong>Import backup</strong>, select the file and confirm. Imported records are merged with existing records.</li></ol>
-        <figure class="guide-figure narrow"><img src="/assets/orna-guide/backup.svg" width="640" height="215" alt="Orna backup settings with Export backup and Import backup buttons."><figcaption>Back up your records, categories and saved reading progress.</figcaption></figure>
-        <p>Backups do not contain PDF files or cover images. Keep your original documents separately.</p>
+      <section id="data-management" class="guide-section">
+        <h2>Data Management</h2>
+        <p>Download a copy of the reading records, categories and reading progress retained in your Orna Cloud account.</p>
+        <ol><li>Sign in and open <a href="/console/orna/data/">Data Management in Orna Console</a>.</li><li>Select Download and confirm your account password.</li><li>Keep the downloaded JSON file somewhere safe.</li></ol>
+        <figure class="guide-figure narrow"><img src="/assets/orna-guide/data-management.svg" width="640" height="215" alt="Orna Console Data Management with the Download cloud data action."><figcaption>Download cloud reading metadata from Console.</figcaption></figure>
+        <p>PDF files and cover images are not included. The export is a copy of your cloud data and does not restore records.</p>
+        <p>Cloud Sync remains optional. If browser extension data is lost, unsynchronized local-only records cannot be recovered through Orna.</p>
       </section>
       <section id="settings" class="guide-section">
         <h2>Settings</h2>
@@ -140,7 +142,7 @@
           <details><summary>Why can’t I open a local PDF?</summary><p>Enable Allow access to file URLs in your browser’s extension details. If the original path is unavailable, Orna can open a stored cloud copy. If neither is available, the record cannot be opened.</p></details>
           <details><summary>Why didn’t my PDF resume at the last page?</summary><p>Check that the PDF is saved and that the browser supports page capture. If you use Cloud Sync, check that both devices use the same account and sync has completed.</p></details>
           <details><summary>Why is a PDF not stored in Orna Cloud?</summary><p>Check Sync local PDFs or Store online PDFs in Console and the corresponding file or website access permissions. If the icon indicates a failure, click it to retry.</p></details>
-          <details><summary>How do I update Orna?</summary><p>Edge checks for signed updates automatically. See the <a href="#installation">installation and update guide</a> for details. Export a backup before updating and do not uninstall the existing extension.</p></details>
+          <details><summary>How do I update Orna?</summary><p>Edge checks for signed updates automatically. See the <a href="#installation">installation and update guide</a> for details. Do not uninstall the existing extension or clear its data when updating.</p></details>
         </div>
         <p>Still need help? <a href="mailto:contact@swordlab.dev">Contact SwordLab</a>.</p>
       </section>
