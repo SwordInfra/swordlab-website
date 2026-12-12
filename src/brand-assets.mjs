@@ -1,3 +1,4 @@
+import {ornaProductAccessAllowed} from './products/orna/membership.mjs';
 import {signDownload,validDownloadObject,validDirectDownload} from './products/orna/download-signing.mjs';
 const fixture=/^orna\/crx-ci\/[a-f0-9]{32}\/update\.xml$/;
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
@@ -27,6 +28,10 @@ export default {async fetch(request,env){
   if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
   try{
     if(download){
+      // Production profile issuance is first-party and membership-gated
+      // after cutover. Native CRX update payloads and isolated CI fixtures
+      // remain available to the browser without web login cookies.
+      if(key==='orna/crx/profiles/Orna-edge.mobileconfig'&&!await ornaProductAccessAllowed(env,null))return new Response(null,{status:403,headers});
       const object=await env.DOWNLOADS.head(key);
       if(!object)return new Response(null,{status:404,headers:{'Cache-Control':'no-store'}});
       if(!validDownloadObject(object,key))throw Error('Invalid download metadata');

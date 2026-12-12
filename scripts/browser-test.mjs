@@ -12,7 +12,7 @@ import {testCloudExport} from './orna-cloud-export-browser-test.mjs';
 import {testLiveBilling} from './orna-live-billing-browser-test.mjs';
 import {testBillingStateMatrix} from './orna-billing-state-browser-test.mjs';
 import {testSiteLocales} from './i18n-browser-test.mjs';
-import {testCrxWizard} from './crx-wizard-browser-test.mjs';
+import {testCrxWizard,testCrxAdmission} from './crx-wizard-browser-test.mjs';
 import {testPaddleCheckout,testPaddleManagement} from './paddle-browser-test.mjs';
 import { accountEmail, brandLogoURL } from '../src/shared/auth/email.mjs';
 const port = 18462;
@@ -797,6 +797,7 @@ try {
   await testConsoleLayout(browser,url);
   await testCloudExport(browser,url);
   await testCrxWizard(browser,url);
+  await testCrxAdmission(browser,url);
   await testPaddleCheckout(browser);
   await testPaddleManagement(browser);
 } finally {
