@@ -232,3 +232,33 @@ export async function testCrxWizard(browser,url){
   await unsupported.close();
  }
 }
+
+
+// Official installation admission changes navigation, not the existing wizard.
+export async function testCrxAdmission(browser,url){
+ const page=await browser.newPage({viewport:{width:1280,height:900},userAgent:ua+' Edg/158.0.0.0'});
+ let status=401;
+ try{
+  await page.addInitScript(({id,version})=>{
+   Object.defineProperty(navigator,'userAgentData',{value:{platform:'macOS',mobile:false}});
+   window.chrome??={};window.chrome.runtime={sendMessage(_target,_message,cb){cb(sessionStorage.getItem('installed')==='1'?{ready:true,id,version,browser:'edge',channel:'crx'}:null);}};
+  },{id,version});
+  await page.route('**/api/account/config',r=>r.fulfill({json:{accountAvailable:true,registrationAvailable:true,inviteRequired:false}}));
+  await page.route('**/api/auth/get-session',r=>r.fulfill({json:null}));
+  await page.route('**/api/products/orna/admission/v1/config',r=>r.fulfill({json:{mode:'waitlist'}}));
+  await page.route(endpoint,r=>status===200?r.fulfill({json:{...release,install_url:'/products/orna/download/package.crx'}}):r.fulfill({status,json:status===401?{error:'sign_in_required'}:{error:'orna_activation_required',schema_version:1}}));
+  await page.goto(url+'/products/orna/download/');
+  await page.waitForURL('**/account/?product=orna&view=install');
+  status=403;await page.goto(url+'/products/orna/download/');await page.waitForURL('**/products/orna/activate/');
+  status=200;await page.goto(url+'/products/orna/download/');
+  await page.locator('[data-crx-step=download]').waitFor();
+  await page.locator('[data-crx-go=policy]').first().click();
+  await page.locator('[data-crx-step=policy] [data-crx-go=install]').click();
+  await page.locator('[data-crx-step=install]').waitFor();
+  assert.equal(await page.locator('#crx-install-link').getAttribute('href'),'/products/orna/download/package.crx');
+  status=401;await page.evaluate(()=>sessionStorage.setItem('installed','1'));
+  await page.reload();await page.locator('[data-crx-step=done]').waitFor();
+  assert.equal(new URL(page.url()).pathname,'/products/orna/download/');
+ }finally{await page.close();}
+ console.log('CRX initial installation admission browser checks passed');
+}

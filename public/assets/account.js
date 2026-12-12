@@ -10,7 +10,8 @@ const showProfile=params.get('view')==='profile'&&!hasAuthorization;
 const resetToken=params.get('token');
 const activationReturn=returnToOrna&&params.get('view')==='activation';
 const invitedHint=activationReturn&&params.get('invited')==='1';
-const activationIntent=activationReturn?{productIntent:'orna_activation',...(invitedHint?{invited:true}:{})}:{};
+const installReturn=returnToOrna&&params.get('view')==='install';
+const activationIntent=installReturn?{productIntent:'orna_install'}:activationReturn?{productIntent:'orna_activation',...(invitedHint?{invited:true}:{})}:{};
 const form=$('account-form');
 const fields=form.elements;
 const invite=fields.inviteCode;
@@ -98,6 +99,7 @@ function verify(email){
   setRichCopy($('verification-address'),'Check {0} for your verification link. It expires in one hour.',address);
 }
 function profile(user){
+  if(installReturn){location.replace('/products/orna/download/');return;}
   if(activationReturn){location.replace('/products/orna/activate/'+(invitedHint?'?invited=1':''));return;}
   if(returnToOrna){
     // Only fixed, first-party destinations are allowed. A plan is an intent,

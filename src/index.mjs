@@ -4,7 +4,7 @@ import {admissionBase,adminAdmissionPath,admissionMode,allowOrnaApplication,join
 import {inviteRequired,claimInvitation,issueInvitation,listInvitations,revokeInvitation} from './shared/auth/invitations.mjs';
 import {waitlistEnabled,joinWaitlist,addAndInviteWaitlist,normalizeWaitlistEmail,validWaitlistEmail,allowWaitlistRequest,pruneWaitlistRate,listWaitlist,inviteWaitlist,revokeWaitlist,claimWaitlist,releaseWaitlistClaim} from './shared/auth/waitlist.mjs';
 import brandAssets,{fixturePage} from './brand-assets.mjs';
-import {crxInstallRelease} from './products/orna/crx-install.mjs';
+import {crxInstallRelease,isCrxInstallPath,isRemovalPath,initialPackagePath} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
 import {paddleSandboxBase,paddleSandboxWebhook,sandboxPageRequest,processSandboxWebhook,reconcileSandboxSubscriptions} from './products/orna/paddle-sandbox.mjs';
 import {liveWebhookPath,liveCheckoutPath,liveWebhookRequest,liveCheckoutStatus,createLiveCheckout,processLiveEvents,scanLiveAdjustments,recoverLiveCheckout,abandonLiveCheckout,resolveLivePaymentLink} from './products/orna/paddle-live-checkout.mjs';
@@ -204,6 +204,23 @@ async function handle(request,env,ctx) {
     headers.set('Cache-Control','no-store');headers.set('X-Robots-Tag','noindex, nofollow');
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   }
+  if(path===initialPackagePath||path==='/api/products/orna/install/crx'||path.startsWith('/api/products/orna/install/crx/')){
+    if(!isCrxInstallPath(path))return error(404,'not_found');
+    if(request.method!=='GET'&&!(path===initialPackagePath&&request.method==='HEAD'))return error(405,'method_not_allowed');
+    if(env.ORNA_CRX_INSTALL_ENABLED!=='true')return error(404,'crx_not_available');
+    if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
+    // Removal never needs product access. Initial installation uses the
+    // durable membership boundary, not a separate deployment flag.
+    if(isRemovalPath(path))return crxInstallRelease(request,env);
+    const enforced=!await productAccess(null);
+    if(enforced){
+      if(!env.BETTER_AUTH_SECRET||env.BETTER_AUTH_SECRET.length<32)return error(503,'account_unavailable');
+      const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
+      if(!session?.user?.emailVerified)return error(401,'sign_in_required');
+      if(!await productAccess(session.user.id))return activationDenied();
+    }
+    return crxInstallRelease(request,env,{initialDownload:enforced});
+  }
   if(!path.startsWith('/api/'))return await deviceManagementAsset(request,env)??await liveBillingAsset(request,env)??env.ASSETS.fetch(request);
   if(path===paddleSandboxWebhook)return processSandboxWebhook(request,env);
   // Keep verified event delivery independent of the new-purchase release gate.
@@ -212,7 +229,6 @@ async function handle(request,env,ctx) {
     if(response.ok)ctx.waitUntil(processLiveEvents(env,fetch,Date.now(),1).catch(()=>console.warn('live_event_processing_failed')));
     return response;
   }
-  if(path==='/api/products/orna/install/crx'||path.startsWith('/api/products/orna/install/crx/'))return crxInstallRelease(request,env);
   // CRX3 is the only distribution channel. Reject unknown install/download
   // paths before touching account or storage bindings.
   if(path.startsWith('/api/products/orna/install/')||path.startsWith('/api/products/orna/download/'))return error(404,'not_found');
@@ -298,7 +314,7 @@ async function handle(request,env,ctx) {
       if(!env.EMAIL?.send)return error(503,'email_unavailable');
       let body;try{body=await readBody(request);}catch{return error(400,'invalid_request');}
       if(typeof body.email!=='string'||body.email.length>254)return error(400,'invalid_request');
-      const verificationCallback=body.productIntent==='orna_activation'?'/account/?verified=1&product=orna&view=activation'+(body.invited===true?'&invited=1':''):'/account/?verified=1';
+      const verificationCallback=body.productIntent==='orna_activation'?'/account/?verified=1&product=orna&view=activation'+(body.invited===true?'&invited=1':''):body.productIntent==='orna_install'?'/account/?verified=1&product=orna&view=install':'/account/?verified=1';
       let waitlistClaim=null;
       if(endpoint==='sign-up/email'){
         if(!env.TURNSTILE_SECRET_KEY||!env.TURNSTILE_SITE_KEY)return error(503,'registration_unavailable');
