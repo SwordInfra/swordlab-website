@@ -1,6 +1,16 @@
 import {setCopy} from './site-copy.mjs';
 const BASE='https://assets.swordlab.dev/orna/crx/';
 const RELEASE_ENDPOINT='/api/products/orna/install/crx';
+const INITIAL_PACKAGE='/products/orna/download/package.crx';
+const installSignIn='/account/?product=orna&view=install';
+const activationPage='/products/orna/activate/';
+async function installDenial(response){
+ if(response.status===401)return installSignIn;
+ if(response.status===403){
+  try{const data=await response.json();if(data?.error==='orna_activation_required'&&data.schema_version===1)return activationPage;}catch{}
+ }
+ return null;
+}
 // Public, stable signing identity; checked against the Worker configuration in CI.
 export const ORNA_CRX_ID='hmbfclcffagnfncehlkdmfmiocdnkkge';
 const ID=/^[a-p]{32}$/;
@@ -150,16 +160,16 @@ export async function probeCrx(api,browser,release,options){
  return compareInstalled(await probeInstalledCrx(api,browser,release.id,options),release);
 }
 // Bound the entire request, including body parsing, even if the fetch stalls.
-export async function fetchCrxRelease(fetcher,isWindows,{timeout=5000}={}){
+export async function fetchCrxRelease(fetcher,isWindows,{timeout=5000,onDenied=()=>{}}={}){
  const controller=new AbortController();let timer;
  try{
   return await Promise.race([
    new Promise(resolve=>{timer=setTimeout(()=>{controller.abort();resolve(null);},timeout);}),
    (async()=>{
     const response=await fetcher(RELEASE_ENDPOINT+(isWindows?'/windows':''),{cache:'no-store',signal:controller.signal});
-    if(!response.ok)return null;
+    if(!response.ok){const destination=await installDenial(response);if(destination)onDenied(destination);return null;}
     const release=await response.json();
-    if(!validCrxRelease(release)||release.id!==ORNA_CRX_ID)return null;
+    if(!validCrxRelease(release)||release.id!==ORNA_CRX_ID||release.install_url!==undefined&&release.install_url!==INITIAL_PACKAGE)return null;
     if(isWindows)windowsAuthorizationCommands(release);
     return release;
    })().catch(()=>null),
@@ -235,7 +245,7 @@ export async function initCrxInstall(doc=document,win=window){
   }
   state=next;generation++;
   const link=by('crx-install-link');
-  if(state==='install'&&release)link.href=release.url;
+  if(state==='install'&&release)link.href=release.install_url||release.url;
   // Keep the href until the native link's click default action has run.
   // The hidden verification view rejects further clicks by state.
   else if(state!=='verify')link.removeAttribute('href');
@@ -297,6 +307,7 @@ export async function initCrxInstall(doc=document,win=window){
     // Only the small, same-origin authorization file is buffered. The signed
     // CRX and macOS profile still use their original native download paths.
     const response=await win.fetch(RELEASE_ENDPOINT+'/windows/authorize.cmd',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
+    if(!response.ok){const destination=await installDenial(response.clone());if(destination){win.location.replace(destination);return;}}
     const body=await readWindowsAuthorization(response,release,'apply');
     if(token!==generation)return;
     const url=win.URL.createObjectURL(new win.Blob([body],{type:'application/octet-stream'}));
@@ -306,7 +317,7 @@ export async function initCrxInstall(doc=document,win=window){
     show('approve');return;
    }
    const response=await win.fetch(RELEASE_ENDPOINT+'/profile/'+browser,{cache:'no-store',signal:AbortSignal.timeout(10000)});
-   if(!response.ok)throw Error('Profile authorization failed');
+   if(!response.ok){const destination=await installDenial(response);if(destination){win.location.replace(destination);return;}throw Error('Profile authorization failed');}
    const {url}=await response.json();
    if(!validProfileDownload(url,browser))throw Error('Invalid profile authorization');
    if(token!==generation)return;
@@ -370,7 +381,8 @@ export async function initCrxInstall(doc=document,win=window){
   // exact official install URL. Start both independent checks in parallel.
   if(win.location.search||win.location.hash)win.history.replaceState(null,'',win.location.pathname);
   let saved;try{saved=JSON.parse(win.sessionStorage.getItem(key));}catch{}
-  const latest=fetchCrxRelease(win.fetch.bind(win),isWindows);
+  let denied=null;
+  const latest=fetchCrxRelease(win.fetch.bind(win),isWindows,{onDenied:destination=>{denied=destination;}});
   const installed=await probeInstalledCrx(win.chrome,browser,ORNA_CRX_ID);
   if(installed.status==='installed'){
    const completingInstall=saved?.state==='verify'&&saved.browser===browser&&saved.platform===platform&&saved.id===ORNA_CRX_ID&&saved.version===installed.version;
@@ -395,7 +407,7 @@ export async function initCrxInstall(doc=document,win=window){
    return;
   }
   release=await latest;
-  if(!release){show('unavailable',{focus:false});return;}
+  if(!release){if(denied){win.location.replace(denied);return;}show('unavailable',{focus:false});return;}
   by('crx-release-version').textContent='v'+release.version;
   // A newly opened tab after quitting Edge has no sessionStorage.
   // The short-lived checkpoint must match the current release and device.

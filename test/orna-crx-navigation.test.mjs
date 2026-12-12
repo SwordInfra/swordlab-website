@@ -30,13 +30,14 @@ async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete,pla
  }[selector]);
  const doc={querySelector:()=>root,getElementById:id=>ids.get(id),createElement:()=>element(),body:{append(){}}};
  const metadata=platform==='windows'?{...release,account:'c'.repeat(32)}:release;
- const win={chrome:runtime?{runtime}:undefined,navigator:{userAgent:'Mozilla/5.0 ('+(platform==='windows'?'Windows NT 10.0':'Macintosh')+') Edg/158.0.0.0'},location:{search,hash:'',pathname:'/products/orna/download/'},history:{replaceState(){}},
+ const navigations=[];
+ const win={chrome:runtime?{runtime}:undefined,navigator:{userAgent:'Mozilla/5.0 ('+(platform==='windows'?'Windows NT 10.0':'Macintosh')+') Edg/158.0.0.0'},location:{search,hash:'',pathname:'/products/orna/download/',replace:url=>navigations.push(url)},history:{replaceState(){}},
   URL:{createObjectURL:()=> 'blob:authorization',revokeObjectURL(){}},Blob,setTimeout:fn=>fn(),
   sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
   localStorage:{getItem:k=>localStorage.get(k)??null,setItem:(k,v)=>localStorage.set(k,v),removeItem:k=>localStorage.delete(k)},
   fetch:async url=>url.endsWith('/windows/authorize.cmd')?new Response(windowsAuthorizationFile(metadata,'apply'),{headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename="Orna-authorize.cmd"'}}):url.endsWith('/profile/edge')?{ok:true,json:async()=>({url:profile})}:fetchRelease?fetchRelease():{ok:true,json:async()=>metadata}};
  const pending=initCrxInstall(doc,win);
- const view={storage,state:()=>root.dataset.state,restartLabel:()=>ids.get('crx-policy-continue-label').textContent,download:()=>ids.get('crx-download-profile').click(),
+ const view={storage,navigations,state:()=>root.dataset.state,restartLabel:()=>ids.get('crx-policy-continue-label').textContent,download:()=>ids.get('crx-download-profile').click(),
   install:()=>ids.get('crx-install-link').click(),
   link:()=>ids.get('crx-install-link'),
   getStarted:()=>ids.get('crx-get-started').click(),openError:()=>ids.get('crx-open-error').hidden,
@@ -347,4 +348,20 @@ test('macOS restart view follows approved text-only layout',()=>{
  assert.match(policy,/<p class="crx-macos-only">Press Command \+ Q \(⌘Q\) to quit Microsoft Edge completely, then reopen the browser to apply the authorization\.<\/p>/);
  assert.doesNotMatch(policy,/crx-restart-browser|crx-restart-fallback|microsoft-edge:|Return to this page after restarting Edge|Your installation progress is saved/);
  assert.match(policy,/id="crx-policy-continue" class="primary crx-primary" data-crx-go="install"/);
+});
+
+test('new install requires sign-in or activation, but an installed extension stays openable',async()=>{
+ for(const [status,body,dest] of [[401,{error:'sign_in_required'},'/account/?product=orna&view=install'],[403,{error:'orna_activation_required',schema_version:1},'/products/orna/activate/']]){
+  const fetchRelease=()=>Response.json(body,{status});
+  const w=await wizard(new Map(),undefined,{fetchRelease});
+  assert.deepEqual(w.navigations,[dest]);assert.equal(w.link().href,undefined);
+  const installed=await wizard(new Map(),{sendMessage(_id,_msg,cb){cb({ready:true,id:release.id,browser:'edge',channel:'crx',version:release.version});}},{fetchRelease});
+  assert.equal(installed.state(),'done');assert.deepEqual(installed.navigations,[]);
+ }
+});
+test('first-party initial download link is fixed, never an arbitrary redirect',async()=>{
+ const metadata={...release,install_url:'/products/orna/download/package.crx'};
+ const w=await wizard(new Map(),undefined,{fetchRelease:()=>Response.json(metadata)});
+ w.go('Skip this step');w.go('Policies are ready');assert.equal(w.link().href,metadata.install_url);
+ assert.equal(await fetchCrxRelease(()=>Response.json({...metadata,install_url:'https://evil.test/package.crx'}),false),null);
 });

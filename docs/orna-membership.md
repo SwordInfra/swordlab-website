@@ -181,7 +181,8 @@ post-cutover rollback.
 | Surface | Membership policy |
 | --- | --- |
 | SwordLab account signup, profile, verification, login, recovery, logout | Independent of Orna membership. |
-| Orna public pages, install/update assets, billing config | Public as before. |
+| Orna public pages, native update assets, billing config | Public as before. |
+| Initial installation authorization and package download | Membership required after cutover (#235). |
 | Product admission status/application/invitation/activate | Admission-specific checks; no prior membership required. |
 | Web authorization code issuance and extension code exchange | Required before issuing code or creating device; a previously issued valid but denied code is consumed, so start a fresh authorization after activation. |
 | Legacy upgrade, refresh, exact replay, previous access token, heartbeat | Required before session creation, rotation or lease renewal. |
@@ -201,8 +202,9 @@ change subscriptions. The membership record is immutable in normal product
 operation and no membership revocation API is introduced.
 
 The extension must handle the 403 code explicitly in SwordInfra/Orna#262:
-offer the first-party activation page, do not retry denied requests
-automatically, and resume authorization after activation. Older clients
+keep the existing account error surface without a new activation entry,
+do not retry denied requests automatically, and resume authorization on
+explicit retry after website activation. Older clients
 may display a generic authorization error until upgraded. A product denial
 must never trigger record deletion, local PDF deletion, Cloud Sync data
 erasure, or an automatic account sign-out by new clients. Offline/local
@@ -265,3 +267,43 @@ both themes, guest and verified applications, Console states, explicit
 activation, invalid/wrong-account invitations, verification return,
 open mode and product admin approval. Real email delivery and live
 production activation are intentionally reserved for #225.
+
+## Initial web installation gate (#235)
+
+Product activation is a prerequisite for the official initial installation
+flow, not an extra activation screen inside the extension. The existing
+marketing page, approved invitation email and install wizard are unchanged.
+After the membership cutover:
+
+- The release metadata, Windows authorization download and macOS profile
+  signing routes require a verified SwordLab session and membership.
+- The official install button points to the fixed first-party
+  `/products/orna/download/package.crx` route. GET and HEAD recheck the
+  session and membership before issuing a method-bound ten-minute R2 URL
+  for the current signed release. Old anonymous public profile aliases
+  are denied; the signed profile URL is issued only by the gated API.
+- A guest is sent to ordinary account sign-in/registration, with the fixed
+  install return path preserved through email verification. An unactivated
+  account is sent to the existing Orna activation flow. Its success page
+  already provides the installation link. Free membership is sufficient.
+- Already installed extensions may still open from the wizard, including
+  when account discovery fails; uninstall/removal remains independent.
+
+**Distribution boundary:** browser-managed automatic updates use a public
+update XML and shared CRX payload without the user's website session.
+Those stable asset URLs remain public, as do isolated native CI fixture
+paths. They cannot distinguish a manually downloaded copy from a native
+update. A user who obtains the CRX or a still-valid shared signed URL by
+another means may possess the package; this is not an absolute prohibition
+on downloading extension bytes. The official initial installation route
+and service-side product authorization are enforced; no UA/Referer-only
+security check is used. Short-lived R2 URLs are bearer capabilities until
+expiry. The private R2 bucket and signing credentials remain unchanged.
+
+Before #225, validate the same-origin 307-to-R2 install path on actual
+macOS and Windows Edge with the existing allowlists and signed CRX.
+The local browser/unit tests do not establish native installation success.
+Existing native update/fixture release gates remain mandatory. Adapt
+production acceptance to use an isolated activated test identity rather
+than an anonymous initial install endpoint after cutover. Obtain owner
+acceptance of the residual public-update-package limitation before switching.

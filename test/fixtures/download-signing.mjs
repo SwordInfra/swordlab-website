@@ -1,2 +1,3 @@
-export const downloadEnv={ORNA_DOWNLOADS_R2_ACCOUNT_ID:'a'.repeat(32),ORNA_DOWNLOADS_R2_ACCESS_KEY_ID:'test-access',ORNA_DOWNLOADS_R2_SECRET_ACCESS_KEY:'test-secret'};
+// Legacy installation fixture has no membership schema yet.
+export const downloadEnv={AUTH_DB:{prepare(sql){if(!sql.includes('sqlite_master'))throw Error('unexpected auth query');return {all:async()=>({results:[]})};}},ORNA_DOWNLOADS_R2_ACCOUNT_ID:'a'.repeat(32),ORNA_DOWNLOADS_R2_ACCESS_KEY_ID:'test-access',ORNA_DOWNLOADS_R2_SECRET_ACCESS_KEY:'test-secret'};
 export const downloadObject=(key,size=123)=>({size,httpMetadata:{contentType:key.endsWith('.crx')?'application/x-chrome-extension':'application/x-apple-aspen-config',cacheControl:'no-store',contentDisposition:'attachment; filename='+key.split('/').at(-1)}});
