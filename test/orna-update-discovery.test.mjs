@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../src/index.mjs';
+import {downloadEnv,downloadObject} from './fixtures/download-signing.mjs';
+const id='a'.repeat(32),version='1.0.89',key='orna/crx/releases/'+'b'.repeat(64)+'/Orna-'+version+'.crx';
+const xml='<?xml version="1.0" encoding="UTF-8"?>\n<gupdate xmlns="http://www.google.com/update2/response" protocol="2.0"><app appid="'+id+'"><updatecheck codebase="https://assets.swordlab.dev/'+key+'" version="'+version+'"/></app></gupdate>';
+test('public update discovery exposes only version and identity, independent of auth and installation availability',async()=>{
+ const paths=[];
+ let feed=xml,missing=false;
+ const env={...downloadEnv,AUTH_DB:undefined,ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{get:async k=>{paths.push(k);return {size:feed.length,text:async()=>feed};},head:async k=>{paths.push(k);return missing?null:downloadObject(k);}}};
+ const request=(method='GET',host='https://swordlab.dev')=>worker.fetch(new Request(host+'/api/products/orna/update/version',{method}),env,{});
+ const response=await request();
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{id,version});
+ assert.equal(response.headers.get('cache-control'),'no-store');
+ assert.deepEqual(paths,['orna/crx/update.xml',key]);
+ assert.equal((await request('POST')).status,405);
+ assert.equal((await request('GET','https://assets.swordlab.dev')).status,404);
+ missing=true;assert.equal((await request()).status,503);
+ missing=false;feed=xml.replace(id,'c'.repeat(32));assert.equal((await request()).status,503);
+});

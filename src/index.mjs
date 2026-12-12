@@ -4,7 +4,7 @@ import {admissionBase,adminAdmissionPath,admissionMode,allowOrnaApplication,join
 import {inviteRequired,claimInvitation,issueInvitation,listInvitations,revokeInvitation} from './shared/auth/invitations.mjs';
 import {waitlistEnabled,joinWaitlist,addAndInviteWaitlist,normalizeWaitlistEmail,validWaitlistEmail,allowWaitlistRequest,pruneWaitlistRate,listWaitlist,inviteWaitlist,revokeWaitlist,claimWaitlist,releaseWaitlistClaim} from './shared/auth/waitlist.mjs';
 import brandAssets,{fixturePage} from './brand-assets.mjs';
-import {crxInstallRelease,isCrxInstallPath,isRemovalPath,initialPackagePath} from './products/orna/crx-install.mjs';
+import {crxInstallRelease,isCrxInstallPath,isRemovalPath,initialPackagePath,publicUpdateVersionPath,publicUpdateVersion} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
 import {paddleSandboxBase,paddleSandboxWebhook,sandboxPageRequest,processSandboxWebhook,reconcileSandboxSubscriptions} from './products/orna/paddle-sandbox.mjs';
 import {liveWebhookPath,liveCheckoutPath,liveWebhookRequest,liveCheckoutStatus,createLiveCheckout,processLiveEvents,scanLiveAdjustments,recoverLiveCheckout,abandonLiveCheckout,resolveLivePaymentLink} from './products/orna/paddle-live-checkout.mjs';
@@ -204,6 +204,7 @@ async function handle(request,env,ctx) {
     headers.set('Cache-Control','no-store');headers.set('X-Robots-Tag','noindex, nofollow');
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   }
+  if(path===publicUpdateVersionPath)return publicUpdateVersion(request,env);
   if(path===initialPackagePath||path==='/api/products/orna/install/crx'||path.startsWith('/api/products/orna/install/crx/')){
     if(!isCrxInstallPath(path))return error(404,'not_found');
     if(request.method!=='GET'&&!(path===initialPackagePath&&request.method==='HEAD'))return error(405,'method_not_allowed');
