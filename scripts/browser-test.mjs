@@ -7,6 +7,7 @@ import {testOrnaAdmission} from './orna-admission-browser-test.mjs';
 import {testWaitlistAdmin} from './account-waitlist-browser-test.mjs';
 import {testPublicBilling} from './orna-public-billing-browser-test.mjs';
 import {testConsoleLayout} from './orna-console-layout-browser-test.mjs';
+import {testCloudExport} from './orna-cloud-export-browser-test.mjs';
 import {testLiveBilling} from './orna-live-billing-browser-test.mjs';
 import {testBillingStateMatrix} from './orna-billing-state-browser-test.mjs';
 import {testSiteLocales} from './i18n-browser-test.mjs';
@@ -792,6 +793,7 @@ try {
   await testLiveBilling(browser,url);
   await testBillingStateMatrix(browser,url);
   await testConsoleLayout(browser,url);
+  await testCloudExport(browser,url);
   await testCrxWizard(browser,url);
   await testPaddleCheckout(browser);
   await testPaddleManagement(browser);

@@ -1,4 +1,5 @@
 import {ornaProductAccessAllowed,ornaActivationRequired} from './products/orna/membership.mjs';
+import {exportPath,allowExportAttempt,beginExport,exportPage} from './products/orna/cloud-export.mjs';
 import {admissionBase,adminAdmissionPath,admissionMode,allowOrnaApplication,joinOrnaWaitlist,listOrnaWaitlist,inviteOrnaWaitlist,addAndInviteOrnaWaitlist,revokeOrnaWaitlist,inspectOrnaInvitation,getOrnaAdmission,activateOrnaAdmission} from './products/orna/admission.mjs';
 import {inviteRequired,claimInvitation,issueInvitation,listInvitations,revokeInvitation} from './shared/auth/invitations.mjs';
 import {waitlistEnabled,joinWaitlist,addAndInviteWaitlist,normalizeWaitlistEmail,validWaitlistEmail,allowWaitlistRequest,pruneWaitlistRate,listWaitlist,inviteWaitlist,revokeWaitlist,claimWaitlist,releaseWaitlistClaim} from './shared/auth/waitlist.mjs';
@@ -482,6 +483,34 @@ async function handle(request,env,ctx) {
       if(result.reason==='account_ineligible')return error(403,'trial_ineligible');
       return json(result,request.method==='POST'&&result.trial.status==='not_started'?409:200);
     }catch{return error(503,'trial_unavailable');}
+  }
+  // Data portability is deliberately separate from normal entitlement-gated sync.
+  if(path===exportPath||path===exportPath+'/page'){
+    if(request.method!=='POST')return error(405,'method_not_allowed');
+    if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+    if(url.search)return error(400,'invalid_request');
+    const auth=createAuth(env,origin,ctx);
+    const session=await auth.api.getSession({headers:request.headers});
+    if(!session?.user?.emailVerified||!session.session?.id)return error(401,'sign_in_required');
+    let input;try{input=await readBody(request,4096);}catch{return error(400,'invalid_request');}
+    if(Object.keys(input).length!==1)return error(400,'invalid_request');
+    if(path===exportPath){
+      if(typeof input.password!=='string'||input.password.length<1||input.password.length>128)return error(400,'invalid_request');
+      try{
+        if(!await allowExportAttempt(env.AUTH_DB,session.user.id))return error(429,'rate_limited');
+        try{
+          const verified=await auth.api.verifyPassword({headers:request.headers,body:{password:input.password}});
+          if(verified.status!==true)return error(403,'export_password_invalid');
+        }catch(e){
+          if(e?.body?.code==='INVALID_PASSWORD')return error(403,'export_password_invalid');
+          return error(503,'export_unavailable');
+        }
+        return json(await beginExport(env.AUTH_DB,env.BETTER_AUTH_SECRET,session));
+      }catch{return error(503,'export_unavailable');}
+    }
+    if(typeof input.cursor!=='string'||input.cursor.length>2048)return error(400,'invalid_request');
+    try{return json(await exportPage(env.AUTH_DB,env.BETTER_AUTH_SECRET,session,input.cursor));}
+    catch(e){return e.message==='export_changed'?error(409,'export_changed'):e.message==='export_authorization_invalid'?error(403,'export_authorization_invalid'):error(503,'export_unavailable');}
   }
   if(path==='/api/products/orna/settings'){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');

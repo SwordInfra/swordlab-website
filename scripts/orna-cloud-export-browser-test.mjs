@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+
+export async function testCloudExport(browser,url){
+ const expected={'en-US':'Data Management','zh-CN':'数据管理','zh-TW':'資料管理','ja-JP':'データ管理'};
+ for(const [locale,title] of Object.entries(expected))for(const theme of ['light','dark']){
+  const page=await browser.newPage({viewport:{width:locale==='en-US'?1440:375,height:900},locale,colorScheme:theme,acceptDownloads:true});
+  let mode='success',calls=0;
+  const start={format:'orna-cloud-metadata',schema_version:1,exported_at:'2026-12-12T00:00:00.000Z',next:'catalog'};
+  const catalog=[{key:'r',payload:{kind:'record',title:'Example book',source:'online_pdf',url:'https://example.test/book.pdf'}}],progress=[{key:'p',page:17}];
+  try{
+   await page.route('**/api/auth/get-session',route=>route.fulfill({json:{user:{emailVerified:true}}}));
+   await page.route('**/api/products/orna/data/v1/export',route=>{
+    assert.equal(route.request().method(),'POST');assert.deepEqual(route.request().postDataJSON(),{password:'export-password-fixture'});calls++;
+    if(mode==='wrong')return route.fulfill({status:403,json:{error:'export_password_invalid'}});
+    return route.fulfill({json:start});
+   });
+   await page.route('**/api/products/orna/data/v1/export/page',async route=>{
+    const {cursor}=route.request().postDataJSON();
+    if(mode==='cancel'){await new Promise(r=>setTimeout(r,800));return route.fulfill({json:{section:'catalog',items:catalog,next:'progress'}}).catch(()=>{});}
+    if(mode==='changed')return route.fulfill({status:409,json:{error:'export_changed'}});
+    return route.fulfill({json:cursor==='catalog'?{section:'catalog',items:catalog,next:'progress'}:{section:'progress',items:progress,next:null}});
+   });
+   await page.goto(url+'/console/orna/data/');assert.equal(await page.locator('h1').innerText(),title);
+   assert.equal(await page.locator('.settings-nav-item[aria-current="page"]').innerText(),title);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   await page.locator('#data-download').click();await page.locator('#data-password').fill('export-password-fixture');
+   const downloaded=page.waitForEvent('download');await page.locator('#data-submit').click();const file=await downloaded;
+   assert.equal(file.suggestedFilename(),'Orna-cloud-data-2026-12-12.json');
+   const result=JSON.parse(await readFile(await file.path(),'utf8'));
+   assert.deepEqual(result,{format:start.format,schema_version:1,exported_at:start.exported_at,catalog,progress});
+   await page.locator('#data-message').waitFor();assert.equal(calls,1);
+   if(locale==='en-US'){
+    await page.screenshot({path:'artifacts/orna-cloud-export-'+theme+'.png',fullPage:true});
+    mode='wrong';await page.locator('#data-download').click();await page.locator('#data-password').fill('export-password-fixture');await page.locator('#data-submit').click();await page.getByText('Incorrect password. Please try again.',{exact:true}).waitFor();assert.equal(await page.locator('#data-password').inputValue(),'');
+    mode='changed';await page.locator('#data-password').fill('export-password-fixture');await page.locator('#data-submit').click();await page.getByText('Your library changed during export. Please try again.',{exact:true}).waitFor();
+    let unexpected=0;page.on('download',()=>unexpected++);mode='cancel';await page.locator('#data-password').fill('export-password-fixture');await page.locator('#data-submit').click();await page.getByText('Preparing your download…',{exact:true}).waitFor();await page.locator('#data-cancel').click();await page.locator('#data-verify').waitFor({state:'hidden'});await page.waitForTimeout(1000);assert.equal(unexpected,0);
+   }
+  }finally{await page.close();}
+ }
+}
