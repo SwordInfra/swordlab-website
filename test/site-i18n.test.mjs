@@ -28,7 +28,7 @@ test('four locale catalogs and browser fallback use stable preferences and inter
   assert.equal(i.locale,'ja');
 });
 test('all public product and account pages use the shared locale bootstrap',async()=>{
-  for(const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','products/orna/pricing/index.html','console/orna/subscription/index.html','console/orna/devices/index.html','account/index.html','console/index.html','console/orna/index.html','privacy/index.html']){
+  for(const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','products/orna/pricing/index.html','console/orna/subscription/index.html','console/orna/devices/index.html','console/orna/data/index.html','account/index.html','console/index.html','console/orna/index.html','privacy/index.html']){
     const html=await readFile(new URL('../public/'+page,import.meta.url),'utf8');
     assert.match(html,/<script src="\/assets\/site-i18n-catalog.js"><\/script>/);
     assert.match(html,/<script src="\/assets\/site-i18n.js"><\/script>/);
