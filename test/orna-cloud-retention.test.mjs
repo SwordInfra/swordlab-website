@@ -7,6 +7,7 @@ import {activateTrial} from './orna-trial-fixture.mjs';
 import {setAccountGrant} from '../src/products/orna/billing.mjs';
 import {cloudAccess,cloudAccessCondition} from '../src/products/orna/cloud-retention.mjs';
 import worker from '../src/index.mjs';
+import {validSettings,validVersionedSettings} from '../src/products/orna/settings.mjs';
 
 const DAY=86400000;
 async function migrate(db,file){
@@ -23,8 +24,8 @@ async function fixture(fn){
   }finally{await mf.dispose();}
 }
 const row=(db,id)=>db.prepare('SELECT * FROM orna_cloud_retention WHERE user_id=?').bind(id).first();
-async function gate(db,id,now,epoch){
-  const condition=cloudAccessCondition(id,now,true,epoch);
+async function gate(db,id,now){
+  const condition=cloudAccessCondition(id,now,true);
   return Boolean((await db.prepare('SELECT ('+condition.sql+') AS allowed').bind(...condition.args).first()).allowed);
 }
 test('entitlement changes never create a deletion schedule; access is restored after any lapse',()=>fixture(async(db,now)=>{
@@ -35,7 +36,7 @@ test('entitlement changes never create a deletion schedule; access is restored a
     await apply(id,overrides);
     assert.equal(await row(db,'paid'),null,'billing must not write retention journal');
     assert.equal((await cloudAccess(db,'paid',now)).allowed,allowed);
-    assert.equal(await gate(db,'paid',now,''),allowed);
+    assert.equal(await gate(db,'paid',now),allowed);
   }
   for(const id of ['trial','overlap'])await activateTrial(db,id,now);
   await db.prepare("INSERT INTO orna_subscriptions VALUES ('overlap','plus','active',?,?,0,?)").bind(now,now+DAY,now).run();
@@ -47,13 +48,13 @@ test('entitlement changes never create a deletion schedule; access is restored a
       const access=await cloudAccess(db,id,at);
       assert.equal(access.allowed,false);
       assert.equal(Object.hasOwn(access,'deadline'),false);
-      assert.equal(await gate(db,id,at,''),false);
+      assert.equal(await gate(db,id,at),false);
       assert.equal(await row(db,id),null);
     }
   }
   await setAccountGrant(db,'trial',{plan:'pro',ends_at:now+366*DAY},'fixture',now+365*DAY);
   assert.equal((await cloudAccess(db,'trial',now+365*DAY)).allowed,true);
-  assert.equal(await gate(db,'trial',now+365*DAY,''),true);
+  assert.equal(await gate(db,'trial',now+365*DAY),true);
   assert.equal(await row(db,'trial'),null);
 }));
 test('legacy deadline and epoch remain untouched; no scheduled retention mutation or new archive',()=>fixture(async(db,now)=>{
@@ -65,8 +66,7 @@ test('legacy deadline and epoch remain untouched; no scheduled retention mutatio
   assert.equal(Object.hasOwn(await cloudAccess(db,'legacy',now),'deadline'),false);
   await setAccountGrant(db,'legacy',{plan:'pro',ends_at:now+DAY},'fixture',now);
   assert.equal((await cloudAccess(db,'legacy',now)).dataset_epoch,undefined);
-  assert.equal(await gate(db,'legacy',now,'old-token'),false);
-  assert.equal(await gate(db,'legacy',now,''),true);
+  assert.equal(await gate(db,'legacy',now),true);
   const tasks=[];
   await worker.scheduled({scheduledTime:now},{AUTH_DB:db,ORNA_CLOUD_ENTITLEMENTS_ENABLED:'true'},{waitUntil(task){tasks.push(task);}});
   await Promise.all(tasks);
@@ -80,7 +80,14 @@ test('entitlement gates do not depend on retired retention schema',()=>fixture(a
   assert.equal((await cloudAccess(db,'trial',now)).allowed,false);
   await activateTrial(db,'trial',now);
   assert.equal((await cloudAccess(db,'trial',now)).allowed,true);
-  assert.equal(await gate(db,'trial',now,''),true);
-  assert.equal(await gate(db,'trial',now,'obsolete'),false);
-  assert.equal(await gate(db,'trial',now+365*DAY,''),false);
+  assert.equal(await gate(db,'trial',now),true);
+  assert.equal(await gate(db,'trial',now+365*DAY),false);
 }));
+
+test('retired fresh-library option is no longer part of the settings contract',()=>{
+  const input={sync_mode:'orna_cloud',sync_local_pdfs:true,store_online_pdfs:true,expected_updated_at:null};
+  assert.equal(validSettings(input),true);
+  assert.equal(validVersionedSettings(input),true);
+  assert.equal(validSettings({...input,confirm_fresh_library:true}),false);
+  assert.equal(validVersionedSettings({...input,confirm_fresh_library:true}),false);
+});
