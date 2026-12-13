@@ -32,3 +32,15 @@ test('cloud sync has three directly labelled sections and paid-only gold members
   assert.match(billing,/\.cloud-plan-badge:is\(\[data-plan=plus\],\[data-plan=pro\]\)::before\{[^}]*mask:/);
   assert.doesNotMatch(billing,/\.sync-settings-divider/);
 });
+
+test('PDF URL is a nested themed select and entitlement visibility remains dynamic',async()=>{
+  const html=await read('public/console/orna/index.html');
+  for(const id of ['cloud-entitlement','local-pdf-entitlement','online-pdf-entitlement']){
+    assert.match(html,new RegExp('<small[^>]*>[^<]+</small><span id="'+id+'" class="entitlement-hint" hidden><svg[^>]*aria-hidden="true"[^>]*>[\\s\\S]*?</svg><span>[^<]+</span></span></span>'));
+  }
+  assert.match(html,/<div class="online-pdf-group" role="group" aria-labelledby="online-pdf-label">[\s\S]*?id="online-pdf-label"[\s\S]*?id="online-pdf-preference"[\s\S]*?class="pdf-subsetting-marker"[\s\S]*?name="online_pdf_preference"[\s\S]*?<\/div>/);
+  const css=await read('public/assets/account.css');
+  assert.match(css,/\.online-pdf-preference select::picker\(select\)/);
+  assert.match(css,/appearance:base-select/);
+  assert.match(css,/\.sync-panel \.entitlement-hint\{[^}]*color:var\(--accent\)/);
+});

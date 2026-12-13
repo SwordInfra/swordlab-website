@@ -4,7 +4,7 @@ import worker from '../src/index.mjs';
 
 export async function testConsoleLayout(browser,url){
   const page=await browser.newPage({locale:'zh-CN',viewport:{width:1440,height:900}});
-  let plan='plus',usageFailure=false,full=false,retained=true,above=false;
+  let plan='plus',usageFailure=false,full=false,retained=true,above=false,onlineEnabled=false;
   const errors=[];
   const capabilities=()=>({cloud_sync:plan!=='free',local_pdf_storage:plan==='pro',online_pdf_storage:plan!=='free'});
   const usage=()=>({effective_plan:plan,storage_bytes:plan==='free'?(retained?220000000:0):above?23e9:full?20e9:3.6e9,synced_records:plan==='free'?(retained?8:0):above?1200:full?1000:128,
@@ -14,8 +14,9 @@ export async function testConsoleLayout(browser,url){
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/api/**',route=>{
       const path=new URL(route.request().url()).pathname;
+      if(path==='/api/auth/get-session')return route.fulfill({json:{user:{id:'reader',name:'Reader',emailVerified:true}}});
       if(path.endsWith('/billing/v1/cloud-usage'))return route.fulfill(usageFailure?{status:503,json:{}}:{json:usage()});
-      if(path.endsWith('/orna/settings'))return route.fulfill({json:{sync_mode:plan==='free'?'off':'orna_cloud',sync_local_pdfs:false,store_online_pdfs:false,online_pdf_preference:'source',updated_at:100,capabilities:capabilities(),providers:[{mode:'off',available:true},{mode:'orna_cloud',available:plan!=='free'}]}});
+      if(path.endsWith('/orna/settings'))return route.fulfill({json:{sync_mode:plan==='free'?'off':'orna_cloud',sync_local_pdfs:false,store_online_pdfs:onlineEnabled,online_pdf_preference:'source',updated_at:100,capabilities:capabilities(),providers:[{mode:'off',available:true},{mode:'orna_cloud',available:plan!=='free'}]}});
       if(path.endsWith('/orna/devices'))return route.fulfill({json:{plan,online:above?5:3,limit:3,devices:[]}});
       return route.fulfill({status:404,json:{}});
     });
@@ -25,6 +26,8 @@ export async function testConsoleLayout(browser,url){
       return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
     });
     const checkSyncLayout=async(expectedPlan)=>{
+      await page.locator('[data-account-nav][data-session-state=signed-in]').waitFor();
+      for(const selector of ['.menu-toggle','.nav-docs','.nav-pricing','.nav-download','.nav-console[aria-current=page]','.nav-profile','.site-language','.theme-toggle'])assert.ok(await page.locator('.site-header '+selector).isVisible(),selector);
       assert.equal(await page.locator('#sync-panel .settings-description,.sync-settings-divider').count(),0);
       assert.deepEqual(await page.locator('#sync-panel .settings-card h2').allTextContents(),['云端用量','同步模式','PDF 设置']);
       assert.equal(await page.locator('#cloud-plan').innerText(),'Orna '+expectedPlan);
@@ -40,6 +43,18 @@ export async function testConsoleLayout(browser,url){
         return getComputedStyle(row).borderTopWidth==='0px'&&control.left>=copy.getBoundingClientRect().right-1&&control.right<=rect.right+1&&(!input.checked||getComputedStyle(row).backgroundColor!=='rgba(0, 0, 0, 0)');
       })));
       assert.equal(await page.locator('#sync-options input:checked').count(),1);
+      assert.deepEqual(await Promise.all(['cloud','local-pdf','online-pdf'].map(id=>page.locator('#'+id+'-entitlement').isVisible())),[expectedPlan==='Free',expectedPlan!=='Pro',expectedPlan==='Free']);
+      assert.ok(await page.evaluate(()=>{
+        const bounds=el=>el.getBoundingClientRect();
+        const switches=[...document.querySelectorAll('#pdf-storage-options .pdf-switch')];
+        const radios=[...document.querySelectorAll('#sync-options input[type=radio]')];
+        const aligned=controls=>controls.every(el=>Math.abs(bounds(el).right-bounds(controls[0]).right)<1);
+        const hints=[...document.querySelectorAll('.entitlement-hint:not([hidden])')];
+        return aligned(switches)&&aligned(radios)&&hints.every(hint=>{
+          const copy=hint.parentElement,desc=copy.querySelector('small'),style=getComputedStyle(hint),icon=hint.querySelector('svg');
+          return bounds(hint).top>=bounds(desc).bottom&&bounds(hint).right<=bounds(copy).right+1&&style.borderTopWidth==='0px'&&style.backgroundColor==='rgba(0, 0, 0, 0)'&&bounds(icon).width===12;
+        });
+      }));
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     };
     for(const theme of ['dark','light']){
@@ -88,6 +103,31 @@ export async function testConsoleLayout(browser,url){
       await checkSyncLayout('Pro');
       await page.screenshot({path:'artifacts/orna-cloud-pro-'+theme+'.png',fullPage:true});
     }
+    onlineEnabled=true;
+    for(const theme of ['dark','light']){
+      await page.emulateMedia({colorScheme:theme});
+      for(const width of [1440,375,320]){
+        await page.setViewportSize({width,height:900});
+        await page.reload();await page.locator('#cloud-usage-metrics').waitFor();
+        await checkSyncLayout('Pro');
+        const preferred=page.locator('select[name=online_pdf_preference]');
+        assert.ok(await preferred.isVisible());
+        assert.ok(await preferred.isEnabled());
+        assert.ok(await page.locator('.online-pdf-group .pdf-subsetting-marker').isVisible());
+        assert.ok(await page.locator('#online-pdf-preference').evaluate(el=>{
+          const marker=el.querySelector('.pdf-subsetting-marker'),copy=el.querySelector('.pdf-setting-copy'),parent=el.parentElement.querySelector('label.pdf-setting');
+          return el.getBoundingClientRect().top>=parent.getBoundingClientRect().bottom-1&&marker.getBoundingClientRect().right<copy.getBoundingClientRect().left&&el.getBoundingClientRect().right<=el.parentElement.getBoundingClientRect().right+1;
+        }));
+        assert.ok(await preferred.evaluate(el=>CSS.supports('appearance:base-select')&&getComputedStyle(el).appearance==='base-select'&&getComputedStyle(el,'::picker(select)').borderRadius==='10px'));
+        await preferred.focus();await preferred.press('Space');
+        await page.locator('select[name=online_pdf_preference]:open').waitFor();
+        if(width===1440)await page.screenshot({path:'artifacts/orna-pdf-picker-'+theme+'.png',fullPage:true});
+        await preferred.press('Escape');
+        assert.equal(await preferred.inputValue(),'source');
+        if(width===1440)await page.screenshot({path:'artifacts/orna-pdf-nested-'+theme+'.png',fullPage:true});
+      }
+    }
+    onlineEnabled=false;
     plan='free';
     for(const theme of ['dark','light']){
       await page.emulateMedia({colorScheme:theme});
@@ -130,6 +170,8 @@ export async function testConsoleLayout(browser,url){
     assert.ok(await page.locator('#local-pdf-entitlement').isVisible());
     assert.ok(await page.locator('#sync-form').isVisible());
     await page.goto(url+'/console/orna/devices/');
+    await page.locator('[data-account-nav][data-session-state=signed-in]').waitFor();
+    assert.ok(await page.locator('.nav-console[aria-current=page]').isVisible());
     await page.locator('#device-progress.quota-full').waitFor();
     assert.ok(await page.evaluate(()=>document.querySelector('#device-progress').closest('.settings-card')!==document.querySelector('#device-list').closest('.settings-card')));
     above=true;await page.reload();await page.locator('#device-progress.quota-full').waitFor();
