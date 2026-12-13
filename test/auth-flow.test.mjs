@@ -25,7 +25,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     return oldFetch(input,init);
   };
   try{
-    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0043_orna_reader_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0015_orna_paddle_sandbox.sql','0016_orna_paddle_sandbox_management.sql','0017_orna_progress_operation_time.sql','0018_orna_paddle_sandbox_downgrade.sql','0019_orna_library_field_times.sql','0020_orna_paddle_sandbox_reconcile.sql','0021_orna_cloud_retention.sql','0034_orna_cloud_datasets.sql','0035_orna_retention_deadline.sql','0022_orna_paddle_live_checkout.sql','0023_orna_paddle_live_management.sql','0024_orna_paddle_live_recovery.sql','0025_orna_admin_grants.sql','0026_orna_paddle_live_resume.sql','0027_orna_paddle_live_adjustments.sql','0028_orna_pdf_upload_reservations.sql','0029_orna_online_leases.sql']){
+    for(const file of ['0001_auth.sql','0002_extension.sql','0003_orna_progress.sql','0004_orna_settings.sql','0005_orna_library.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0043_orna_reader_preference.sql','0008_orna_pdf_objects.sql','0009_orna_pdf_generation.sql','0010_orna_pdf_storage_usage.sql','0045_orna_pdf_provider_settings.sql','0011_orna_pdf_metadata.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0015_orna_paddle_sandbox.sql','0016_orna_paddle_sandbox_management.sql','0017_orna_progress_operation_time.sql','0018_orna_paddle_sandbox_downgrade.sql','0019_orna_library_field_times.sql','0020_orna_paddle_sandbox_reconcile.sql','0021_orna_cloud_retention.sql','0034_orna_cloud_datasets.sql','0035_orna_retention_deadline.sql','0022_orna_paddle_live_checkout.sql','0023_orna_paddle_live_management.sql','0024_orna_paddle_live_recovery.sql','0025_orna_admin_grants.sql','0026_orna_paddle_live_resume.sql','0027_orna_paddle_live_adjustments.sql','0028_orna_pdf_upload_reservations.sql','0029_orna_online_leases.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -212,6 +212,14 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal(apiSaved.user_id,initialSettings.user_id);
     assert.equal(apiSaved.store_online_pdfs,true);
     assert.equal(apiSaved.sync_local_pdfs,false);
+    assert.equal(apiSaved.pdf_storage_provider,'orna_cloud');
+    const choose={...apiSettings,expected_updated_at:apiSaved.updated_at,pdf_storage_provider:'dropbox'};
+    assert.equal((await request(pluginSettings,choose,header)).status,400);
+    assert.equal((await request(pluginSettings,{...choose,pdf_storage_provider:'google_drive'},header)).status,400);
+    const afterRejected=await (await request(pluginSettings,undefined,header)).json();
+    assert.equal(afterRejected.updated_at,apiSaved.updated_at);
+    assert.equal(afterRejected.pdf_storage_provider,'orna_cloud');
+
     assert.ok(Number.isSafeInteger(apiSaved.updated_at));
     const {capabilities,...webSaved}=await (await request(webSettings,undefined,{cookie})).json();
     const {entitlement_limits,...pluginSaved}=apiSaved;

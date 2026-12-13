@@ -55,6 +55,7 @@ async function settingsRequest(request,env,userId,requireVersion=false){
   const canStart=allowed;
   const view=(settings,current=access)=>({...settings,...reader,reader_entitled_until:readerUntil,
     providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||capabilities.cloud_sync&&current.allowed)})),
+    pdf_storage_providers:settings.pdf_storage_providers.map(provider=>({...provider,available:provider.available&&capabilities.cloud_sync&&current.allowed})),
     sync_mode:current.allowed?settings.sync_mode:'off',
     store_online_pdfs:current.allowed&&settings.store_online_pdfs&&capabilities.online_pdf_storage,
     sync_local_pdfs:current.allowed&&settings.sync_local_pdfs&&capabilities.local_pdf_storage,
