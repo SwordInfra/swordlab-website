@@ -130,8 +130,8 @@ async function handle(request,env,ctx) {
   // database or Paddle access. Webhook and scheduled reconciliation remain independent.
   if(!checkoutEnabled(env)&&(path===liveCheckoutPath||path.startsWith(liveCheckoutPath+'/')||
     path.startsWith(liveManagementPath)||path===liveManagementPath.slice(0,-1)))return error(404,'not_found');
-  const fixture=/^\/products\/orna\/download\/ci\/([a-f0-9]{32})\/$/.exec(path);
-  if(fixture&&url.origin==='https://swordlab.dev')return fixturePage(request,env,fixture[1]);
+  const fixture=/^\/products\/orna\/download\/ci\/([a-f0-9]{32})\/(package\.crx)?$/.exec(path);
+  if(fixture&&url.origin==='https://swordlab.dev')return fixturePage(request,env,fixture[1],{packageDownload:!!fixture[2]});
   const adminPage=path==='/admin'||path.startsWith('/admin/');
   if(path==='/api/admin'||path.startsWith('/api/admin/'))return error(404,'not_found');
   if(adminPage){
