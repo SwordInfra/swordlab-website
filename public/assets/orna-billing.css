@@ -1,4 +1,4 @@
-/* Orna pricing and prelaunch billing UI; use SwordLab's existing dark/light design tokens. */
+/* Orna pricing and billing UI; use SwordLab's existing dark/light design tokens. */
 .billing-page { padding-block: 56px 48px; }
 .billing-intro { text-align:center; margin:0 auto 42px; }
 .billing-intro .product-brand { justify-content:center; }

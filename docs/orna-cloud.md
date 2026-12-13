@@ -31,9 +31,7 @@ and account lifecycle coordination.
 | operation_at | UTC Unix milliseconds of the actual reading action, nullable for old rows |
 
 Composite primary key (user_id, record_key), WITHOUT ROWID. One current row
-per PDF per user, no append-only history. Legacy mode retains a maximum of
-5,000 progress rows per user; when cloud entitlement enforcement or commercialization
-is enabled, there is no separate lifetime progress-row ceiling for entitled users.
+per PDF per user, no append-only history. There is no separate lifetime progress-row ceiling for entitled users.
 The Plus active library quota is enforced independently. Maximum 20 distinct
 records per request. No cross-user lookups. Account deletion
 removes rows; local record removal does not erase cloud copies. Turning Cloud Sync off pauses synchronization; existing account catalog, progress, consent, PDF archives and thumbnails remain stored.
@@ -156,7 +154,7 @@ Apply additive migration `0043_orna_reader_preference.sql` before deploying this
 The Console Reading page reads and updates the account preference independently
 of Cloud Sync. The existing authenticated settings GET also returns
 `reader_enabled`, `reader_preference_updated_at` and
-`reader_entitled_until` when commercial entitlements are enabled.
+`reader_entitled_until` with authoritative account entitlements.
 A missing preference is false. A null entitlement expiry means not entitled.
 The Console POST accepts only `reader_enabled` (boolean) and
 `expected_reader_updated_at` (null or the last reader preference version).

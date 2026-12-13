@@ -5,7 +5,7 @@ import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {bindPaymentIdentity} from '../src/products/orna/payment-reconciliation.mjs';
 import {getEntitlements} from '../src/products/orna/billing.mjs';
 import {enqueueLiveEvent,processLiveEvents,scanLiveAdjustments} from '../src/products/orna/paddle-live-checkout.mjs';
-const now=Date.now(),iso=new Date(now).toISOString(),config={ORNA_COMMERCIALIZATION_ENABLED:'false',PADDLE_LIVE_API_KEY:'pdl_live_apikey_fixture',PADDLE_LIVE_CLIENT_TOKEN:'live_fixture',PADDLE_LIVE_PLUS_PRICE_ID:'pri_live_plus',PADDLE_LIVE_PRO_PRICE_ID:'pri_live_pro',PADDLE_LIVE_WEBHOOK_SECRET:'fixture-live-signing-secret'};
+const now=Date.now(),iso=new Date(now).toISOString(),config={PADDLE_LIVE_API_KEY:'pdl_live_apikey_fixture',PADDLE_LIVE_CLIENT_TOKEN:'live_fixture',PADDLE_LIVE_PLUS_PRICE_ID:'pri_live_plus',PADDLE_LIVE_PRO_PRICE_ID:'pri_live_pro',PADDLE_LIVE_WEBHOOK_SECRET:'fixture-live-signing-secret'};
 async function setup(){
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'adjustments'},compatibilityDate:'2026-11-28'}));
  const db=await mf.getD1Database('AUTH_DB');

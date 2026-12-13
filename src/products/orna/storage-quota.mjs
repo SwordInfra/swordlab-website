@@ -22,7 +22,7 @@ export function storageCapacity(user,now,increase,object,part=null){
 
 export async function reservePdfPart(db,user,key,object,part,size,now=Date.now()){
   const capacity=storageCapacity(user,now,size,object,part);
-  const gate=cloudAccessCondition(user,now,true);
+  const gate=cloudAccessCondition(user,now);
   const [write,existing]=await db.batch([
     db.prepare(`INSERT INTO orna_pdf_upload_parts(object_key,part_number,size_bytes)
       SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM orna_pdf_objects

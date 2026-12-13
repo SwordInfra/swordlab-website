@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plans, resolveEntitlements, commercializationEnabled, cloudEntitlementsEnabled, isCommercialRoute } from '../src/products/orna/billing.mjs';
+import { plans, resolveEntitlements, checkoutEnabled } from '../src/products/orna/billing.mjs';
 
 const now = 1_800_000_000_000;
 const trial = { started_at: now - 1000, ends_at: now - 1000 + 7 * 86400000 };
@@ -25,27 +25,6 @@ test('plan catalog is authoritative, immutable and explicit about decimal GB', (
   }
 });
 
-test('strict opt-in gate and guarded path families, including direct HTML routes', () => {
-  for (const value of [undefined, null, false, true, 'TRUE', '1', 'yes', 'false', ' true ']) {
-    assert.equal(commercializationEnabled({ORNA_COMMERCIALIZATION_ENABLED:value}), false);
-  }
-  assert.equal(commercializationEnabled({ORNA_COMMERCIALIZATION_ENABLED:'true'}), true);
-  assert.equal(cloudEntitlementsEnabled({}),false);
-  assert.equal(cloudEntitlementsEnabled({ORNA_CLOUD_ENTITLEMENTS_ENABLED:'true'}),true);
-  assert.equal(cloudEntitlementsEnabled({ORNA_COMMERCIALIZATION_ENABLED:'true'}),true);
-  assert.equal(cloudEntitlementsEnabled({ORNA_CLOUD_ENTITLEMENTS_ENABLED:true}),false);
-  assert.equal(commercializationEnabled({ORNA_CLOUD_ENTITLEMENTS_ENABLED:'true'}),false);
-  for (const path of [
-    '/products/orna/pricing', '/products/orna/pricing/', '/products/orna/pricing/index.html',
-    '/console/orna/subscription/', '/console/orna/devices/index.html',
-    '/api/products/orna/billing/v1/entitlements', '/api/orna/v1/billing/entitlements',
-    '/api/orna/v1/billing/trial', '/api/products/orna/billing', '/products/orna/%70ricing/',
-    '//products/orna/pricing/', '/products/orna/%2e/pricing/'
-  ]) assert.equal(isCommercialRoute(path), true, path);
-  for (const path of ['/products/orna/', '/products/orna/download/', '/api/orna/v1/settings', '/api/products/orna/settings', '/api/orna/v1/library/push', '/products/orna/pricing-not-a-route', '//']) {
-    assert.equal(isCommercialRoute(path), false, path);
-  }
-});
 
 test('subscription and trial resolution uses server time and half-open intervals', () => {
   const resolve=(subscription=null, trialState=null, time=now)=>resolveEntitlements(subscription,trialState,time);
@@ -83,4 +62,10 @@ test('malformed data fails closed rather than granting any plan', () => {
     assert.throws(()=>resolveEntitlements(null,row,now));
   }
   assert.throws(()=>resolveEntitlements(null,null,NaN));
+});
+
+test('checkout is the only purchase switch and defaults to off',()=>{
+  assert.equal(checkoutEnabled({}),false);
+  assert.equal(checkoutEnabled({ORNA_CHECKOUT_ENABLED:'true'}),true);
+  for(const value of [false,true,'false','TRUE','1'])assert.equal(checkoutEnabled({ORNA_CHECKOUT_ENABLED:value}),false);
 });

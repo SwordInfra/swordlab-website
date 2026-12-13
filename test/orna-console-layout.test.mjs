@@ -12,7 +12,7 @@ test('console usage is in its owning page, not subscription; trial has no activa
   assert.match(sync,/id="local-pdf-entitlement"/);
   assert.match(sync,/id="online-pdf-entitlement"/);
   assert.match(sync,/id="cloud-entitlement"/);
-  const device=await read('src/products/orna/device-ui.mjs');
+  const device=await read('public/console/orna/devices/index.html');
   assert.match(device,/class="settings-card[^"]*"[^>]*aria-labelledby="device-list-title"/);
   const js=await read('public/assets/orna-live-billing.js');
   assert.doesNotMatch(js,/api\('usage'\)|api\('trial',/);

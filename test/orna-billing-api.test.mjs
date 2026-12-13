@@ -10,17 +10,8 @@ const origin='https://swordlab.dev';
 const plugin='/api/orna/v1/billing/entitlements';
 const web='/api/products/orna/billing/v1/entitlements';
 const request=(path,token,method='GET',host=origin)=>new Request(host+path,{method,headers:token?{authorization:'Bearer '+token}:{}});
-test('disabled gate blocks direct commercial routes before auth, assets or DB; existing routes still pass through',async()=>{
-  const env={ASSETS:{fetch:async()=>new Response('existing page')},AUTH_DB:{prepare(){throw Error('must not read DB');}}};
-  for (const p of [plugin,web,'/api/orna/v1/billing/trial','/products/orna/pricing/activate','/console/orna/subscription/manage','/console/orna/devices/revoke','/products/orna/%70ricing/']) {
-    const response=await worker.fetch(request(p,'a'.repeat(43)),env,{});
-    assert.equal(response.status,404,p);
-    assert.equal(response.headers.get('cache-control'),'no-store');
-  }
-  assert.equal(await (await worker.fetch(request('/products/orna/download/'),env,{})).text(),'existing page');
-});
 
-test('authenticated billing API isolates accounts, validates migration and preserves legacy settings with gate OFF',async()=>{
+test('authenticated billing API isolates accounts, validates migration and always enforces plan settings',async()=>{
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'billing-test'},compatibilityDate:'2026-10-26'}));
   try {
     const db=await mf.getD1Database('AUTH_DB');
@@ -37,18 +28,16 @@ test('authenticated billing API isolates accounts, validates migration and prese
     }
     await db.prepare("INSERT INTO orna_settings (user_id,sync_mode,updated_at,sync_local_pdfs,store_online_pdfs) VALUES ('a','orna_cloud',?,1,1)").bind(now).run();
     const fetch=(path,user='a',method='GET',host=origin)=>worker.fetch(request(path,user?user.repeat(43):null,method,host),env,{});
-    const legacy=await (await fetch('/api/orna/v1/settings')).json();
-    assert.equal(legacy.sync_local_pdfs,true);
-    assert.equal(Object.hasOwn(legacy,'entitlement_limits'),false);
-    assert.equal((await fetch(plugin)).status,404); // billing visibility remains disabled
-    assert.deepEqual(await (await fetch('/api/orna/v1/settings')).json(),legacy);
-    assert.equal((await fetch(plugin)).status,404);
+    const unentitled=await (await fetch('/api/orna/v1/settings')).json();
+    assert.equal(unentitled.sync_mode,'off');
+    assert.equal(unentitled.sync_local_pdfs,false);
+    assert.deepEqual(unentitled.entitlement_limits,{synced_records:0,storage_bytes:0});
+    assert.equal((await (await fetch(plugin)).json()).effective_plan,'free');
     await db.prepare("INSERT INTO orna_subscriptions (user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES ('a','plus','active',?,?,0,?)").bind(now-1000,now+3600000,now).run();
     await db.prepare("INSERT INTO orna_trials (user_id,started_at,ends_at) VALUES ('b',?,?)").bind(now,now+604800000).run();
     await assert.rejects(db.prepare("INSERT INTO orna_trials (user_id,started_at,ends_at) VALUES ('b',?,?)").bind(now,now+604800000).run());
     await assert.rejects(db.prepare("UPDATE orna_trials SET ends_at=? WHERE user_id='b'").bind(now+1).run());
     await assert.rejects(db.prepare("UPDATE orna_subscriptions SET plan='free' WHERE user_id='a'").run());
-    env.ORNA_COMMERCIALIZATION_ENABLED='true';
     assert.equal((await fetch(plugin,null)).status,401);
     assert.equal((await fetch(web)).status,401); // extension token is not web session
     assert.equal((await fetch(plugin,'a','POST')).status,405);
@@ -111,17 +100,14 @@ test('authenticated billing API isolates accounts, validates migration and prese
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM orna_trials WHERE user_id='b'").first()).n,0);
     await db.prepare("DELETE FROM user WHERE id='a'").run();
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM orna_subscriptions WHERE user_id='a'").first()).n,0);
-    env.ORNA_COMMERCIALIZATION_ENABLED='false';
-    assert.equal((await fetch(plugin)).status,404);
+    assert.equal((await fetch(plugin)).status,401);
   } finally {await mf.dispose();}
 });
 
-test('anonymous extension billing discovery follows the deployment gate, with no account or provider data',async()=>{
+test('anonymous extension billing discovery is permanent, with no account or provider data',async()=>{
   const path='/api/products/orna/billing/v1/config';
   const env={AUTH_DB:{prepare(){assert.fail('discovery must not access D1');}},BETTER_AUTH_SECRET:'fixture-secret-at-least-32-bytes'};
   const fetch=(method='GET',host=origin)=>worker.fetch(request(path,undefined,method,host),env,{});
-  assert.equal((await fetch()).status,404);
-  env.ORNA_COMMERCIALIZATION_ENABLED='true';
   env.ORNA_CHECKOUT_ENABLED='false';
   const response=await fetch();
   assert.equal(response.status,200);
@@ -129,6 +115,5 @@ test('anonymous extension billing discovery follows the deployment gate, with no
   assert.deepEqual(await response.json(),{enabled:true});
   assert.equal((await fetch('POST')).status,405);
   assert.equal((await fetch('GET','https://other.example')).status,403);
-  env.ORNA_COMMERCIALIZATION_ENABLED='false';
-  assert.equal((await fetch()).status,404);
+  assert.equal((await fetch()).status,200);
 });

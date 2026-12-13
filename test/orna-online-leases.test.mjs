@@ -86,8 +86,8 @@ test('online leases atomically admit logins, expire, renew, and release on revoc
   assert.equal((await login('a')).status,409);
   assert.equal((await req('heartbeat',pre.access_token,{})).status,200,'existing live lease not silently evicted');
   assert.equal(await count('a'),10);
-  env.ORNA_COMMERCIALIZATION_ENABLED='false';env.ORNA_CHECKOUT_ENABLED='false';
-  assert.equal((await login('a')).status,409,'commercial switches cannot disable admission');
+  env.ORNA_CHECKOUT_ENABLED='false';
+  assert.equal((await login('a')).status,409,'checkout switch cannot disable admission');
   assert.equal((await req('me',other.access_token)).status,200);
  }finally{await mf.dispose();}
 });

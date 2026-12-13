@@ -3,12 +3,11 @@ import {readFile} from 'node:fs/promises';
 import worker from '../src/index.mjs';
 export async function testPublicBilling(browser,url){
   const page=await browser.newPage({locale:'en-US',viewport:{width:1440,height:900}});
-  let signedIn=false;
   const unexpected=[];
   try{
     await page.route('**/api/**',route=>{
       const path=new URL(route.request().url()).pathname;
-      if(path==='/api/auth/get-session')return route.fulfill({json:signedIn?{user:{name:'Reader',emailVerified:true}}:null});
+      if(path==='/api/auth/get-session')return route.fulfill({json:null});
       unexpected.push(path);return route.fulfill({status:404,json:{}});
     });
     // Verify the active destination is the only filled navigation item in both themes.
@@ -46,17 +45,7 @@ export async function testPublicBilling(browser,url){
       assert.doesNotMatch(await page.locator('main').textContent(),/coming soon|when subscriptions launch|not currently available/i);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     }
-    await page.goto(url+'/console/orna/subscription/');
-    await page.waitForURL('**/account/?product=orna');
-    signedIn=true;
-    for(const path of ['/console/orna/subscription/','/console/orna/devices/']){
-      await page.goto(url+path);
-      await page.locator('.billing-subscription').waitFor();
-      assert.equal(await page.locator('.orna-settings-sidebar [aria-current="page"]').count(),1);
-      assert.ok(await page.getByRole('heading',{name:'Coming soon'}).isVisible());
-      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    }
-    assert.deepEqual(unexpected.filter(path=>path.includes('/billing')),[],'No commercial API calls in prelaunch UI');
+    assert.deepEqual(unexpected.filter(path=>path.includes('/billing')),[],'Public static marketing pages do not request account billing data');
   }finally{await page.close();}
   await testRetainVerification(browser,url);
   await testCommercialAccessWithoutCheckout(browser,url);
@@ -69,7 +58,7 @@ export async function testRetainVerification(browser,url){
  const marketing='/products/orna/';
  let loads=0;const apiCalls=[],errors=[];
  const html=await readFile(new URL('../public'+marketing+'index.html',import.meta.url),'utf8');
- const env={ORNA_COMMERCIALIZATION_ENABLED:'false',PADDLE_LIVE_CLIENT_TOKEN:'live_fixture',ASSETS:{fetch:async()=>new Response(html,{headers:{'Content-Type':'text/html'}})}};
+ const env={PADDLE_LIVE_CLIENT_TOKEN:'live_fixture',ASSETS:{fetch:async()=>new Response(html,{headers:{'Content-Type':'text/html'}})}};
  try{
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/api/**',route=>{apiCalls.push(route.request().url());return route.fulfill({status:404,json:{}});});
@@ -113,10 +102,10 @@ export async function testRetainVerification(browser,url){
   assert.equal(await page.evaluate(()=>!!window.retainInit),false);
   assert.equal(loads,6);
   // Test the actual Worker-rendered published Pricing page, not just the
-  // prelaunch static HTML. Normal links remain ordinary account navigation.
+  // static HTML with checkout unavailable. Normal links remain ordinary account navigation.
   const pricing='/products/orna/pricing/';
   const pricingHtml=await readFile(new URL('../public'+pricing+'index.html',import.meta.url),'utf8');
-  const publishedEnv={...env,ORNA_COMMERCIALIZATION_ENABLED:'true',ORNA_CHECKOUT_ENABLED:'true',
+  const publishedEnv={...env,ORNA_CHECKOUT_ENABLED:'true',
    BETTER_AUTH_SECRET:'fixture-only-test-secret-at-least-32-bytes',AUTH_DB:{},
    PADDLE_LIVE_API_KEY:'pdl_live_apikey_fixture',PADDLE_LIVE_PLUS_PRICE_ID:'pri_live_plus',PADDLE_LIVE_PRO_PRICE_ID:'pri_live_pro',
    PADDLE_LIVE_WEBHOOK_SECRET:'fixture-live-signing-secret',
@@ -148,7 +137,7 @@ export async function testRetainVerification(browser,url){
 export async function testCommercialAccessWithoutCheckout(browser,url){
  const page=await browser.newPage({locale:'en-US'}),path='/console/orna/subscription/';
  const html=await readFile(new URL('../public'+path+'index.html',import.meta.url),'utf8');
- const env={ORNA_COMMERCIALIZATION_ENABLED:'true',ORNA_CHECKOUT_ENABLED:'false',BETTER_AUTH_SECRET:'fixture-only-test-secret-at-least-32-bytes',AUTH_DB:{},ASSETS:{fetch:async()=>new Response(html,{headers:{'Content-Type':'text/html'}})}};
+ const env={ORNA_CHECKOUT_ENABLED:'false',BETTER_AUTH_SECRET:'fixture-only-test-secret-at-least-32-bytes',AUTH_DB:{},ASSETS:{fetch:async()=>new Response(html,{headers:{'Content-Type':'text/html'}})}};
  const errors=[],payments=[];
  try{
   page.on('pageerror',e=>errors.push(e.message));
@@ -184,7 +173,7 @@ export async function testAuthenticatedRetain(browser,url){
  const identity={token:'live_fixture',pwCustomer:{id:'ctm_owner'}};
  let owner=true,linked=true,malformed=false,providerLoads=0,retainReads=0,failSdk=false;
  const errors=[],payments=[];
- const env={ORNA_COMMERCIALIZATION_ENABLED:'true',ORNA_CHECKOUT_ENABLED:'false',ORNA_DEVICE_LEASES_ENABLED:'true',BETTER_AUTH_SECRET:'fixture-only-test-secret-at-least-32-bytes',AUTH_DB:{},ASSETS:{fetch:async request=>{
+ const env={ORNA_CHECKOUT_ENABLED:'false',BETTER_AUTH_SECRET:'fixture-only-test-secret-at-least-32-bytes',AUTH_DB:{},ASSETS:{fetch:async request=>{
   const path=new URL(request.url).pathname;
   return new Response(await readFile(new URL('../public'+path+'index.html',import.meta.url),'utf8'),{headers:{'Content-Type':'text/html'}});
  }}};

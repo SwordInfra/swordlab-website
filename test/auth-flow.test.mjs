@@ -76,8 +76,6 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.match(login.headers.get('set-cookie'),/HttpOnly/i);
     const session=await request('/api/auth/get-session',undefined,{cookie});
     const billingPath='/api/products/orna/billing/v1/entitlements';
-    assert.equal((await request(billingPath,undefined,{cookie})).status,404);
-    env.ORNA_COMMERCIALIZATION_ENABLED='true';
     const billing=await request(billingPath,undefined,{cookie});
     assert.equal(billing.status,200,await billing.clone().text());
     assert.equal((await billing.json()).effective_plan,'free');
@@ -122,10 +120,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal(usage.effective_plan,'free');
     assert.equal(usage.limits.storage_bytes,0);
     assert.equal(usage.retention.state,'unentitled');
-    env.ORNA_COMMERCIALIZATION_ENABLED='false';
-    assert.equal((await request(trialPath,{confirm:true},{cookie})).status,404);
-    assert.equal((await request(billingPath,undefined,{cookie})).status,404);
-    assert.equal((await request(usagePath,undefined,{cookie})).status,404);
+
 
     assert.equal((await session.json()).user.email,credentials.email);
     const profilePath='/api/auth/update-user';
@@ -207,6 +202,8 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal((await request(webSettings,{sync_mode:'evernote'},{cookie})).status,400);
     assert.equal((await request(webSettings,{sync_mode:'orna_cloud'},{cookie,origin:'https://evil.test'})).status,403);
     assert.equal((await request(webSettings,{sync_mode:'orna_cloud',user_id:'other'},{cookie})).status,400);
+    const entitlementNow=Date.now();
+    await db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES (?,'pro','active',?,?,0,?)").bind(currentUser,entitlementNow-1000,entitlementNow+3600000,entitlementNow).run();
     const initialSettings=await (await request(pluginSettings,undefined,header)).json();
     const apiSettings={sync_mode:'orna_cloud',sync_local_pdfs:false,store_online_pdfs:true,online_pdf_preference:'source',expected_updated_at:initialSettings.updated_at};
     const apiWrite=await request(pluginSettings,apiSettings,header);
@@ -216,7 +213,11 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal(apiSaved.store_online_pdfs,true);
     assert.equal(apiSaved.sync_local_pdfs,false);
     assert.ok(Number.isSafeInteger(apiSaved.updated_at));
-    assert.deepEqual(await (await request(webSettings,undefined,{cookie})).json(),apiSaved);
+    const {capabilities,...webSaved}=await (await request(webSettings,undefined,{cookie})).json();
+    const {entitlement_limits,...pluginSaved}=apiSaved;
+    assert.deepEqual(webSaved,pluginSaved);
+    assert.equal(capabilities.local_pdf_storage,true);
+    assert.equal(entitlement_limits.storage_bytes,100_000_000_000);
     assert.equal((await request(pluginSettings,apiSettings)).status,401);
     assert.equal((await request(pluginSettings,apiSettings,{cookie})).status,401);
     assert.equal((await request(pluginSettings,{...apiSettings,user_id:'other'},header)).status,400);
@@ -279,6 +280,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     const disabled=await (await request(pluginSettings,undefined,header)).json();
     assert.equal(disabled.sync_mode,'off');
     assert.deepEqual(flags(disabled),{sync_local_pdfs:false,store_online_pdfs:true});
+    await db.prepare('DELETE FROM orna_subscriptions WHERE user_id=?').bind(currentUser).run();
     // The administrator is an Access identity, not a SwordLab user.
     const adminPath='/admin/api/orna/users';
     const adminId=(await db.prepare('SELECT id FROM user WHERE email=?').bind(credentials.email).first()).id;

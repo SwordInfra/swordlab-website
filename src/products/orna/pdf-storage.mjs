@@ -1,7 +1,7 @@
 import {ornaProductAccessAllowed,ornaActivationRequired} from './membership.mjs';
 import {SignJWT,jwtVerify} from 'jose';
 import {cloudAccess,cloudAccessCondition} from './cloud-retention.mjs';
-import {cloudEntitlementsEnabled,effectivePlanSql,getEntitlements} from './billing.mjs';
+import {effectivePlanSql,getEntitlements} from './billing.mjs';
 import {storageCapacity,reservePdfPart,reservedManifest} from './storage-quota.mjs';
 import {AwsClient} from 'aws4fetch';
 import {extensionSessionScope,extensionPrincipalByScope} from '../../shared/auth/extension.mjs';
@@ -19,8 +19,8 @@ export function pdfFilename(title){
   for(const c of value){if(encoder.encode(name+c).length>240)break;name+=c;}
   return (name||'Untitled')+'.pdf';
 }
-async function access(db,user,key,commercial=false){
-  const gate=cloudAccessCondition(user,Date.now(),commercial);
+async function access(db,user,key){
+  const gate=cloudAccessCondition(user,Date.now());
   const row=await db.prepare(`SELECT s.sync_mode,s.store_online_pdfs,s.sync_local_pdfs,s.updated_at AS settings_version,l.payload,l.revision,l.mutation_id,COALESCE(NULLIF(l.pdf_generation,''),l.mutation_id) AS pdf_generation,
     p.object_key,p.filename,p.size_bytes FROM orna_settings s
     LEFT JOIN orna_library l ON l.user_id=s.user_id AND l.record_key=?
@@ -32,12 +32,10 @@ async function access(db,user,key,commercial=false){
   if(!row.payload)return {failure:error(row.revision?404:403,'pdf_record_required')};
   const payload=JSON.parse(row.payload);
   if(payload.kind!=='record'||!['online_pdf','local_pdf'].includes(payload.source))return {failure:error(403,'pdf_record_required')};
-  if(commercial){
-    const {entitlements:{capabilities}}=await getEntitlements(db,user);
-    if(!(payload.source==='local_pdf'?capabilities.local_pdf_storage:capabilities.online_pdf_storage))return {failure:error(403,'pdf_storage_not_entitled')};
-  }
+  const {entitlements:{capabilities}}=await getEntitlements(db,user);
+  if(!(payload.source==='local_pdf'?capabilities.local_pdf_storage:capabilities.online_pdf_storage))return {failure:error(403,'pdf_storage_not_entitled')};
   if((payload.source==='local_pdf'?row.sync_local_pdfs:row.store_online_pdfs)!==1)return {failure:error(409,'pdf_storage_inactive')};
-  return {...row,commercial,desired:pdfFilename(payload.title)};
+  return {...row,desired:pdfFilename(payload.title)};
 }
 const candidateKey=(user,key,name)=>encodeURIComponent(user)+'/'+key+'/'+crypto.randomUUID()+'/'+name;
 async function removeObject(db,bucket,key){
@@ -72,7 +70,7 @@ async function replaceObject(db,bucket,user,key,row,bytes,rename=false){
   await db.prepare('INSERT INTO orna_pdf_objects(object_key,user_id,record_key,created_at) VALUES (?,?,?,?)').bind(candidate,user,key,Date.now()).run();
   try{
     // A bounded legacy upload also reserves before writing bytes to R2.
-    if(row.commercial&&!rename){
+    if(!rename){
       const reserved=await reservePdfPart(db,user,key,candidate,0,bytes.byteLength,Date.now());
       if(reserved!=='ok'){await removeObject(db,bucket,candidate);return reserved==='quota'?'quota':false;}
     }
@@ -91,13 +89,13 @@ async function commitObject(db,bucket,user,key,row,candidate,size,generation=nul
   const now=Date.now();
   // Use the shared transactional plan resolver so complimentary grants,
   // paid periods, pending downgrades and trials match the request-time check.
-  const entitlement=row.commercial?`AND (${effectivePlanSql}) IN (
+  const entitlement=`AND (${effectivePlanSql}) IN (
     'pro', CASE WHEN json_extract(l.payload,'$.source')='online_pdf' THEN 'plus' ELSE 'pro' END
-  )`:'';
-  const entitlementArgs=row.commercial?[user,now]:[];
-  const gate=cloudAccessCondition(user,now,row.commercial);
-  const capacity=row.commercial?storageCapacity(user,now,size-(row.size_bytes??0),candidate):{sql:'1',args:[]};
-  const journalFence=row.commercial?' AND upload_closed=0 AND created_at>?':'';
+  )`;
+  const entitlementArgs=[user,now];
+  const gate=cloudAccessCondition(user,now);
+  const capacity=storageCapacity(user,now,size-(row.size_bytes??0),candidate);
+  const journalFence=' AND upload_closed=0 AND created_at>?';
   const [checked,write]=await db.batch([
     db.prepare('SELECT ('+capacity.sql+') AS allowed').bind(...capacity.args),
     db.prepare(`INSERT INTO orna_pdf_storage(user_id,record_key,object_key,filename)
@@ -112,7 +110,7 @@ async function commitObject(db,bucket,user,key,row,candidate,size,generation=nul
       AND ((? IS NULL AND NOT EXISTS (SELECT 1 FROM orna_pdf_storage WHERE user_id=? AND record_key=?))
         OR EXISTS (SELECT 1 FROM orna_pdf_storage WHERE user_id=? AND record_key=? AND object_key=?))
       ON CONFLICT(user_id,record_key) DO UPDATE SET object_key=excluded.object_key,filename=excluded.filename
-      WHERE orna_pdf_storage.object_key=?`).bind(user,key,candidate,row.desired,user,key,generation,row.revision,row.mutation_id,generation,row.settings_version,...entitlementArgs,...gate.args,...capacity.args,candidate,user,key,...(row.commercial?[now-STALE]:[]),row.object_key??null,user,key,user,key,row.object_key??null,row.object_key??null),
+      WHERE orna_pdf_storage.object_key=?`).bind(user,key,candidate,row.desired,user,key,generation,row.revision,row.mutation_id,generation,row.settings_version,...entitlementArgs,...gate.args,...capacity.args,candidate,user,key,now-STALE,row.object_key??null,user,key,user,key,row.object_key??null,row.object_key??null),
     db.prepare('UPDATE orna_pdf_objects SET committed=1,size_bytes=? WHERE object_key=? AND EXISTS (SELECT 1 FROM orna_pdf_storage WHERE object_key=?)').bind(size,candidate,candidate)
   ]);
   if(write.meta.changes!==1){await removeObject(db,bucket,candidate);return checked.results[0]?.allowed===0?'quota':false;}
@@ -140,13 +138,13 @@ async function uploadSession(env,raw,user,key,token){
   }catch{return null;}
 }
 async function directUpload(env,request,user,key,token,op){
-  const db=env.AUTH_DB,bucket=env.ORNA_STORAGE,commercial=cloudEntitlementsEnabled(env);
+  const db=env.AUTH_DB,bucket=env.ORNA_STORAGE;
   if(request.method!=='POST'||!token)return error(405,'method_not_allowed');
   const input=await uploadInput(request);if(!input||typeof input!=='object'||Array.isArray(input))return error(400,'invalid_request');
   if(op==='upload-start'){
     const scope=await extensionSessionScope(db,token,env.ORNA_CRX_EXTENSION_ID);if(!scope)return error(401,'sign_in_required');
     if(!signingReady(env))return error(503,'direct_upload_unconfigured');
-    const row=await reconcile(db,bucket,user,key,commercial);if(row.failure)return row.failure;
+    const row=await reconcile(db,bucket,user,key);if(row.failure)return row.failure;
     if(row.object_key&&await bucket.head(row.object_key))return json({status:'stored'});
     const object=candidateKey(user,key,row.desired);
     await db.prepare('INSERT INTO orna_pdf_objects(object_key,user_id,record_key,created_at) VALUES (?,?,?,?)').bind(object,user,key,Date.now()).run();
@@ -165,11 +163,11 @@ async function directUpload(env,request,user,key,token,op){
     // completion retains the journal and capacity until normal GC.
     try{
       await upload.abort();
-      if(commercial)await db.prepare('UPDATE orna_pdf_objects SET upload_closed=1 WHERE object_key=? AND user_id=? AND committed=0').bind(session.object,user).run();
+      await db.prepare('UPDATE orna_pdf_objects SET upload_closed=1 WHERE object_key=? AND user_id=? AND committed=0').bind(session.object,user).run();
     }catch{/* completed or uncertain; GC retains safety */}
     return json({status:'aborted'});
   }
-  const row=await access(db,user,key,commercial);if(row.failure)return row.failure;
+  const row=await access(db,user,key);if(row.failure)return row.failure;
   if(row.object_key&&row.filename===row.desired&&await bucket.head(row.object_key))return json({status:'stored'});
   if(!session.generation||row.pdf_generation!==session.generation||row.settings_version!==session.settings||(row.object_key??null)!==session.previous)return error(409,'pdf_retry');
   const journal=await db.prepare('SELECT object_key FROM orna_pdf_objects WHERE object_key=? AND user_id=? AND record_key=? AND committed=0').bind(session.object,user,key).first();
@@ -178,10 +176,8 @@ async function directUpload(env,request,user,key,token,op){
     const {partNumber,size}=input;
     if(!Number.isInteger(partNumber)||partNumber<1||partNumber>MAX_PARTS||!Number.isInteger(size)||size<1||size>PART_SIZE)return error(400,'invalid_part');
     if(!signingReady(env))return error(503,'direct_upload_unconfigured');
-    if(commercial){
-      const reserved=await reservePdfPart(db,user,key,session.object,partNumber,size,Date.now());
-      if(reserved!=='ok')return error(409,reserved==='quota'?'storage_quota_exceeded':reserved==='invalid'?'part_size_changed':'upload_expired');
-    }
+    const reserved=await reservePdfPart(db,user,key,session.object,partNumber,size,Date.now());
+    if(reserved!=='ok')return error(409,reserved==='quota'?'storage_quota_exceeded':reserved==='invalid'?'part_size_changed':'upload_expired');
     const path=session.object.split('/').map(encodeURIComponent).join('/');
     const url=new URL('https://'+env.ORNA_R2_ACCOUNT_ID+'.r2.cloudflarestorage.com/orna-storage/'+path);
     url.searchParams.set('uploadId',session.uploadId);url.searchParams.set('partNumber',String(partNumber));url.searchParams.set('X-Amz-Expires','600');
@@ -192,7 +188,7 @@ async function directUpload(env,request,user,key,token,op){
   if(op!=='upload-complete')return error(404,'not_found');
   const {parts,size}=input;
   if(!Number.isSafeInteger(size)||size<5||size>MAX_BYTES||!Array.isArray(parts)||parts.length!==Math.ceil(size/PART_SIZE)||parts.some((p,i)=>p?.partNumber!==i+1||typeof p.etag!=='string'||!/^"?[A-Za-z0-9_-]{1,256}"?$/.test(p.etag)))return error(400,'invalid_parts');
-  if(commercial&&!await reservedManifest(db,session.object,size,PART_SIZE))return error(409,'upload_reservation_required');
+  if(!await reservedManifest(db,session.object,size,PART_SIZE))return error(409,'upload_reservation_required');
   try{
     // R2 validates the ETags and multipart shape; verify the actual length and
     // PDF magic before publishing the immutable object via the catalog CAS.
@@ -205,23 +201,23 @@ async function directUpload(env,request,user,key,token,op){
   }catch(e){
     // On an uncertain completion, keep the candidate for the journal/GC;
     // never delete a candidate another completion might be publishing.
-    const live=await access(db,user,key,commercial);
+    const live=await access(db,user,key);
     if(live.object_key===session.object)return json({status:'stored'});
     throw e;
   }
 }
-async function reconcile(db,bucket,user,key,commercial=false){
-  const row=await access(db,user,key,commercial);
+async function reconcile(db,bucket,user,key){
+  const row=await access(db,user,key);
   if(row.failure||!row.object_key)return row;
   if(row.filename!==row.desired){
     const old=await bucket.get(row.object_key);
     if(old)await replaceObject(db,bucket,user,key,row,old.body,true);
-    return access(db,user,key,commercial);
+    return access(db,user,key);
   }
   return row;
 }
-export async function onPdfLibraryMutation(db,bucket,user,results,commercial=false){
-  const gate=cloudAccessCondition(user,Date.now(),commercial);
+export async function onPdfLibraryMutation(db,bucket,user,results){
+  const gate=cloudAccessCondition(user,Date.now());
   if(!bucket)return;
   for(const result of results){
     if(result.status!=='applied')continue;
@@ -229,7 +225,7 @@ export async function onPdfLibraryMutation(db,bucket,user,results,commercial=fal
       await db.prepare(`DELETE FROM orna_pdf_storage WHERE user_id=? AND record_key=?
         AND EXISTS (SELECT 1 FROM orna_library WHERE user_id=? AND record_key=? AND payload IS NULL) AND (${gate.sql})`).bind(user,result.key,user,result.key,...gate.args).run();
     }else if(['online_pdf','local_pdf'].includes(result.record?.payload?.source)){
-      await reconcile(db,bucket,user,result.key,commercial).catch(()=>{});
+      await reconcile(db,bucket,user,result.key).catch(()=>{});
     }
   }
   await collectPdfGarbage(db,bucket,user);
@@ -287,8 +283,8 @@ export async function pdfRequest(env,request,key,op,user,token){
     if(user&&!await ornaProductAccessAllowed(env,user.id))return json(ornaActivationRequired,403);
   }
   if(!user)return error(401,'sign_in_required');
-  const db=env.AUTH_DB,bucket=env.ORNA_STORAGE,commercial=cloudEntitlementsEnabled(env);
-  if(commercial&&op!=='upload-abort'){
+  const db=env.AUTH_DB,bucket=env.ORNA_STORAGE;
+  if(op!=='upload-abort'){
     const gate=await cloudAccess(db,user.id);
     if(!gate.allowed)return error(409,'sync_mode_inactive');
   }
@@ -296,12 +292,12 @@ export async function pdfRequest(env,request,key,op,user,token){
   if(['upload-start','upload-part','upload-complete','upload-abort'].includes(op))return directUpload(env,request,user.id,key,token,op);
   if(op==='content'){
     if(!['GET','HEAD'].includes(method))return error(405,'method_not_allowed');
-    const row=await access(db,user.id,key,commercial);
+    const row=await access(db,user.id,key);
     return row.failure||content(bucket,row,request);
   }
   if(op==='open-direct'){
     if(method!=='POST'||!token)return error(405,'method_not_allowed');
-    const row=await access(db,user.id,key,commercial);if(row.failure)return row.failure;
+    const row=await access(db,user.id,key);if(row.failure)return row.failure;
     if(!row.object_key||!await bucket.head(row.object_key))return error(404,'pdf_missing');
     if(!signingReady(env))return error(503,'direct_upload_unconfigured');
     const path=row.object_key.split('/').map(encodeURIComponent).join('/');
@@ -313,7 +309,7 @@ export async function pdfRequest(env,request,key,op,user,token){
   }
   if(op==='open'){
     if(method!=='POST'||!token)return error(405,'method_not_allowed');
-    const row=await access(db,user.id,key,commercial);
+    const row=await access(db,user.id,key);
     if(row.failure)return row.failure;
     if(!row.object_key||!await bucket.head(row.object_key))return error(404,'pdf_missing');
     const scope=await extensionSessionScope(db,token,env.ORNA_CRX_EXTENSION_ID);if(!scope)return error(401,'sign_in_required');
@@ -324,7 +320,7 @@ export async function pdfRequest(env,request,key,op,user,token){
   }
   if(op)return error(404,'not_found');
   if(!['GET','PUT'].includes(method))return error(405,'method_not_allowed');
-  let row=await reconcile(db,bucket,user.id,key,commercial);if(row.failure)return row.failure;
+  let row=await reconcile(db,bucket,user.id,key);if(row.failure)return row.failure;
   if(row.object_key&&await bucket.head(row.object_key)){
     if(row.filename!==row.desired)return error(409,'pdf_rename_pending');
     return json({status:'stored'});
@@ -334,7 +330,7 @@ export async function pdfRequest(env,request,key,op,user,token){
   const stored=await replaceObject(db,bucket,user.id,key,row,bytes);
   if(stored==='quota')return error(409,'storage_quota_exceeded');
   if(!stored){
-    row=await access(db,user.id,key,commercial);if(row.failure)return row.failure;
+    row=await access(db,user.id,key);if(row.failure)return row.failure;
     if(!row.object_key||!await bucket.head(row.object_key))return error(409,'pdf_retry');
   }
   return json({status:'stored'});

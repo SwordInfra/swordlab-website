@@ -5,7 +5,7 @@
   <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
   <title>Orna Devices — SwordLab</title><link rel="icon" href="/assets/orna.png">
   <script src="/assets/site-i18n-catalog.js"></script><script src="/assets/site-i18n.js"></script><script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css">
-  <link rel="stylesheet" href="/assets/account.css"><link rel="stylesheet" href="/assets/orna-billing.css"><script type="module" src="/assets/orna-coming-soon.js"></script>
+  <link rel="stylesheet" href="/assets/account.css"><link rel="stylesheet" href="/assets/orna-billing.css"><script type="module" src="/assets/orna-devices.js"></script>
   <script src="/assets/site.js" defer></script>
 </head>
 <body class="account-page">
@@ -42,12 +42,24 @@
     </aside>
     <main class="orna-settings-main">
       <h1>Devices</h1>
-      <!-- device-prelaunch:start -->
-      <section class="settings-card billing-subscription" aria-label="Devices">
-        <div class="billing-subscription-head"><div><h2>Coming soon</h2><p>Existing Cloud Sync access is unchanged.</p></div><a class="secondary" href="/products/orna/pricing/">View plans</a></div>
-        <p>Subscription and device management will be available when paid plans launch.</p>
-      </section>
-      <!-- device-prelaunch:end -->
+      <section class="billing-subscription" aria-label="Devices" data-online-devices>
+  <p id="device-message" role="status" aria-live="polite">Loading devices…</p>
+  <button class="secondary" id="device-retry" type="button" hidden>Retry</button>
+  <div id="device-content" hidden>
+    <section class="settings-card device-card" aria-labelledby="device-usage-title">
+      <div class="device-summary"><h2 id="device-usage-title">Device usage</h2><span id="device-plan" class="device-plan cloud-plan-badge"></span></div>
+      <div class="device-usage-summary"><strong id="device-count"><span id="device-online"></span> <span class="device-limit" id="device-limit"></span></strong><p id="device-capacity"></p></div>
+      <div class="billing-usage device-usage"><progress id="device-progress" aria-label="Online devices" max="1" value="0"></progress></div>
+      <p id="device-limit-note" class="device-note" hidden></p>
+    </section>
+    <section class="settings-card device-card" aria-labelledby="device-list-title"><h2 id="device-list-title">Device list</h2><div id="device-list" class="device-list"></div></section>
+  </div>
+</section>
+<dialog id="device-dialog" class="billing-dialog" aria-labelledby="device-dialog-title">
+  <h2 id="device-dialog-title">Remove device?</h2>
+  <div id="device-dialog-summary" class="device-dialog-summary"><span id="device-dialog-icon" class="device-icon"></span><div><strong id="device-dialog-name"></strong><p id="device-dialog-ip"></p></div></div><p>Removing a device signs it out without deleting its local reading data.</p>
+  <div class="billing-actions"><button class="secondary" id="device-cancel" type="button">Cancel</button><button class="secondary device-confirm-remove" id="device-confirm" type="button">Remove device</button></div>
+</dialog>
     </main>
   </div>
 

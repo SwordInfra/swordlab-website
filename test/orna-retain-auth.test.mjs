@@ -13,7 +13,7 @@ test('Retain initialization is owner-bound, live-only, read-only and independent
    const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
    for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
   }
-  const origin='https://swordlab.dev',env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),EMAIL:{send:async()=>{}},ORNA_COMMERCIALIZATION_ENABLED:'false',ORNA_CHECKOUT_ENABLED:'false'};
+  const origin='https://swordlab.dev',env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),EMAIL:{send:async()=>{}},ORNA_CHECKOUT_ENABLED:'false'};
   const ctx={waitUntil:()=>{}};
   const headers={origin,'cf-connecting-ip':'198.51.100.10','content-type':'application/json'};
   const request=(path,body,extra={})=>worker.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{...headers,...extra},body:body===undefined?undefined:JSON.stringify(body)}),env,ctx);
@@ -50,8 +50,7 @@ test('Retain initialization is owner-bound, live-only, read-only and independent
   assert.equal((await read()).status,503);
   await db.prepare("UPDATE orna_payment_identities SET customer_id='ctm_owner',subscription_id='sub_owner' WHERE user_id=?").bind(a.id).run();
   const expected={initialize:{token:'live_fixture',pwCustomer:{id:'ctm_owner'}}};
-  for(const commercial of ['false','true']){
-   env.ORNA_COMMERCIALIZATION_ENABLED=commercial;
+  {
    const result=await read();
    assert.equal(result.status,200,await result.clone().text());
    assert.equal(result.headers.get('cache-control'),'no-store');

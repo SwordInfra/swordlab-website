@@ -48,11 +48,10 @@ row moves forward in the stream and is returned by a later page. Clients must
 upsert by key and advance the cursor only after committing the page locally.
 There is no append-only history. Tombstones are retained during active sync to prevent stale devices from silently resurrecting deleted items.
 Operational limits: 20 changes/records per request, 8,192 UTF-8 bytes per payload,
-192 KiB maximum push body. Legacy mode (both enforcement gates off) also retains
-the 5,000 total-row limit including tombstones. A new row at quota is rejected,
+192 KiB maximum push body. A new active record at quota is rejected,
 but existing rows can still be modified/deleted.
 
-When cloud entitlement enforcement is enabled (either `ORNA_CLOUD_ENTITLEMENTS_ENABLED=true` or `ORNA_COMMERCIALIZATION_ENABLED=true`), the effective Plus plan
+The effective Plus plan
 limits the account to 1,000 active record rows (all sources;
 categories and tombstones are excluded). An insert or explicit resurrection
 consumes a slot, while edits, idempotent retries and deletes do not. A downgrade
@@ -61,8 +60,7 @@ record count and CAS mutation execute in the same D1 transaction, so simultaneou
 devices or changes within a batch cannot oversubscribe the last slot. Paid Plus
 takes precedence over an overlapping trial; an active complimentary Pro grant raises Plus to Pro, and a complimentary Plus grant is subject to the same quota as paid Plus. A scheduled Pro-to-Plus downgrade
 retains Pro until its effective time. Pro and active Pro trials have no
-plan-specific record limit. With enforcement enabled, the old 5,000 total-row
-limit no longer applies to paid/trial/granted accounts: tombstones and categories
+plan-specific record limit. There is no 5,000 total-row limit for paid/trial/granted accounts: tombstones and categories
 never exhaust the active-record allowance, and progress has no separate lifetime
 record ceiling. Request/batch/payload and revision protections remain in place.
 No tombstones are deleted and no additional migration is required.
