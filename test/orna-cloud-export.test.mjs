@@ -8,7 +8,7 @@ const session=(id='a',sid='session-a')=>({user:{id,emailVerified:true},session:{
 const key=n=>String(n).padStart(43,'0');
 async function fixture(){
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');
- for(const name of ['0001_auth','0003_orna_progress','0005_orna_library','0017_orna_progress_operation_time','0041_orna_cloud_export'])db.exec(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8'));
+ for(const name of ['0001_auth','0003_orna_progress','0005_orna_library','0017_orna_progress_operation_time','0041_orna_cloud_export','0004_orna_settings','0008_orna_pdf_objects','0028_orna_pdf_upload_reservations','0042_orna_cloud_reset'])db.exec(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8'));
  for(const id of ['a','b']){db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,1,1)').run(id,id,id+'@test.invalid');db.prepare('INSERT INTO orna_library_state(user_id,consent_version,consented_at) VALUES (?,1,1)').run(id);}
  const adapter={prepare(sql){return {bind(...args){return {sql,args,async first(){return db.prepare(sql).get(...args)||null;}};}};},async batch(stmts){db.exec('BEGIN');try{const rows=stmts.map(({sql,args})=>({results:db.prepare(sql).all(...args)}));db.exec('COMMIT');return rows;}catch(e){db.exec('ROLLBACK');throw e;}}};
  const record=(id,n,payload)=>db.prepare('INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at) VALUES (?,?,?,1,?, ?,1)').run(id,key(n),payload===null?null:JSON.stringify(payload),n,'m'.repeat(36));

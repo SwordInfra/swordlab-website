@@ -12,6 +12,7 @@ import {liveManagementPath,createLivePortal,cancelLiveSubscription,resumeLiveSub
 import {liveRetainInitialization,liveConfiguration} from './products/orna/paddle-live.mjs';
 import {monitorLivePayments} from './products/orna/payment-alerts.mjs';
 import {liveBillingAsset,getBillingUsage,getCloudUsage} from './products/orna/live-billing-ui.mjs';
+import {resetHeader,parseResetVersion,getResetState,validResetConsent,grantResetConsent} from './products/orna/cloud-reset.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
@@ -20,7 +21,7 @@ import { libraryRequest } from './products/orna/library.mjs';
 import {commercializationEnabled,checkoutEnabled,cloudEntitlementsEnabled,isCommercialRoute,isPrelaunchPage,getEntitlements,getTrialStatus} from './products/orna/billing.mjs';
 import {cloudAccess} from './products/orna/cloud-retention.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
-import { digest, authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice, admitExtension } from './shared/auth/extension.mjs';
+import { digest, authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice, admitExtension, extensionSessionScope } from './shared/auth/extension.mjs';
 import {deviceManagementAsset} from './products/orna/device-ui.mjs';
 import {deviceDescription,listOnlineSessions,removeOnlineSession} from './products/orna/online-leases.mjs';
 import {profilePatch,passwordPatch,PROFILE_BODY_LIMIT} from './shared/auth/profile.mjs';
@@ -43,7 +44,16 @@ async function readBody(request,maxBytes=16384) {
   if(!value || typeof value!=='object' || Array.isArray(value))throw new Error('invalid_request');
   return value;
 }
+async function requestResetContext(request,env,alwaysScope=false){
+  const version=parseResetVersion(request.headers.get(resetHeader));
+  if(version===null)return null;
+  const scope=version>0||alwaysScope?await extensionSessionScope(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID):null;
+  return {version,deviceId:scope?.startsWith('device:')?scope.slice(7):null};
+}
 async function settingsRequest(request,env,userId,requireVersion=false){
+  const context=requireVersion?await requestResetContext(request,env,true):null;
+  if(requireVersion&&!context)return error(400,'invalid_reset_version');
+  const reset=await getResetState(env.AUTH_DB,userId,context?.deviceId??null);
   const commercial=cloudEntitlementsEnabled(env);
   const entitlement=commercial?(await getEntitlements(env.AUTH_DB,userId)).entitlements:null;
   const capabilities=entitlement?.capabilities;
@@ -57,15 +67,19 @@ async function settingsRequest(request,env,userId,requireVersion=false){
     sync_local_pdfs:current.allowed&&settings.sync_local_pdfs&&capabilities.local_pdf_storage,
     ...(!requireVersion?{capabilities}:{entitlement_limits:{synced_records:entitlement.limits.synced_records,storage_bytes:entitlement.limits.storage_bytes}}),
     local_pdf_progress_sync:current.allowed&&settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync}:settings;
-  if(request.method==='GET')return json(view(await getSettings(env.AUTH_DB,userId)));
+  const resetView=settings=>reset.reset_version?{...settings,reset_version:reset.reset_version,clearing:reset.clearing,
+    ...(requireVersion?{device_consent_required:reset.device_consent_required}:{}),
+    ...(reset.clearing?{sync_mode:'off',providers:settings.providers.map(p=>({...p,available:p.mode==='off'}))}:{})}:settings;
+  if(request.method==='GET')return json(resetView(view(await getSettings(env.AUTH_DB,userId))));
   let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
   if(!(requireVersion?validVersionedSettings(input):validSettings(input)))return error(400,'invalid_sync_mode');
   if(commercial&&input.sync_mode==='orna_cloud'&&!canStart)
     return error(403,'cloud_sync_not_entitled');
   if(commercial&&input.sync_mode==='orna_cloud'&&input.sync_local_pdfs===true&&!capabilities.local_pdf_storage)
     return error(403,'pdf_storage_not_entitled');
-  const saved=await setSettings(env.AUTH_DB,userId,input,Date.now(),commercial);
-  return saved?json(view(saved,commercial?await cloudAccess(env.AUTH_DB,userId):null)):error(409,'sync_mode_confirmation_required');
+  if(reset.clearing)return error(409,'clear_in_progress');
+  const saved=await setSettings(env.AUTH_DB,userId,input,Date.now(),commercial,context);
+  return saved?json(resetView(view(saved,commercial?await cloudAccess(env.AUTH_DB,userId):null))):error(409,'sync_mode_confirmation_required');
 }
 // A successful browser challenge is not sufficient: fail closed on any
 // verification error and retain only safe diagnostic categories (no tokens/IPs).
@@ -532,11 +546,11 @@ async function handle(request,env,ctx) {
           return error(503,'export_unavailable');
         }
         return json(await beginExport(env.AUTH_DB,env.BETTER_AUTH_SECRET,session));
-      }catch{return error(503,'export_unavailable');}
+      }catch(e){return e.message==='clear_in_progress'?error(409,'clear_in_progress'):error(503,'export_unavailable');}
     }
     if(typeof input.cursor!=='string'||input.cursor.length>2048)return error(400,'invalid_request');
     try{return json(await exportPage(env.AUTH_DB,env.BETTER_AUTH_SECRET,session,input.cursor));}
-    catch(e){return e.message==='export_changed'?error(409,'export_changed'):e.message==='export_authorization_invalid'?error(403,'export_authorization_invalid'):error(503,'export_unavailable');}
+    catch(e){return e.message==='clear_in_progress'?error(409,'clear_in_progress'):e.message==='export_changed'?error(409,'export_changed'):e.message==='export_authorization_invalid'?error(403,'export_authorization_invalid'):error(503,'export_unavailable');}
   }
   if(path==='/api/products/orna/settings'){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
@@ -551,16 +565,30 @@ async function handle(request,env,ctx) {
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
     return user?settingsRequest(request,env,user.id,true):error(401,'sign_in_required');
   }
+  if(path==='/api/orna/v1/reset/consent'){
+    if(request.method!=='POST')return error(405,'method_not_allowed');
+    const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
+    if(!user)return error(401,'sign_in_required');
+    let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
+    const context=await requestResetContext(request,env,true);
+    if(!context||!validResetConsent(input)||context.version!==input.reset_version)return error(400,'invalid_request');
+    return await grantResetConsent(env.AUTH_DB,user.id,context.deviceId,context.version,Date.now(),cloudEntitlementsEnabled(env))?
+      json({reset_version:context.version}):error(409,'cloud_reset_required');
+  }
   const metadataPath=/^\/api\/orna\/v1\/pdf-metadata\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(metadataPath){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
     try{if(user&&cloudEntitlementsEnabled(env)&&!await cloudRequestAllowed(env.AUTH_DB,user.id))return error(409,'sync_mode_inactive');
-      return await metadataRequest(env,request,user,metadataPath[1],metadataPath[2]);}catch{return error(503,'pdf_metadata_unavailable');}
+      const context=await requestResetContext(request,env);
+      if(!context)return error(400,'invalid_reset_version');
+      return await metadataRequest(env,request,user,metadataPath[1],metadataPath[2],context);}catch{return error(503,'pdf_metadata_unavailable');}
   }
   const pdfPath=/^\/api\/orna\/v1\/pdf\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(pdfPath){
     const token=bearer(request),user=await extensionPrincipal(env.AUTH_DB,token,env.ORNA_CRX_EXTENSION_ID);
-    try{return await pdfRequest(env,request,pdfPath[1],pdfPath[2],user,token);}catch{return error(503,'pdf_storage_unavailable');}
+    try{const context=await requestResetContext(request,env);
+      if(!context)return error(400,'invalid_reset_version');
+      return await pdfRequest(env,request,pdfPath[1],pdfPath[2],user,token,context);}catch{return error(503,'pdf_storage_unavailable');}
   }
   if(path.startsWith('/api/orna/v1/library/')){
     const op=path.slice('/api/orna/v1/library/'.length);
@@ -571,10 +599,12 @@ async function handle(request,env,ctx) {
     let input;try{input=await readBody(request,op==='push'?192*1024:16384);}catch{return error(400,'invalid_request');}
     try{
       if(cloudEntitlementsEnabled(env)&&!await cloudRequestAllowed(env.AUTH_DB,user.id))return error(409,'sync_mode_inactive');
-      const response=await libraryRequest(env.AUTH_DB,user.id,op,input,Date.now(),cloudEntitlementsEnabled(env));
+      const context=await requestResetContext(request,env);
+      if(!context)return error(400,'invalid_reset_version');
+      const response=await libraryRequest(env.AUTH_DB,user.id,op,input,Date.now(),cloudEntitlementsEnabled(env),context);
       if(op==='push'&&response.ok&&env.ORNA_STORAGE){
         const {results}=await response.clone().json();
-        await onPdfLibraryMutation(env.AUTH_DB,env.ORNA_STORAGE,user.id,results,cloudEntitlementsEnabled(env)).catch(()=>{});
+        await onPdfLibraryMutation(env.AUTH_DB,env.ORNA_STORAGE,user.id,results,cloudEntitlementsEnabled(env),context).catch(()=>{});
         if(results.some(r=>r.record?.payload===null))await collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE,user.id).catch(()=>{});
       }
       return response;
@@ -588,7 +618,9 @@ async function handle(request,env,ctx) {
     if(!user)return error(401,'sign_in_required');
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
     try{if(cloudEntitlementsEnabled(env)&&!await cloudRequestAllowed(env.AUTH_DB,user.id))return error(409,'sync_mode_inactive');
-      return await progressRequest(env.AUTH_DB,user.id,op,input,Date.now(),cloudEntitlementsEnabled(env));}catch{return error(503,'progress_unavailable');}
+      const context=await requestResetContext(request,env);
+      if(!context)return error(400,'invalid_reset_version');
+      return await progressRequest(env.AUTH_DB,user.id,op,input,Date.now(),cloudEntitlementsEnabled(env),context);}catch{return error(503,'progress_unavailable');}
   }
   if(path==='/api/orna/v1/account/logout'&&request.method==='POST'){
     let input;try{input=await readBody(request);}catch{if(!bearer(request))return error(400,'invalid_request');}

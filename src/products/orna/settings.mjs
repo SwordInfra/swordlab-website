@@ -1,4 +1,5 @@
 import {cloudAccessCondition} from './cloud-retention.mjs';
+import {resetCondition,syncCondition,settingsResetCondition} from './cloud-reset.mjs';
 import {effectivePlanSql} from './billing.mjs';
 // Orna product settings only. The user ID identifies the owner, not a shared account preference.
 // Only implemented providers may be persisted. Future providers need a
@@ -10,9 +11,9 @@ export const providers=Object.freeze([
   {mode:'evernote',available:false}
 ]);
 export const supportedMode=mode=>providers.some(p=>p.mode===mode&&p.available);
-export const modeStatement=(db,userId,now=Date.now(),commercial=false)=>{
-  const gate=cloudAccessCondition(userId,now,commercial);
-  return db.prepare(`SELECT CASE WHEN ${gate.sql} THEN sync_mode ELSE 'off' END AS sync_mode,updated_at FROM orna_settings WHERE user_id=?`).bind(...gate.args,userId);
+export const modeStatement=(db,userId,now=Date.now(),commercial=false,context=undefined)=>{
+  const gate=syncCondition(userId,now,commercial,context),reset=resetCondition(userId,context);
+  return db.prepare(`SELECT CASE WHEN ${gate.sql} THEN sync_mode ELSE 'off' END AS sync_mode,updated_at,(${reset.sql}) AS reset_allowed FROM orna_settings WHERE user_id=?`).bind(...gate.args,...reset.args,userId);
 };
 export function validSettings(input){
   if(!supportedMode(input.sync_mode))return false;
@@ -40,9 +41,10 @@ export function validVersionedSettings(input){
 const settingsStatement=(db,userId)=>db.prepare('SELECT sync_mode,updated_at,sync_local_pdfs,store_online_pdfs,online_pdf_preference FROM orna_settings WHERE user_id=?').bind(userId);
 const response=(userId,row)=>({user_id:userId,sync_mode:row?.sync_mode||'off',sync_local_pdfs:row?.sync_local_pdfs===1,store_online_pdfs:row?.store_online_pdfs===1,online_pdf_preference:row?.online_pdf_preference||'source',updated_at:row?.updated_at??null,providers});
 export async function getSettings(db,userId){return response(userId,await settingsStatement(db,userId).first());}
-export async function setSettings(db,userId,input,now=Date.now(),commercial=false){
+export async function setSettings(db,userId,input,now=Date.now(),commercial=false,context=null){
   if(!validSettings(input))throw Error('Unsupported settings');
   const {sync_mode:mode,sync_local_pdfs:local,store_online_pdfs:online,online_pdf_preference:preference}=input;
+  const reset=settingsResetCondition(userId,Object.hasOwn(input,'expected_updated_at'),context);
   // Pausing synchronization retains all account data. Keep the existing
   // confirmation and settings CAS so a stale tab cannot change the mode.
   if(mode==='off'){
@@ -50,17 +52,17 @@ export async function setSettings(db,userId,input,now=Date.now(),commercial=fals
     const version=input.expected_updated_at;
     const update=db.prepare(`UPDATE orna_settings SET sync_mode='off',updated_at=MAX(updated_at+1,?),
       sync_local_pdfs=COALESCE(?,sync_local_pdfs),store_online_pdfs=COALESCE(?,store_online_pdfs),online_pdf_preference=COALESCE(?,online_pdf_preference)
-      WHERE user_id=? AND sync_mode='orna_cloud' AND updated_at=?`)
-      .bind(now,local===undefined?null:Number(local),online===undefined?null:Number(online),preference??null,userId,version);
+      WHERE user_id=? AND sync_mode='orna_cloud' AND updated_at=? AND (${reset.sql})`)
+      .bind(now,local===undefined?null:Number(local),online===undefined?null:Number(online),preference??null,userId,version,...reset.args);
     const [saved,row]=await db.batch([update,settingsStatement(db,userId)]);
     return saved.meta.changes===1?response(userId,row.results[0]):null;
   }
 
   const gate=cloudAccessCondition(userId,now,commercial);
-  const enableSql=gate.sql+(commercial&&local===true?` AND (${effectivePlanSql})='pro'`:'');
-  const enableArgs=[...gate.args,...(commercial&&local===true?[userId,now]:[])];
+  const enableSql='('+gate.sql+') AND ('+reset.sql+')'+(commercial&&local===true?` AND (${effectivePlanSql})='pro'`:'');
+  const enableArgs=[...gate.args,...reset.args,...(commercial&&local===true?[userId,now]:[])];
   const canEnable=()=>db.prepare('SELECT ('+enableSql+') AS allowed').bind(...enableArgs).first();
-  if(commercial&&!(await canEnable()).allowed)return null;
+  if(!(await canEnable()).allowed)return null;
 
   // The current web UI uses optimistic concurrency for every settings write.
   // An old tab must not turn sync back on after a confirmed disable.
@@ -90,6 +92,6 @@ export async function setSettings(db,userId,input,now=Date.now(),commercial=fals
       WHERE orna_settings.sync_mode<>excluded.sync_mode OR orna_settings.sync_local_pdfs<>excluded.sync_local_pdfs
         OR orna_settings.store_online_pdfs<>excluded.store_online_pdfs OR (? IS NOT NULL AND orna_settings.online_pdf_preference<>?)`).bind(userId,mode,now,Number(local),Number(online),preference??null,...enableArgs,preference??null,preference??null,preference??null).run();
   }
-  if(commercial&&!(await canEnable()).allowed)return null;
+  if(!(await canEnable()).allowed)return null;
   return getSettings(db,userId);
 }

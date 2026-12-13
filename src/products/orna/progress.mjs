@@ -1,4 +1,4 @@
-import {cloudAccessCondition} from './cloud-retention.mjs';
+import {syncCondition} from './cloud-reset.mjs';
 import {modeStatement} from './settings.mjs';
 const keyPattern=/^[A-Za-z0-9_-]{43}$/;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -12,14 +12,14 @@ const validChange=c=>(exact(c,fields)||exact(c,[...fields,'operation_at'])&&Numb
 const query='SELECT record_key AS key,page,revision,device_id,mutation_id,updated_at,operation_at FROM orna_progress WHERE user_id=? AND record_key=?';
 const select=(db,userId,key)=>db.prepare(query).bind(userId,key);
 const enabled=result=>result.results[0]?.sync_mode==='orna_cloud';
-const disabled=()=>json({error:'sync_mode_inactive'},409);
+const disabled=mode=>json({error:mode.results[0]?.reset_allowed===0?'cloud_reset_required':'sync_mode_inactive'},409);
 const json=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
-export async function progressRequest(db,userId,op,body,now=Date.now(),commercial=false){
-  const gate=cloudAccessCondition(userId,now,commercial);
+export async function progressRequest(db,userId,op,body,now=Date.now(),commercial=false,context=undefined){
+  const gate=syncCondition(userId,now,commercial,context);
   if(op==='pull'){
     if(!exact(body,['keys'])||!batchValid(body.keys)||!body.keys.every(validKey)||!distinct(body.keys))return json({error:'invalid_request'},400);
-    const [mode,...rows]=await db.batch([modeStatement(db,userId,now,commercial),...body.keys.map(key=>select(db,userId,key))]);
-    if(!enabled(mode))return disabled();
+    const [mode,...rows]=await db.batch([modeStatement(db,userId,now,commercial,context),...body.keys.map(key=>select(db,userId,key))]);
+    if(!enabled(mode))return disabled(mode);
     return json({records:rows.flatMap(r=>r.results)});
   }
   if(op==='push'){
@@ -43,8 +43,8 @@ export async function progressRequest(db,userId,op,body,now=Date.now(),commercia
         .bind(userId,c.key,c.page,c.device_id,c.mutation_id,now,c.operation_at??null,userId,...gate.args,userId,c.key,c.base_revision,...(commercial?[]:[userId]),c.base_revision),
       select(db,userId,c.key)
     ]);
-    const [mode,...rows]=await db.batch([modeStatement(db,userId,now,commercial),...statements]);
-    if(!enabled(mode))return disabled();
+    const [mode,...rows]=await db.batch([modeStatement(db,userId,now,commercial,context),...statements]);
+    if(!enabled(mode))return disabled(mode);
     return json({results:body.changes.map((c,i)=>{
       const record=rows[2*i+1].results[0]||null;
       const applied=record?.mutation_id===c.mutation_id&&record.device_id===c.device_id&&record.page===c.page&&record.revision===c.base_revision+1&&record.operation_at===(c.operation_at??null);

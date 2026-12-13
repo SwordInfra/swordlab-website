@@ -9,7 +9,7 @@ test('metadata portability requires verified web session and current password, w
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'cloud-export-test'},compatibilityDate:'2026-11-28'}));
  try{
   const db=await mf.getD1Database('AUTH_DB');
-  for(const file of ['0001_auth','0003_orna_progress','0005_orna_library','0017_orna_progress_operation_time','0041_orna_cloud_export']){
+  for(const file of ['0001_auth','0003_orna_progress','0005_orna_library','0017_orna_progress_operation_time','0041_orna_cloud_export','0004_orna_settings','0008_orna_pdf_objects','0028_orna_pdf_upload_reservations','0042_orna_cloud_reset']){
    const sql=(await readFile(new URL('../migrations/auth/'+file+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
    for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
   }
