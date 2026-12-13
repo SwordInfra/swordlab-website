@@ -11,12 +11,12 @@ const digest=async value=>{
 };
 const signingKey=async secret=>new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode('orna-cloud-export-v1:'+secret)));
 const binding=session=>digest(['orna-export-session-v1',session.user.id,session.session.id]);
-const fence=(db,id)=>db.prepare('SELECT COALESCE((SELECT revision FROM orna_export_state WHERE user_id=?),0) AS revision').bind(id);
+const fence=(db,id)=>db.prepare('SELECT COALESCE((SELECT revision FROM orna_export_state WHERE user_id=?),0) AS revision,COALESCE((SELECT clearing FROM orna_cloud_reset WHERE user_id=?),0) AS clearing').bind(id,id);
 const validSession=session=>Boolean(session?.user?.emailVerified&&session.user.id&&session.session?.id);
 const invalid=()=>new Error('export_authorization_invalid');
 
 // Server-side password verification bypasses the normal HTTP auth rate limiter.
-// Atomically limit attempts per owner, including across devices and sessions.
+// Atomically limit export and clear password attempts per owner, across devices and sessions.
 export async function allowExportAttempt(db,id,now=Date.now()){
   const since=now-10*60*1000;
   const row=await db.prepare(`INSERT INTO orna_export_state(user_id,attempt_count,attempt_window) VALUES (?,1,?)
@@ -32,7 +32,8 @@ async function sign(secret,claims){
 }
 export async function beginExport(db,secret,session,now=Date.now()){
   if(!validSession(session))throw invalid();
-  const {revision}=await fence(db,session.user.id).first();
+  const {revision,clearing}=await fence(db,session.user.id).first();
+  if(clearing)throw Error("clear_in_progress");
   const iat=Math.floor(now/1000);
   const claims={owner:await binding(session),revision,section:'catalog',after:'',iat,exp:iat+lifetime};
   return {format:'orna-cloud-metadata',schema_version:1,exported_at:new Date(now).toISOString(),next:await sign(secret,claims)};
@@ -58,6 +59,7 @@ export async function exportPage(db,secret,session,token,now=Date.now()){
   // request must see the same monotonic revision, or the entire export fails.
   const [version,page]=await db.batch([fence(db,id),db.prepare(sql).bind(id,p.after,exportPageSize+1)]);
   if(version.results[0].revision!==p.revision)throw Error('export_changed');
+  if(version.results[0].clearing)throw Error('clear_in_progress');
   const more=page.results.length>exportPageSize;
   const rows=page.results.slice(0,exportPageSize);
   const items=p.section==='catalog'?await Promise.all(rows.map(row=>catalogItem(row,id))):rows.map(row=>({...row}));

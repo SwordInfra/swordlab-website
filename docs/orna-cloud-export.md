@@ -75,3 +75,8 @@ no source data is deleted. A Worker rollback can leave the additive table and
 triggers in place. Verify on isolated accounts: Free with retained data, active
 paid user, Off, empty library, password failure and two-account isolation. Do
 not use real customer data for acceptance. No new secrets are required.
+
+## Explicit clearing
+
+Export is temporarily unavailable while the owner is clearing cloud data.
+Pre-clear cursors are invalidated. See [cloud data clearing](orna-cloud-clear.md).
