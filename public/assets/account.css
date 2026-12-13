@@ -267,8 +267,8 @@
 
 /* Reader preference is independent of Cloud Sync. */
 .reader-setting-title{display:flex;align-items:center;gap:6px}
-.reader-info{display:inline-grid;place-items:center;padding:3px;border:0;border-radius:5px;background:none;color:var(--muted-strong);cursor:pointer}
-.reader-info:hover,.reader-info[aria-expanded=true]{background:var(--accent-soft);color:var(--accent)}
+.reader-info{display:inline-grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:var(--accent-soft);color:var(--accent);cursor:pointer}
+.reader-info:hover,.reader-info[aria-expanded=true]{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent)}
 .reader-info:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .reader-hint{position:fixed;inset:auto;margin:0;width:max-content;max-width:min(300px,calc(100vw - 24px));padding:12px 14px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface-raised);color:var(--ink);font-size:13px;line-height:1.6;box-shadow:0 8px 24px var(--shadow)}
 .reader-info{flex:none}
