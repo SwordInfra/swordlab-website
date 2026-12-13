@@ -84,6 +84,7 @@ function renderUsage(value){
   if(!['free','plus','pro'].includes(plan)||!limits||!capabilities||!Number.isSafeInteger(bytes)||bytes<0||!Number.isSafeInteger(records)||records<0||
     !Number.isSafeInteger(limits.storage_bytes)||limits.storage_bytes<0||!(limits.synced_records===null||Number.isSafeInteger(limits.synced_records)&&limits.synced_records>=0))throw Error('Invalid usage');
   cloudUsage=value;refresh();
+  $('cloud-plan').dataset.plan=plan;
   $('cloud-plan').textContent='Orna '+({free:'Free',plus:'Plus',pro:'Pro'}[plan]);
   $('cloud-plan').hidden=false;
   $('cloud-usage-message').hidden=plan!=='free';

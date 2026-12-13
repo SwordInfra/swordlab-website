@@ -99,13 +99,17 @@
 .orna-settings-main{--quota-warning:#e3b775}
 html[data-theme="light"] .orna-settings-main{--quota-warning:#92601b}
 .cloud-usage-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.cloud-plan-badge{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:var(--muted);background:transparent;border-color:var(--line);font-size:12px;font-weight:650;padding:4px 10px;border-radius:7px}
+.cloud-plan-badge:is([data-plan=plus],[data-plan=pro]){color:#efc66f;background:rgba(223,169,65,.09);border-color:rgba(223,169,65,.28)}
+.cloud-plan-badge:is([data-plan=plus],[data-plan=pro])::before{content:"";display:block;flex:none;width:15px;height:15px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round' d='m3 7 5 4 4-7 4 7 5-4-2 11H5L3 7zm3 14h12'/%3E%3C/svg%3E") center/contain no-repeat}
+html[data-theme="light"] .cloud-plan-badge:is([data-plan=plus],[data-plan=pro]){color:#86590b;background:rgba(181,126,25,.09);border-color:rgba(181,126,25,.26)}
+#cloud-usage-description{margin-top:4px;margin-bottom:0}
+#cloud-usage-message{margin-top:10px}
 .cloud-usage-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin-top:16px}
 .cloud-stat.billing-usage{margin:0;min-width:0}
 .cloud-stat+ .cloud-stat{border-left:1px solid var(--line);padding-left:22px}
 .cloud-stat>span,.cloud-stat>p{color:var(--muted);font-size:13px;margin:0}
 .cloud-stat>strong{display:block;color:var(--accent);font-size:32px;line-height:1.2;letter-spacing:-.04em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin-top:6px}
-.sync-settings-divider{display:flex;align-items:center;gap:12px;color:var(--muted-strong);font-size:14px;margin:26px 0 12px}
-.sync-settings-divider::after{content:"";flex:1;height:1px;background:var(--line)}
 .entitlement-label{display:inline-flex;align-items:center;align-self:center;flex:none;white-space:nowrap;font-weight:600;font-size:12px;color:var(--accent);background:var(--accent-soft);border:1px solid var(--line-strong);padding:3px 8px;border-radius:6px;margin-left:auto}
 .sync-panel .sync-option:has(.entitlement-label:not([hidden])){opacity:1;cursor:default}
 .billing-usage progress.quota-full::-webkit-progress-value{background:var(--quota-warning)}
