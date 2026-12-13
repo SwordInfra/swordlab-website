@@ -17,7 +17,7 @@ test('live UI is selected by server gate; purchase additionally requires checkou
   assert.equal(res.status,200);assert.equal(res.headers.get('cache-control'),'no-store');assert.equal(res.headers.get('etag'),null);
   const html=await res.text();assert.doesNotMatch(html,/Coming soon|trial is coming soon|pdl_live_apikey_fixture|fixture-live-signing-secret|orna-coming-soon\.js/);
   if(path!==pricing)assert.doesNotMatch(html,/live_fixture/);
-  assert.match(html,path===pricing?/subscription\/\?plan=plus/:path===install?/New accounts automatically receive seven days of Pro/:/orna-live-billing\.js/);
+  assert.match(html,path===pricing?/subscription\/\?plan=plus/:path===install?/Eligible accounts receive seven days of Orna Pro automatically/:/orna-live-billing\.js/);
  }
 });
 test('live page transformation fails closed if expected prelaunch anchors are absent',()=>{
@@ -65,7 +65,7 @@ test('commercial features open without Paddle or purchase access; direct payment
  assert.match(html,/data-checkout-enabled="false"/);
  assert.doesNotMatch(html,/orna-coming-soon\.js/);
  assert.match(await (await get(pricing)).text(),/billing-cta" disabled>Coming soon/);
- assert.match(await (await get(install)).text(),/New accounts automatically receive seven days of Pro/);
+ assert.match(await (await get(install)).text(),/Eligible accounts receive seven days of Orna Pro automatically/);
  for(const suffix of ['checkout','checkout/link','checkout/recover','checkout/abandon','subscription/portal','subscription/change','subscription/resume','subscription/preview','subscription/cancel','subscription/sync']){
   for(const method of ['GET','POST'])assert.equal((await worker.fetch(new Request(origin+'/api/products/orna/billing/v1/'+suffix,{method}),env,{})).status,404,suffix);
  }
@@ -85,7 +85,7 @@ test('purchase gate is explicit opt-in even if all Paddle configuration is ready
 
 test('deployment flags select beta registration and canonical paid pricing without Coming soon',async()=>{
  const {vars}=JSON.parse(await readFile(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
- const env={...config,...vars,AUTH_DB:{},ASSETS:assets};
+ const env={...config,...vars,AUTH_DB:{prepare(sql){assert.match(sql,/sqlite_master/);return {all:async()=>({results:[]})};}},ASSETS:assets};
  const response=await worker.fetch(new Request(origin+pricing),env,{});
  assert.equal(response.status,200);
  const html=await response.text();

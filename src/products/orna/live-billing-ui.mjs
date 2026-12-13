@@ -62,7 +62,7 @@ export function liveBillingPage(path,html,{checkout=false}={}){
   if(exact(path,install)){
     const offer='<div><h2 id="trial-title">7-day Pro trial is coming soon</h2><p>Experience Orna Pro for free when subscriptions launch. No credit card required.</p></div>';
     if(html.split(offer).length!==2)return null;
-    return html.replace(offer,'<div><h2 id="trial-title">7-day Pro trial</h2><p>New accounts automatically receive seven days of Pro after email verification. No credit card or automatic subscription.</p></div>');
+    return html.replace(offer,'<div><h2 id="trial-title">7-day Pro trial</h2><p>Eligible accounts receive seven days of Orna Pro automatically. No credit card or automatic subscription.</p></div>');
   }
   if(exact(path,subscription)){
     const start=html.indexOf(placeholderStart),end=html.indexOf(placeholderEnd);

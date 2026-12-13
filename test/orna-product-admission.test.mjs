@@ -35,8 +35,21 @@ test('product admission is separate from identity and atomically consumes eligib
   const manage=(body,query='',extra={})=>req(admin+query,body,{'cf-access-jwt-assertion':jwt,...extra});
   const apply=(email,turnstileToken='valid')=>req(base+'/waitlist',{email,turnstileToken});
   assert.equal((await apply('reader@example.test')).status,404);
+  // Production keeps the old invitation configuration during staging.
+  env.ACCOUNT_INVITE_ONLY='true';
+  assert.equal((await (await req('/api/account/config')).json()).inviteRequired,true);
   const cutover=(await readFile(new URL('../scripts/sql/orna-membership-cutover.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'').trim();
   await db.prepare(cutover).run();
+  const openConfig=await (await req('/api/account/config')).json();
+  assert.equal(openConfig.inviteRequired,false);
+  assert.equal(openConfig.registrationAvailable,true);
+  assert.equal((await manage(undefined,'',{})).status,200);
+  assert.equal((await req('/admin/api/account/invitations',undefined,{'cf-access-jwt-assertion':jwt})).status,404);
+  env.ACCOUNT_REGISTRATION_MODE='waitlist';
+  assert.equal((await req('/api/account/waitlist',{email:'old@example.test',turnstileToken:'valid'})).status,404);
+  assert.equal((await req('/admin/api/account/waitlist',undefined,{'cf-access-jwt-assertion':jwt})).status,404);
+  assert.equal((await (await req('/api/account/config')).json()).registrationMode,undefined);
+  delete env.ACCOUNT_REGISTRATION_MODE;
   assert.equal((await req(admin)).status,403);
   assert.equal((await manage({action:'add',email:'reader@example.test'},'',{origin:'https://evil.test'})).status,403);
   assert.equal((await apply('reader@example.test','invalid')).status,400);
