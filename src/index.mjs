@@ -182,7 +182,6 @@ async function handle(request,env,ctx) {
   if(path===initialPackagePath||path==='/api/products/orna/install/crx'||path.startsWith('/api/products/orna/install/crx/')){
     if(!isCrxInstallPath(path))return error(404,'not_found');
     if(request.method!=='GET'&&!(path===initialPackagePath&&request.method==='HEAD'))return error(405,'method_not_allowed');
-    if(env.ORNA_CRX_INSTALL_ENABLED!=='true')return error(404,'crx_not_available');
     if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
     // Removal never needs product access. Initial installation uses the
     // durable membership boundary, not a separate deployment flag.
