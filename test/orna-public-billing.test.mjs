@@ -69,9 +69,9 @@ test('Paddle review documents are real public pages linked from pricing and prod
 });
 
 test('all Orna console destinations share aligned decorative navigation icons',async()=>{
-  const paths=['/console/orna/','/console/orna/subscription/','/console/orna/devices/','/console/orna/data/'];
-  const icons=['orna-cloud','orna-subscription','orna-devices','orna-data'];
-  const labels=['Cloud Sync','Subscription','Devices','Data Management'];
+  const paths=['/console/orna/','/console/orna/reading/','/console/orna/subscription/','/console/orna/devices/','/console/orna/data/'];
+  const icons=['orna-cloud','orna-reader','orna-subscription','orna-devices','orna-data'];
+  const labels=['Cloud Sync','Reading','Subscription','Devices','Data Management'];
   for(const path of paths){
     const html=await read(path.slice(1)+'index.html');
     const nav=html.match(/<nav aria-label="Orna settings">([\s\S]*?)<\/nav>/)?.[1];

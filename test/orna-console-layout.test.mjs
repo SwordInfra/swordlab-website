@@ -46,7 +46,7 @@ test('PDF URL is a nested themed select and entitlement visibility remains dynam
 });
 
 test('all Orna console settings use one page heading without redundant breadcrumbs or generic subtitles',async()=>{
-  for(const path of ['console/orna','console/orna/devices','console/orna/data','console/orna/subscription']){
+  for(const path of ['console/orna','console/orna/reading','console/orna/devices','console/orna/data','console/orna/subscription']){
     const html=await read('public/'+path+'/index.html');
     assert.equal((html.match(/<h1\b/g)||[]).length,1,path);
     assert.doesNotMatch(html,/class="settings-breadcrumb"|class="settings-description"/,path);
