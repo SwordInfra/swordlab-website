@@ -2,6 +2,12 @@
 
 The authenticated, consented catalog record and corresponding per-account storage preference authorize archive access: Store online PDFs for online sources, Sync local PDFs for local sources. Local catalog keys derive from account and stable local UUID, never the device path. Both sources use the same private storage API and usage accounting. All users share one private R2 bucket, `orna-storage` (binding `ORNA_STORAGE`). Keys use `<user-id>/<catalog-key>/<unique-generation>/<display-title>.pdf`; separators/control characters and overly long titles are sanitized. A stable catalog key prevents same-title collisions, and unique generations prevent concurrent copies from overwriting one another. D1 tracks the live object and an object journal. Rename copies bytes to the new title, commits the pointer using catalog revision and prior-pointer CAS, then deletes the superseded key. Interrupted copies and deletes are retried by the hourly garbage collector. Cloud Sync disable prevents issuing new URLs immediately but retains catalog pointers and files; pending uploads cannot commit while synchronization is disabled.
 
+## Provider boundary
+
+The current PDF byte transport is implemented by `src/products/orna/r2-pdf-provider.mjs`. It owns R2 stat, ranged read, write, removal, multipart start/resume and signed part/read URLs. The service layer in `pdf-storage.mjs` continues to own account/catalog consent, plan/quota checks, upload session authorization, journal/GC, generation and settings CAS. R2 clients retain direct upload/download and existing URL/session contracts. Cover storage remains independent. No third-party backend or new setting is exposed by this refactor; existing R2 keys and D1 schema are unchanged.
+
+Follow [multi-provider PDF storage Epic #272](https://github.com/SwordInfra/swordlab-website/issues/272) and [architecture refactor #274](https://github.com/SwordInfra/swordlab-website/issues/274) for independent PDF provider settings and external locators. External object IDs must not enter the R2 garbage collector.
+
 ## API
 - GET /api/orna/v1/pdf/:key: stored or missing; checks the authoritative catalog, and reconciles pending renames.
 - POST /api/orna/v1/pdf/:key/upload-start: authenticate, check catalog consent, create an R2 multipart session; return a 45-minute session, 8 MiB part size, and 1 GiB limit.
