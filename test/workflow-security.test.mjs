@@ -20,13 +20,11 @@ const browserCachePaths=new Set(['~/.cache/ms-playwright','~/.cache/swordlab-ci/
 export function validateWorkflow(name,source){
   const lines=source.split(/\r?\n/).map(line=>line.replace(/\s+#.*$/,''));
   let normalized=lines.join('\n');
-  // The separately dispatched main-only production probe may consume only
-  // the owner's existing test-invitation secret. PR CI remains secretless.
+  // The separately dispatched main-only production probe is also secretless.
   if(name==='production-registration.yml'){
     assert.match(normalized,/^    if: github\.repository == 'SwordInfra\/swordlab-website' && github\.ref == 'refs\/heads\/main'$/m);
-    assert.match(normalized,/^        env:\n          SWORDLAB_TEST_INVITE_CODE: \$\{\{ secrets\.SWORDLAB_TEST_INVITE_CODE \}\}\n        run: node scripts\/production-registration\.mjs$/m);
+    assert.match(normalized,/^        run: node scripts\/production-registration\.mjs$/m);
     assert.doesNotMatch(normalized,/upload-artifact/);
-    normalized=normalized.replace(/^          SWORDLAB_TEST_INVITE_CODE: \$\{\{ secrets\.SWORDLAB_TEST_INVITE_CODE \}\}$/m,'');
   }
   const events=normalized.match(/^on:\s*\n((?:[ \t]+[^\n]*\n)+)/m)?.[1]??'';
   assert.deepEqual([...events.matchAll(/^ {2}([\w_]+):\s*$/gm)].map(x=>x[1]),approved.get(name),name+' events');
@@ -88,7 +86,6 @@ test('production probe cannot run with PR events, another secret or an untrusted
  for(const changed of [
   source.replace("refs/heads/main","refs/heads/feature"),
   source.replace('  workflow_dispatch:', '  pull_request:'),
-  source.replace('secrets.SWORDLAB_TEST_INVITE_CODE','secrets.OTHER'),
   source.replace('run: node scripts/production-registration.mjs','run: echo $'+'{{ secrets.OTHER }}'),
   source.replace('    runs-on: ubuntu-24.04','    environment: production\n    runs-on: ubuntu-24.04'),
  ])assert.throws(()=>validateWorkflow(name,changed));

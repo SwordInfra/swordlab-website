@@ -2,38 +2,50 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {checkRegistrationDeployment, checkTurnstileProvider} from '../scripts/production-registration.mjs';
 
-const code='A'.repeat(24);
 const origin='https://swordlab.dev';
-const config={accountAvailable:true,registrationAvailable:true,inviteRequired:true,turnstileSiteKey:'0xproduction'};
-const fixture=async (input,init={})=>{
+const fixture=mode=>async(input,init={})=>{
  const url=new URL(input);
  assert.equal(url.origin,origin);
  assert.equal(init.redirect,'error');
- if(url.pathname==='/api/account/config')return Response.json(config);
+ const legacy=mode==='legacy';
+ if(url.pathname==='/api/account/config')return Response.json({accountAvailable:true,registrationAvailable:true,inviteRequired:legacy,turnstileSiteKey:'0xproduction'});
+ if(url.pathname==='/api/products/orna/admission/v1/config')return legacy?Response.json({error:'not_found'},{status:404}):Response.json({mode});
+ if(url.pathname==='/api/products/orna/install/crx')return legacy?Response.json({version:'1.0.90'}):Response.json({error:'sign_in_required'},{status:401});
+ if(url.pathname==='/api/products/orna/update/version')return Response.json({id:'a'.repeat(32),version:'1.0.90'});
  if(url.pathname==='/api/auth/get-session')return Response.json(null);
  if(url.pathname==='/api/products/orna/billing/v1/entitlements')return Response.json({error:'sign_in_required'},{status:401});
+ if(url.pathname==='/api/account/waitlist')return Response.json({error:'not_found'},{status:404});
  if(url.pathname==='/api/auth/sign-up/email'){
    assert.equal(init.method,'POST');
    const body=JSON.parse(init.body);
-   assert.equal(body.inviteCode,code);
+   assert.equal(Object.hasOwn(body,'inviteCode'),false);
    assert.equal(body.turnstileToken,'XXXX.DUMMY.TOKEN.XXXX');
    assert.match(body.email,/@example\.invalid$/);
    return Response.json({error:'verification_failed'},{status:400});
  }
  throw Error('unexpected path');
 };
-
-test('production acceptance is API-only and rejects dummy challenge even with a reusable invite',async()=>{
- assert.deepEqual(await checkRegistrationDeployment(code,fixture),{
-  registration_available:true,invite_only:true,anonymous_session:true,anonymous_entitlements_denied:true,dummy_challenge_denied:true
- });
+test('production acceptance is secretless and checks staged and independent admission',async()=>{
+ for(const mode of ['legacy','waitlist','open']){
+  const result=await checkRegistrationDeployment(fixture(mode),{expect:mode});
+  assert.equal(result.admission,mode);
+  assert.equal(result.invite_only,mode==='legacy');
+  assert.equal(result.dummy_challenge_denied,true);
+  assert.equal(result.anonymous_install_denied,mode==='legacy'?undefined:true);
+  assert.equal(result.public_update_version,'1.0.90');
+ }
 });
 test('production checks fail closed and do not claim successful registration',async()=>{
- for(const invalid of ['', 'not-an-invite'])await assert.rejects(checkRegistrationDeployment(invalid,fixture),/invite secret/);
- for(const cfg of [{...config,inviteRequired:false},{...config,turnstileSiteKey:'1x00000000000000000000AA'}])
-  await assert.rejects(checkRegistrationDeployment(code,async()=>Response.json(cfg)),/production registration configuration/);
- await assert.rejects(checkRegistrationDeployment(code,async(input,init)=>String(input).endsWith('/sign-up/email')?Response.json({status:'check_email'}):fixture(input,init)),/dummy challenge/);
- await assert.rejects(checkRegistrationDeployment(code,async(input,init)=>String(input).endsWith('/sign-up/email')?Response.json({error:'verification_unavailable'},{status:503}):fixture(input,init)),/dummy challenge/);
+ const good=fixture('waitlist');
+ await assert.rejects(checkRegistrationDeployment(good,{expect:'bad'}),/expected admission mode/);
+ await assert.rejects(checkRegistrationDeployment(fixture('legacy')),/registration configuration/);
+ for(const [path,body,status,pattern] of [
+  ['/api/auth/sign-up/email',{status:'check_email'},200,/dummy challenge/],
+  ['/api/auth/sign-up/email',{error:'verification_unavailable'},503,/dummy challenge/],
+  ['/api/products/orna/install/crx',{},200,/anonymous initial installation/],
+  ['/api/products/orna/update/version',{id:'a'.repeat(32),version:'1.0.90',url:'https://example.test/'},200,/version discovery/],
+  ['/api/account/waitlist',{},200,/legacy account waitlist/]
+ ])await assert.rejects(checkRegistrationDeployment(async(input,init)=>new URL(input).pathname===path?Response.json(body,{status}):good(input,init)),pattern);
 });
 test('official Siteverify test credentials exercise success, denial and replay without touching production configuration',async()=>{
  let calls=0;

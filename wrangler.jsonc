@@ -45,6 +45,7 @@
     "ORNA_CRX_EXTENSION_ID": "hmbfclcffagnfncehlkdmfmiocdnkkge",
     "ORNA_CRX_INSTALL_ENABLED": "true",
     "ACCOUNT_INVITE_ONLY": "true",
+    "ORNA_ADMISSION_MODE": "waitlist",
     "ORNA_COMMERCIALIZATION_ENABLED": "true",
     "ORNA_CHECKOUT_ENABLED": "true",
     "ORNA_PAYMENT_ALERT_EMAIL": "contact@swordlab.dev",

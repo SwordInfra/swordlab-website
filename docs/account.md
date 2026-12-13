@@ -245,23 +245,23 @@ acceptance** workflow from main:
 gh workflow run production-registration.yml --ref main
 ```
 
-It uses the existing `SWORDLAB_TEST_INVITE_CODE` secret only for a negative
-production registration probe, with a dummy Turnstile token and a reserved
-`.invalid` recipient. The production service must reject the challenge
-before registration. The workflow also checks anonymous session and
-entitlement isolation, invitation-only configuration, and the real
-Cloudflare Siteverify success, invalid and spent-token responses using
-Cloudflare's published test credentials. It does not change production
-keys, accept a dummy token on production, create a paid account, use a
-browser or persist artifacts. No additional secret is needed.
+The production probe is secretless. It submits only a dummy Turnstile
+challenge with a reserved `.invalid` recipient, verifies anonymous session
+and entitlement isolation, checks the selected Orna admission mode and
+initial-install denial, verifies public version discovery, and checks that
+the obsolete account waitlist is unavailable. The Siteverify provider
+contract uses public test credentials only against Siteverify itself.
+The workflow never accepts a dummy token on production or creates an
+account. Before the database cutover, run
+`node scripts/production-registration.mjs legacy` to check the staged
+deployment. After cutover the default expected mode is `waitlist`; an
+explicit `open` argument checks a later open-admission deployment.
 
-This production probe does not prove that the configured invitation matches
-a database record, that a real challenge can be completed, or that a real
-email arrives. Positive production registration/delivery requires a genuine
-Turnstile challenge and an owner-designated test mailbox; retain that as a
-separate integration check, not a gate on every code commit. Never introduce
-a production bypass to automate it. See
-[Cloudflare's test-key documentation](https://developers.cloudflare.com/turnstile/troubleshooting/testing/).
+Positive production registration and email delivery require a genuine
+Turnstile challenge and an operator-controlled mailbox. Never introduce a
+production bypass to automate them. The integrated admission tests exercise
+signup, approval, activation, expiry, replay and trial issuance against
+disposable D1 databases.
 
 For alternate deployments, `npm run configure:auth -- <database-uuid> <site-key>` generates an ignored configuration file containing
 non-secret values. Keep the default production configuration authoritative.

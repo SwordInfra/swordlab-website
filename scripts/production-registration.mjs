@@ -14,29 +14,34 @@ async function jsonRequest(transport,url,options={}){
  }catch{throw Error('API request failed or returned invalid JSON');}
 }
 
-export async function checkRegistrationDeployment(inviteCode,transport=fetch){
- insist(typeof inviteCode==='string'&&/^[A-Z2-9]{24}$/.test(inviteCode),'invalid test invite secret');
+export async function checkRegistrationDeployment(transport=fetch,{expect='waitlist'}={}){
+ insist(['legacy','waitlist','open'].includes(expect),'invalid expected admission mode');
  const get=path=>jsonRequest(transport,ORIGIN+path);
  const {status,data}=await get('/api/account/config');
- insist(status===200&&data?.accountAvailable===true&&data.registrationAvailable===true&&data.inviteRequired===true&&
+ insist(status===200&&data?.accountAvailable===true&&data.registrationAvailable===true&&data.inviteRequired===(expect==='legacy')&&
   typeof data.turnstileSiteKey==='string'&&data.turnstileSiteKey.length>0&&!testSiteKey.test(data.turnstileSiteKey),
   'unexpected production registration configuration');
+ const admission=await get('/api/products/orna/admission/v1/config');
+ insist(expect==='legacy'?admission.status===404:admission.status===200&&admission.data?.mode===expect,'unexpected product admission mode');
+ const install=await get('/api/products/orna/install/crx');
+ if(expect!=='legacy')insist(install.status===401&&install.data?.error==='sign_in_required','anonymous initial installation not denied');
+ const version=await get('/api/products/orna/update/version');
+ insist(version.status===200&&/^[a-p]{32}$/.test(version.data?.id)&&/^\d+\.\d+\.\d+$/.test(version.data?.version)&&Object.keys(version.data).length===2,'public version discovery unavailable');
  const session=await get('/api/auth/get-session');
  insist(session.status===200&&session.data===null,'unexpected anonymous session');
  const entitlements=await get('/api/products/orna/billing/v1/entitlements');
  insist(entitlements.status===401&&entitlements.data?.error==='sign_in_required','anonymous entitlements not denied');
-
- // A real production test invitation must not exempt a caller from Turnstile.
- // Deliberately submit only a dummy challenge; .invalid never belongs to a
- // real recipient. A successful signup is a failure, never a passed test.
+ // Negative probe only: no reusable code, no actual recipient or valid challenge.
  const rejected=await jsonRequest(transport,ORIGIN+'/api/auth/sign-up/email',{
-  method:'POST',
-  headers:{origin:ORIGIN,'content-type':'application/json'},
-  body:JSON.stringify({name:'CI security probe',email:'orna-ci-'+randomUUID()+'@example.invalid',
-    password:randomUUID(),inviteCode,turnstileToken:DUMMY})
+  method:'POST',headers:{origin:ORIGIN,'content-type':'application/json'},
+  body:JSON.stringify({name:'CI security probe',email:'orna-ci-'+randomUUID()+'@example.invalid',password:randomUUID(),turnstileToken:DUMMY})
  });
  insist(rejected.status===400&&rejected.data?.error==='verification_failed','production dummy challenge was not rejected as expected');
- return {registration_available:true,invite_only:true,anonymous_session:true,anonymous_entitlements_denied:true,dummy_challenge_denied:true};
+ if(expect!=='legacy'){
+  const retired=await jsonRequest(transport,ORIGIN+'/api/account/waitlist',{method:'POST',headers:{origin:ORIGIN,'content-type':'application/json'},body:'{}'});
+  insist(retired.status===404,'legacy account waitlist remains available');
+ }
+ return {registration_available:true,admission:expect,invite_only:expect==='legacy',anonymous_session:true,anonymous_entitlements_denied:true,dummy_challenge_denied:true,public_update_version:version.data.version,...(expect==='legacy'?{}:{anonymous_install_denied:true,legacy_waitlist_retired:true})};
 }
 
 export async function checkTurnstileProvider(transport=fetch){
@@ -60,7 +65,7 @@ export async function checkTurnstileProvider(transport=fetch){
 
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  try{
-  console.log(JSON.stringify(await checkRegistrationDeployment(process.env.SWORDLAB_TEST_INVITE_CODE)));
+  console.log(JSON.stringify(await checkRegistrationDeployment(fetch,{expect:process.argv[2]||'waitlist'})));
   console.log(JSON.stringify(await checkTurnstileProvider()));
   console.log('PASS: deployed registration security and Siteverify provider contract (not a successful production registration)');
  }catch(error){
