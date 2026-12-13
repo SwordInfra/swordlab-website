@@ -147,3 +147,19 @@ can take effect. No PDF bytes are uploaded by this settings endpoint.
 The separate [library sync v1 API](orna-library.md) extends the progress-only
 scope with explicit expanded consent and recoverable metadata. It leaves all
 existing progress operations and keys unchanged.
+
+## Orna Reader account preference
+
+Apply additive migration `0043_orna_reader_preference.sql` before deploying this API.
+The Console Reader page reads and updates the account preference independently
+of Cloud Sync. The existing authenticated settings GET also returns
+`reader_enabled`, `reader_preference_updated_at` and
+`reader_entitled_until` with authoritative account entitlements.
+A missing preference is false. A null entitlement expiry means not entitled.
+The Console POST accepts only `reader_enabled` (boolean) and
+`expected_reader_updated_at` (null or the last reader preference version).
+Only active Plus/Pro, qualifying trial or admin grant may write. The database
+checks eligibility and preference version atomically. Downgrade preserves
+the saved preference. No Cloud Sync state or reset/version is modified.
+The extension must separately verify its runtime browser and capability; the
+Console browser is irrelevant. Chrome release remains gated by Orna #267.

@@ -13,6 +13,7 @@ import {liveRetainInitialization,liveConfiguration} from './products/orna/paddle
 import {monitorLivePayments} from './products/orna/payment-alerts.mjs';
 import {liveBillingAsset,getBillingUsage,getCloudUsage} from './products/orna/live-billing-ui.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
+import {getReaderPreference,setReaderPreference,validReaderPreference,readerEntitledUntil} from './products/orna/reader-preference.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
 import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
@@ -44,12 +45,15 @@ async function readBody(request,maxBytes=16384) {
   return value;
 }
 async function settingsRequest(request,env,userId,requireVersion=false){
-  const entitlement=(await getEntitlements(env.AUTH_DB,userId)).entitlements;
+  const billing=await getEntitlements(env.AUTH_DB,userId);
+  const entitlement=billing.entitlements;
+  const readerUntil=readerEntitledUntil(billing);
+  let reader=await getReaderPreference(env.AUTH_DB,userId);
   const capabilities=entitlement?.capabilities;
   const access=await cloudAccess(env.AUTH_DB,userId);
   const allowed=capabilities.cloud_sync&&access.allowed;
   const canStart=allowed;
-  const view=(settings,current=access)=>({...settings,
+  const view=(settings,current=access)=>({...settings,...reader,reader_entitled_until:readerUntil,
     providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||capabilities.cloud_sync&&current.allowed)})),
     sync_mode:current.allowed?settings.sync_mode:'off',
     store_online_pdfs:current.allowed&&settings.store_online_pdfs&&capabilities.online_pdf_storage,
@@ -58,6 +62,13 @@ async function settingsRequest(request,env,userId,requireVersion=false){
     local_pdf_progress_sync:current.allowed&&settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync});
   if(request.method==='GET')return json(view(await getSettings(env.AUTH_DB,userId)));
   let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
+  if(Object.hasOwn(input,'reader_enabled')){
+    if(requireVersion||!validReaderPreference(input))return error(400,'invalid_reader_preference');
+    if(!readerUntil)return error(403,'reader_not_entitled');
+    if(!await setReaderPreference(env.AUTH_DB,userId,input))return error(409,'reader_preference_changed');
+    reader=await getReaderPreference(env.AUTH_DB,userId);
+    return json(view(await getSettings(env.AUTH_DB,userId)));
+  }
   if(!(requireVersion?validVersionedSettings(input):validSettings(input)))return error(400,'invalid_sync_mode');
   if(input.sync_mode==='orna_cloud'&&!canStart)
     return error(403,'cloud_sync_not_entitled');

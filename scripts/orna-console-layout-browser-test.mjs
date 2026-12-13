@@ -4,6 +4,7 @@ import worker from '../src/index.mjs';
 
 export async function testConsoleLayout(browser,url){
   const page=await browser.newPage({locale:'zh-CN',viewport:{width:1440,height:900}});
+  let readerEnabled=false,readerVersion=null;
   let plan='plus',usageFailure=false,full=false,retained=true,above=false,onlineEnabled=false;
   const errors=[];
   let deviceFixture=null;
@@ -21,7 +22,14 @@ export async function testConsoleLayout(browser,url){
       const path=new URL(route.request().url()).pathname;
       if(path==='/api/auth/get-session')return route.fulfill({json:{user:{id:'reader',name:'Reader',emailVerified:true}}});
       if(path.endsWith('/billing/v1/cloud-usage'))return route.fulfill(usageFailure?{status:503,json:{}}:{json:usage()});
-      if(path.endsWith('/orna/settings'))return route.fulfill({json:{sync_mode:plan==='free'?'off':'orna_cloud',sync_local_pdfs:false,store_online_pdfs:onlineEnabled,online_pdf_preference:'source',updated_at:100,capabilities:capabilities(),providers:[{mode:'off',available:true},{mode:'orna_cloud',available:plan!=='free'}]}});
+      if(path.endsWith('/orna/settings')){
+        if(route.request().method()==='POST'){
+          const body=route.request().postDataJSON();
+          assert.deepEqual(body,{reader_enabled:!readerEnabled,expected_reader_updated_at:readerVersion});
+          readerEnabled=body.reader_enabled;readerVersion=Date.now();
+        }
+        return route.fulfill({json:{reader_enabled:readerEnabled,reader_preference_updated_at:readerVersion,reader_entitled_until:plan==='free'?null:Date.now()+3600000,sync_mode:plan==='free'?'off':'orna_cloud',sync_local_pdfs:false,store_online_pdfs:onlineEnabled,online_pdf_preference:'source',updated_at:100,capabilities:capabilities(),providers:[{mode:'off',available:true},{mode:'orna_cloud',available:plan!=='free'}]}});
+      }
       if(path.endsWith('/orna/devices')){
         if(route.request().method()==='POST'){
           const {device_id}=route.request().postDataJSON();removed.push(device_id);
@@ -244,6 +252,40 @@ export async function testConsoleLayout(browser,url){
     await page.locator('.device-remove').first().click();
     await page.locator('#device-confirm').click();await page.waitForFunction(()=>document.querySelectorAll('.device-row').length===1);
     assert.deepEqual(removed,['device-0']);assert.match(await page.locator('#device-count').innerText(),/1 \/ 10/);
+    // Reader settings must not reuse the "Reading" record-status translation.
+    plan='plus';
+    await page.setViewportSize({width:1440,height:900});
+    await page.goto(url+'/console/orna/reading/');
+    await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
+    for(const [locale,title] of [['en','Reader'],['zh-CN','阅读器'],['zh-TW','閱讀器'],['ja','リーダー']]){
+      await page.evaluate(value=>SwordLabI18n.setPreference(value),locale);
+      await page.waitForFunction(value=>document.querySelector('h1').textContent.trim()===value,title);
+      assert.equal(await page.locator('.settings-nav-item[aria-current="page"]').innerText(),title);
+    }
+    for(const theme of ['light','dark']){
+      await page.emulateMedia({colorScheme:theme});
+      await page.waitForFunction(value=>document.documentElement.dataset.theme===value,theme);
+      for(const width of [1440,390]){
+        await page.setViewportSize({width,height:900});
+        const card=page.locator('.settings-card'),info=page.locator('#reader-info'),hint=page.locator('#reader-hint');
+        const before=await card.boundingBox();
+        await info.click();
+        await page.waitForFunction(()=>document.getElementById('reader-info').getAttribute('aria-expanded')==='true');
+        assert.ok(await hint.isVisible());
+        assert.deepEqual(await card.boundingBox(),before,'Popover must not shift layout');
+        const box=await hint.boundingBox();
+        assert.ok(box.x>=0&&box.x+box.width<=width+1&&box.y>=0&&box.y+box.height<=901,'Popover fits viewport');
+        if(width===1440)await page.screenshot({path:'artifacts/orna-reader-info-'+theme+'.png',fullPage:true});
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(()=>!document.getElementById('reader-hint').matches(':popover-open'));
+        await info.click();
+        await page.locator('h1').click();
+        await page.waitForFunction(()=>!document.getElementById('reader-hint').matches(':popover-open'));
+      }
+    }
+    await page.locator('#reader-enabled').check();
+    await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
+    assert.equal(readerEnabled,true);
     assert.deepEqual(errors,[]);
   }finally{await page.close();}
 }
