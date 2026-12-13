@@ -491,7 +491,7 @@ and scheduled reconciliation continue regardless of the purchase flag.
 - The Subscription page separates the current effective plan and billing period
   from the billing portal. Cloud and device usage remain on their dedicated
   pages. Free uses neutral styling; paid and trial/granted Plus or Pro access
-  uses the gold membership icon. Paid charges are shown separately from
+  uses the gold membership icon. A single status describes the effective access; historical canceled subscriptions do not appear as current access warnings. Complimentary grants are administered separately and cannot be canceled through the paid-plan chooser. Paid charges are shown separately from
   complimentary access when both exist.
 - Checkout passes only a server-owned transaction ID to Paddle.js in Live
   mode. An untrusted `_ptxn` query is removed before loading Paddle.js.

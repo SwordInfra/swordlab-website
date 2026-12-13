@@ -39,9 +39,9 @@ async function application(){
  if(!user)await turnstile();
 }
 function submitted(email){render('submitted','You’re on the waitlist','We’ll send you an invitation when access is available.');icon('check');identity(email);actions('back');}
-function pending(){render('pending','Awaiting approval','Your application is awaiting approval. Keep an eye on your inbox.');icon('clock');identity();actions('back');}
+function pending(){render('pending','Awaiting approval','We’ll email you when access is available.');icon('clock');identity();actions('back');}
 function recovery(state){
- const copy={expired:['Invitation expired','Your invitation has expired. Contact SwordLab for a new one.'],revoked:['Invitation revoked','This invitation is no longer valid. Contact SwordLab.'],wrong:['Account mismatch','This account does not match the invitation. Sign in with the email that received it.']};
+ const copy={expired:['Invitation expired','Contact SwordLab for a new invitation.'],revoked:['Invitation revoked','This invitation is no longer valid. Contact SwordLab.'],wrong:['Account mismatch','Sign in with the email that received the invitation.']};
  render(state,...copy[state]);icon('lock');
  if(state==='wrong'){identity();links(true);}else actions('contact');
 }

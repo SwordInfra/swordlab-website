@@ -485,11 +485,8 @@ html:lang(ja) .benefit-copy h3 { white-space: normal; text-wrap: balance; overfl
 .crx-centered { text-align:center; }
 .crx-centered .crx-primary { margin-top:24px; }
 .crx-spinner { width:44px; height:44px; border:3px solid var(--line-strong); border-top-color:var(--accent); border-radius:50%; margin:6px auto 18px; animation:crx-spin 1s linear infinite; }
-.crx-spinner-small { width:24px; height:24px; margin:0; flex:none; }
 @keyframes crx-spin { to { transform:rotate(360deg); } }
 @media(prefers-reduced-motion:reduce) { .crx-spinner { animation:none; } }
-.crx-verification { flex-direction:row; min-height:72px; text-align:left; gap:12px; }
-.crx-verification strong,.crx-verification small { display:block; }
 .crx-success-symbol { display:grid; place-items:center; width:64px; height:64px; margin:12px auto 20px; border:1px solid var(--accent); border-radius:50%; background:var(--accent-soft); color:var(--accent); font-size:32px; font-weight:650; }
 .crx-verified { display:inline-block; color:var(--accent); background:var(--accent-soft); border-radius:20px; padding:5px 13px; font-size:12px; }
 .crx-version { background:#ffffff23; padding:2px 8px; border-radius:5px; font-size:12px; }

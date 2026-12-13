@@ -90,25 +90,23 @@ function render(){
   visible('details',true);visible('retry',false);
   $('identity').dataset.plan=view.effective_plan;
   copy('plan','Orna {0}',planName(view.effective_plan));
-  copy('plan-kind',trial?'7-day Pro trial':grant?'Complimentary access':active?'Monthly subscription':'Free forever');
   copy('price',active?'{0} / month':'{0}',active?money(sub.plan==='pro'?1000:500):money(0));
-  copy('period-label',active?(sub.cancel_at_period_end?'Access ends':sub.pending_plan?'Plan changes on':'Next renewal'):trial?'Trial ends':grant?'Access ends':'Validity');
+  copy('period-label',active?(sub.cancel_at_period_end?(grant?'Paid access ends':'Access ends'):sub.pending_plan?'Plan changes on':'Next renewal'):trial?'Trial ends':grant?'Access ends':'Validity');
   const period=active?(sub.cancel_at_period_end?sub.period_end_at:sub.pending_effective_at||sub.period_end_at):trial?view.trial.ends_at:grant?view.admin_grant.ends_at:null;
   if(period!=null)copy('period','{0}',date(period));else copy('period','No expiry');
-  visible('trial-note',trial);visible('trial-badge',trial);
-  const status=active?(sub.cancel_at_period_end||sub.pending_plan?'Change scheduled':'Active'):grant?'Complimentary access':sub?.status==='past_due'?'Payment overdue':sub?.status==='canceled'?'Subscription ended':sub?'Subscription inactive':'';
-  copy('status',status);visible('status',!!status&&!trial);$('status').dataset.tone=active?(sub.cancel_at_period_end||sub.pending_plan?'scheduled':'active'):sub?.status==='past_due'?'scheduled':'neutral';
+  visible('trial-note',trial);
+  const status=trial?'Trial active':grant?'Complimentary access':active?(sub.cancel_at_period_end||sub.pending_plan?'Change scheduled':'Active'):sub?.status==='past_due'?'Payment overdue':'';
+  copy('status',status);visible('status',!!status);$('status').dataset.tone=trial||grant?'neutral':active?(sub.cancel_at_period_end||sub.pending_plan?'scheduled':'active'):sub?.status==='past_due'?'scheduled':'neutral';
   let accessNote='';
   if(grant&&active){copy('access-note','Complimentary {0} access ends {1}. Your paid {2} subscription is billed separately.',planName(view.effective_plan),date(view.admin_grant.ends_at),planName(sub.plan));accessNote='grant';}
-  else if(!active&&sub?.status==='past_due'){copy('access-note','Payment overdue. Update your payment method.');accessNote='overdue';}
-  else if(!active&&sub){copy('access-note',sub.status==='canceled'?'Subscription ended.':'Subscription inactive.');accessNote='inactive';}
+  else if(!active&&!trial&&!grant&&sub?.status==='past_due'){copy('access-note','Update your payment method.');accessNote='overdue';}
   visible('access-note',!!accessNote);
   visible('scheduled-note',!!(active&&(sub.cancel_at_period_end||sub.pending_plan)));
   if(active&&sub.cancel_at_period_end){
     const otherAccess=(view.admin_grant?.ends_at||0)>sub.period_end_at||(view.trial?.ends_at||0)>sub.period_end_at;
-    copy('scheduled-note',otherAccess?'Your paid access continues until {0}. Your subscription will not renew.':'Switches to Free on {0}. Your subscription will not renew.',date(sub.period_end_at));
+    copy('scheduled-note',otherAccess?'Your subscription will not renew.':'Switches to Free when the paid period ends.');
   }
-  else if(active&&sub.pending_plan)copy('scheduled-note','Renews as Plus on {0}',date(sub.pending_effective_at));
+  else if(active&&sub.pending_plan)copy('scheduled-note','Switches to Plus when the paid period ends.');
   visible('change',availableTargets().length>0);
   visible('keep',checkoutEnabled&&linked&&active&&!!sub.pending_plan&&!sub.cancel_at_period_end&&!pending);
   visible('resume-subscription',checkoutEnabled&&linked&&active&&sub.cancel_at_period_end&&!pending);
@@ -121,12 +119,14 @@ function render(){
     visible('abandon',pending.status==='awaiting_payment');
   }
   visible('manage',checkoutEnabled&&linked&&!pending);
+  visible('payment-note',!!((trial||grant)&&sub?.status==='past_due'));
   if(sub?.status==='past_due')recheckRequired=true;
   showRecheck();syncDisabled();
 }
 function renderChoice(){
   const selected=choices.find(c=>c.checked&&!c.disabled)?.value,sub=view?.subscription;
-  if(!selected)copy('choice-note','Choose your next plan.');
+  visible('choice-note',!!selected);
+  if(!selected)copy('choice-note','');
   else if(!sub?.active)copy('choice-note','Your new subscription begins after payment is verified.');
   else if(selected==='free')copy('choice-note','Your paid access continues until {0}. Your subscription will not renew.',date(sub.period_end_at));
   else if(selected==='plus')copy('choice-note','Your Pro access continues until {0}. No charge today.',date(sub.period_end_at));
@@ -141,8 +141,9 @@ function choosePlan(){
   for(const c of choices){
     c.disabled=!targets.includes(c.value);c.checked=c.value===initial;
     const currentPlan=c.value===current;
-    copy(c.value+'-current',sub?.active||view.effective_plan==='free'?'Current plan':'Current access');
-    visible(c.value+'-current',currentPlan);
+    const freeRestricted=c.value==='free'&&!sub?.active&&view.effective_plan!=='free';
+    copy(c.value+'-current',freeRestricted?(view.source==='admin_grant'?'Complimentary access is managed by the administrator.':'The trial ends automatically.'):sub?.active||view.effective_plan==='free'?'Current plan':'Current access');
+    visible(c.value+'-current',currentPlan||freeRestricted);
   }
   renderChoice();planDialog.showModal();
 }

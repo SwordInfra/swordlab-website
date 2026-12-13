@@ -4,10 +4,10 @@ import {liveBillingPage} from '../src/products/orna/live-billing-ui.mjs';
 const root='/api/products/orna/billing/v1/',pricing='/products/orna/pricing/',subscription='/console/orna/subscription/';
 export async function testLiveBilling(browser,url){
   const page=await browser.newPage({locale:'en-US',viewport:{width:1440,height:900}});
-  let signedIn=false,plan='free',status=null,pending=null,scheduledPlus=false,trial=false,failPreview=false,syncCalls=0,checkoutCalls=0,providerLoads=0,previewCalls=0,changeCalls=0,cancelCalls=0,resumeCalls=0,recoverCalls=0,abandonCalls=0,linkCalls=0;
+  let signedIn=false,plan='free',status=null,pending=null,scheduledPlus=false,trial=false,complimentary=false,failPreview=false,syncCalls=0,checkoutCalls=0,providerLoads=0,previewCalls=0,changeCalls=0,cancelCalls=0,resumeCalls=0,recoverCalls=0,abandonCalls=0,linkCalls=0;
   const end=Date.now()+86400000,errors=[],writes=[];
   page.on('pageerror',e=>errors.push(e.message));
-  const data=()=>({effective_plan:trial&&plan==='free'?'pro':plan,source:plan!=='free'?'subscription':trial?'trial':'free',eligible:plan==='free'&&!trial,trial:{status:trial?'active':'not_started',ends_at:end},subscription:status?{plan:plan==='free'?'plus':plan,status:status==='canceling'?'active':status,active:status==='active'||status==='canceling',cancel_at_period_end:status==='canceling',period_end_at:end,...(scheduledPlus?{pending_plan:'plus',pending_effective_at:end}:{})}:null,entitlements:{limits:{storage_bytes:plan==='free'&&!trial?0:20e9,synced_records:1000,devices:3}}});
+  const data=()=>({effective_plan:complimentary||trial&&plan==='free'?'pro':plan,source:complimentary?'admin_grant':plan!=='free'?'subscription':trial?'trial':'free',admin_grant:complimentary?{plan:'pro',active:true,ends_at:end+365*86400000}:null,eligible:plan==='free'&&!trial,trial:{status:trial?'active':'not_started',ends_at:end},subscription:status?{plan:plan==='free'?'plus':plan,status:status==='canceling'?'active':status,active:status==='active'||status==='canceling',cancel_at_period_end:status==='canceling',period_end_at:end,...(scheduledPlus?{pending_plan:'plus',pending_effective_at:end}:{})}:null,entitlements:{limits:{storage_bytes:plan==='free'&&!trial?0:20e9,synced_records:1000,devices:3}}});
   const init=()=>({token:'live_fixture',...(status?{pwCustomer:{id:'ctm_owner'}}:{})});
   try{
     await page.route('https://cdn.paddle.com/paddle/v2/paddle.js',route=>{
@@ -22,7 +22,7 @@ export async function testLiveBilling(browser,url){
       if(op==='trial'&&req.method()==='GET')return route.fulfill({json:data()});
       if(op==='trial'){assert.deepEqual(body,{confirm:true});trial=true;return route.fulfill({json:data()});}
       if(op==='usage')return route.fulfill({json:{storage_bytes:2e9,synced_records:20,devices:2}});
-      if(op==='checkout'&&req.method()==='GET')return route.fulfill({json:{ready:true,checkout:pending?{status:pending,plan:'plus'}:status?{status:'linked',plan}:null,can_resubscribe:false,initialize:init()}});
+      if(op==='checkout'&&req.method()==='GET')return route.fulfill({json:{ready:true,checkout:pending?{status:pending,plan:'plus'}:status?{status:'linked',plan}:null,can_resubscribe:status==='canceled',initialize:init()}});
       if(op==='checkout'){checkoutCalls++;assert.deepEqual(body,{plan:'plus'});pending='awaiting_payment';return route.fulfill({json:{transaction_id:'txn_owner',initialize:init()}});}
       if(op==='checkout/recover'){recoverCalls++;assert.deepEqual(body,{});if(pending==='creating'){pending='awaiting_payment';return route.fulfill({json:{result:'recovered',transaction_id:'txn_owner',initialize:init()}});}return route.fulfill({json:{result:'processing'}});}
       if(op==='checkout/link'){
@@ -127,6 +127,34 @@ export async function testLiveBilling(browser,url){
     assert.equal(syncCalls,beforePortal+1);assert.equal(await page.locator('#billing-sync').isVisible(),false);
     await page.reload();await page.locator('#billing-details').waitFor();assert.equal(syncCalls,beforePortal+1);
     for(const width of [1440,375,320]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'live billing overflow '+width);}
+    // Reproduce a complimentary Pro account with a historical canceled paid subscription.
+    complimentary=true;status='canceled';plan='free';
+    await page.setViewportSize({width:1440,height:900});
+    await page.goto(url+subscription);await page.locator('#billing-details').waitFor();
+    await page.evaluate(()=>SwordLabI18n.setPreference('zh-CN'));
+    assert.equal(await page.locator('#billing-status').innerText(),'赠送权益');
+    assert.equal(await page.locator('[aria-labelledby=billing-current-title]').getByText('赠送权益',{exact:true}).count(),1);
+    assert.equal(await page.locator('[aria-labelledby=billing-current-title]').getByText('订阅已结束。',{exact:true}).count(),0);
+    assert.equal(await page.locator('#billing-access-note').isVisible(),false);
+    const linkStyles=await page.locator('.subscription-link').evaluateAll(links=>links.map(el=>{
+      const label=getComputedStyle(el.querySelector('.subscription-link-label')),arrow=el.querySelector('.subscription-link-arrow'),style=getComputedStyle(el);
+      return {font:label.fontSize,weight:label.fontWeight,color:label.color,radius:style.borderRadius,padding:style.paddingLeft,arrow:arrow.innerHTML};
+    }));
+    assert.deepEqual(linkStyles[0],linkStyles[1]);assert.equal(linkStyles[1].padding,'12px');
+    for(const theme of ['light','dark']){
+      await page.emulateMedia({colorScheme:theme});
+      await page.locator('#billing-portal').hover();
+      await page.screenshot({path:'artifacts/orna-complimentary-links-'+theme+'.png',fullPage:true});
+    }
+    const beforeChoice=writes.length;
+    await page.locator('#billing-change').click();
+    await page.locator('#billing-plan-dialog[open]').waitFor();
+    assert.equal(await page.locator('input[name=target_plan][value=free]').isDisabled(),true);
+    assert.equal(await page.locator('#billing-free-current').innerText(),'赠送权益由管理员管理。');
+    assert.equal(await page.locator('#billing-plan-dialog').getByText('选择你希望使用的套餐。',{exact:true}).count(),1);
+    assert.equal(await page.locator('#billing-choice-note').isVisible(),false);
+    assert.equal(await page.locator('input[name=target_plan][value=plus]').isEnabled(),true);
+    await page.locator('#billing-plan-back').click();assert.equal(writes.length,beforeChoice);
     assert.deepEqual(errors,[]);
   }finally{await page.close();}
 }
