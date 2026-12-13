@@ -1,7 +1,8 @@
 import {SignJWT,jwtVerify} from 'jose';
 
-// Internal engine only. No public route or scheduled entry point. Do not
-// expose beginClear until all sync, storage and export fences are integrated.
+// Browser-driven clear only. The version is a destructive-capability replay
+// guard, not a sync epoch. Ordinary sync resumes after re-enable.
+export const clearPath="/api/products/orna/data/v1/clear";
 export const CLEAR_BATCH_SIZE=100;
 const lifetime=15*60;
 const encoder=new TextEncoder();
@@ -101,7 +102,7 @@ async function authorizedVersion(secret,session,token,now){
 export async function clearBatch(db,secret,session,token,now=Date.now()){
   const version=await authorizedVersion(secret,session,token,now);
   const id=session.user.id;
-  const [, , , , ,s,r]=await db.batch([
+  const [, , , ,s,r]=await db.batch([
     db.prepare(`DELETE FROM orna_library WHERE user_id=? AND record_key IN
       (SELECT record_key FROM orna_library WHERE user_id=? ORDER BY record_key LIMIT ?) AND ${fence}`)
       .bind(id,id,CLEAR_BATCH_SIZE,id,version),
@@ -111,16 +112,13 @@ export async function clearBatch(db,secret,session,token,now=Date.now()){
     db.prepare(`UPDATE orna_pdf_objects SET upload_closed=1 WHERE user_id=? AND committed=0 AND upload_closed=0
       AND object_key IN (SELECT object_key FROM orna_pdf_objects WHERE user_id=? AND committed=0 AND upload_closed=0 ORDER BY object_key LIMIT ?)
       AND ${fence}`).bind(id,id,CLEAR_BATCH_SIZE,id,version),
-    // The consent row can be removed only after all catalog rows are gone;
-    // never let its cascade turn a bounded batch into an unbounded deletion.
-    db.prepare(`DELETE FROM orna_library_state WHERE user_id=? AND ${fence}
-      AND NOT EXISTS(SELECT 1 FROM orna_library WHERE user_id=?)`).bind(id,id,version,id),
+    // Keep ordinary consent and the monotonic catalog sequence. Neither is
+    // reading data; deleting them would invalidate old clients’ cursors.
     db.prepare(`UPDATE orna_cloud_reset SET clearing=0 WHERE user_id=? AND reset_version=? AND clearing=1
       AND NOT EXISTS(SELECT 1 FROM orna_library WHERE user_id=?)
-      AND NOT EXISTS(SELECT 1 FROM orna_library_state WHERE user_id=?)
       AND NOT EXISTS(SELECT 1 FROM orna_progress WHERE user_id=?)
       AND NOT EXISTS(SELECT 1 FROM orna_pdf_objects WHERE user_id=? AND committed=0 AND upload_closed=0)`)
-      .bind(id,version,id,id,id,id),
+      .bind(id,version,id,id,id),
     state(db,id),remaining(db,id)
   ]);
   const current=s.results[0];

@@ -101,7 +101,7 @@ test('interruption, replay and R2 journal retention; only the owner is detached,
     assert.deepEqual((await clearStatus(adapter,session())).remaining,first.remaining);
     const done=await clearBatch(adapter,secret,session(),started.token,now+1);
     assert.equal(done.clearing,false);assert.deepEqual(done.remaining,{catalog:0,progress:0,uploads:0});
-    assert.equal(row(db,'orna_library_state').length,0);
+    assert.equal(row(db,'orna_library_state').length,1,'keep ordinary sync consent and cursor');
     assert.deepEqual(await clearBatch(adapter,secret,session(),started.token,now+2),done);
     assert.equal(row(db,'orna_library','b').length,3);
     assert.equal(row(db,'orna_progress','b').length,3);
@@ -110,7 +110,6 @@ test('interruption, replay and R2 journal retention; only the owner is detached,
     assert.equal(row(db,'orna_pdf_objects','b').find(x=>x.object_key==='b-pending').upload_closed,0);
     // Recreated data is not affected by completed token replay.
     db.prepare("UPDATE orna_settings SET sync_mode='orna_cloud' WHERE user_id='a'").run();
-    db.prepare("INSERT INTO orna_library_state(user_id,consent_version,consented_at) VALUES ('a',1,1)").run();
     fill('a',1);
     assert.deepEqual(await clearBatch(adapter,secret,session(),started.token,now+3),done);
     assert.equal(row(db,'orna_library').length,1);
@@ -223,7 +222,7 @@ test('existing GC retries object failures without detaching the remaining live c
   }finally{db.close();}
 });
 
-test('first-stage engine is unreachable from Worker and scheduler',async()=>{
+test('clear engine is never invoked by scheduled maintenance',async()=>{
   const worker=await readFile(new URL('../src/index.mjs',import.meta.url),'utf8');
-  assert.doesNotMatch(worker,/cloud-clear\.mjs|beginClear\(|clearBatch\(/);
+  assert.doesNotMatch(worker.slice(worker.indexOf('async scheduled(')),/beginClear\(|clearBatch\(/);
 });

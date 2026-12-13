@@ -5,7 +5,7 @@
   <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
   <title>Orna Data Management — SwordLab</title><link rel="icon" href="/assets/orna.png">
   <script src="/assets/site-i18n-catalog.js"></script><script src="/assets/site-i18n.js"></script><script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css">
-  <link rel="stylesheet" href="/assets/account.css"><link rel="stylesheet" href="/assets/orna-billing.css"><script type="module" src="/assets/orna-data-export.mjs"></script>
+  <link rel="stylesheet" href="/assets/account.css"><link rel="stylesheet" href="/assets/orna-billing.css"><script type="module" src="/assets/orna-data-export.mjs"></script><script type="module" src="/assets/orna-data-clear.mjs"></script>
   <script src="/assets/site.js" defer></script>
 </head>
 <body class="account-page">
@@ -52,6 +52,20 @@
         </div>
         <p id="data-message" class="settings-hint data-message" role="status" aria-live="polite" hidden></p>
       </section>
+      <section id="clear-card" class="settings-card data-management-card" aria-labelledby="clear-title" hidden>
+        <div class="data-management-row">
+          <div class="data-management-icon clear-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/></svg></div>
+          <div class="data-management-copy"><h2 id="clear-title">Clear cloud data</h2><p>Remove reading records, progress, PDFs and covers stored in Orna Cloud. Local data is not deleted.</p></div>
+          <button id="clear-action" class="secondary clear-danger" type="button">Clear</button>
+        </div>
+        <div id="clear-progress" class="clear-progress" hidden>
+          <div class="clear-progress-header"><span id="clear-phase">Clearing cloud data…</span><strong id="clear-percent"></strong></div>
+          <progress id="clear-bar" max="100" value="0" aria-label="Clearing cloud data"></progress>
+          <p id="clear-count" class="settings-hint" aria-live="polite"></p>
+          <p class="settings-hint">Closing this page stops clearing. You can continue later.</p>
+        </div>
+        <p id="clear-message" class="settings-hint data-message" role="status" aria-live="polite" hidden></p>
+      </section>
     </main>
   </div>
   <dialog id="data-verify" class="sync-confirm-dialog" aria-labelledby="data-verify-title">
@@ -62,6 +76,17 @@
       <input class="data-password" id="data-password" type="password" autocomplete="current-password" maxlength="128" required>
       <p id="data-verify-message" role="status" aria-live="polite" hidden></p>
       <div class="sync-confirm-actions"><button id="data-cancel" type="button" class="secondary">Cancel</button><button id="data-submit" type="submit" class="primary">Download</button></div>
+    </form>
+  </dialog>
+  <dialog id="clear-verify" class="sync-confirm-dialog" aria-labelledby="clear-verify-title">
+    <h2 id="clear-verify-title">Clear cloud data?</h2>
+    <p>Cloud Sync will be turned off. Clearing cannot be undone. PDFs stored only in the cloud will become unavailable.</p>
+    <p>Local data is kept. If you turn Cloud Sync on again, local data may be uploaded again.</p>
+    <form id="clear-form">
+      <label class="data-password-label" for="clear-password">Password</label>
+      <input class="data-password" id="clear-password" type="password" autocomplete="current-password" maxlength="128" required>
+      <p id="clear-verify-message" role="status" aria-live="polite" hidden></p>
+      <div class="sync-confirm-actions"><button id="clear-cancel" type="button" class="secondary">Cancel</button><button id="clear-submit" type="submit" class="secondary clear-danger">Confirm clear</button></div>
     </form>
   </dialog>
   <script src="/assets/site-i18n-page.js"></script>

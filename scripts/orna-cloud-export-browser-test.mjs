@@ -5,11 +5,15 @@ export async function testCloudExport(browser,url){
  const expected={'en-US':'Data Management','zh-CN':'数据管理','zh-TW':'資料管理','ja-JP':'データ管理'};
  for(const [locale,title] of Object.entries(expected))for(const theme of ['light','dark']){
   const page=await browser.newPage({viewport:{width:locale==='en-US'?1440:375,height:900},locale,colorScheme:theme,acceptDownloads:true});
-  let mode='success',calls=0;
+  let mode='success',calls=0,clearing=false;
   const start={format:'orna-cloud-metadata',schema_version:1,exported_at:'2026-12-12T00:00:00.000Z',next:'catalog'};
   const catalog=[{key:'r',payload:{kind:'record',title:'Example book',source:'online_pdf',url:'https://example.test/book.pdf'}}],progress=[{key:'p',page:17}];
   try{
    await page.route('**/api/auth/get-session',route=>route.fulfill({json:{user:{emailVerified:true}}}));
+   await page.route('**/api/products/orna/data/v1/clear',route=>{
+    assert.equal(route.request().method(),'GET');
+    return route.fulfill({json:{reset_version:clearing?1:0,clearing,settings_updated_at:100,remaining:{catalog:101,progress:0,uploads:0}}});
+   });
    await page.route('**/api/products/orna/data/v1/export',route=>{
     assert.equal(route.request().method(),'POST');assert.deepEqual(route.request().postDataJSON(),{password:'export-password-fixture'});calls++;
     if(mode==='wrong')return route.fulfill({status:403,json:{error:'export_password_invalid'}});
@@ -24,6 +28,10 @@ export async function testCloudExport(browser,url){
    await page.goto(url+'/console/orna/data/');assert.equal(await page.locator('h1').innerText(),title);
    assert.equal(await page.locator('.settings-nav-item[aria-current="page"]').innerText(),title);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   await page.locator('#clear-action').click();
+   await page.locator('#clear-verify').waitFor();
+   await page.locator('#clear-cancel').click();
+   await page.locator('#clear-verify').waitFor({state:'hidden'});
    await page.locator('#data-download').click();await page.locator('#data-password').fill('export-password-fixture');
    const downloaded=page.waitForEvent('download');await page.locator('#data-submit').click();const file=await downloaded;
    assert.equal(file.suggestedFilename(),'Orna-cloud-data-2026-12-12.json');
@@ -36,6 +44,12 @@ export async function testCloudExport(browser,url){
     mode='changed';await page.locator('#data-password').fill('export-password-fixture');await page.locator('#data-submit').click();await page.getByText('Your library changed during export. Please try again.',{exact:true}).waitFor();
     let unexpected=0;page.on('download',()=>unexpected++);mode='cancel';await page.locator('#data-password').fill('export-password-fixture');await page.locator('#data-submit').click();await page.getByText('Preparing your download…',{exact:true}).waitFor();await page.locator('#data-cancel').click();await page.locator('#data-verify').waitFor({state:'hidden'});await page.waitForTimeout(1000);assert.equal(unexpected,0);
    }
+   clearing=true;await page.reload();
+   await page.locator('#clear-progress').waitFor();
+   assert.ok(await page.locator('#data-download').isDisabled());
+   assert.equal(await page.locator('#clear-percent').innerText(),'0%');
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   if(locale==='en-US')await page.screenshot({path:'artifacts/orna-cloud-clear-paused-'+theme+'.png',fullPage:true});
   }finally{await page.close();}
  }
 }
