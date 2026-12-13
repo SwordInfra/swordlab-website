@@ -27,7 +27,6 @@ export async function publicUpdateVersion(request,env){
 export async function crxInstallRelease(request,env,{initialDownload=false}={}){
  const path=new URL(request.url).pathname,packageDownload=path===initialPackagePath;
  if(request.method!=='GET'&&!(packageDownload&&request.method==='HEAD'))return fail(405,'method_not_allowed');
- if(env.ORNA_CRX_INSTALL_ENABLED!=='true')return fail(404,'crx_not_available');
  if(!isCrxInstallPath(path)||packageDownload&&!initialDownload)return fail(404,'not_found');
  const browser=path===prefix+'/profile/edge'?'edge':null;
  const windows=path===prefix+'/windows'||path===prefix+'/windows/authorize.cmd'||path===prefix+'/windows/remove.cmd';

@@ -35,7 +35,7 @@ test('Windows authorization only constructs narrow current-user policy commands 
 });
 test('Windows release authorization does not depend on macOS profile and returns pinned public fields',async()=>{
  const seen=[];
- const env={...downloadEnv,ORNA_DOWNLOADS_R2_ACCOUNT_ID:account,ORNA_CRX_INSTALL_ENABLED:'true',ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{
+ const env={...downloadEnv,ORNA_DOWNLOADS_R2_ACCOUNT_ID:account,ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{
   get:async key=>{assert.equal(key,'orna/crx/update.xml');return {size:xml.length,text:async()=>xml};},
   head:async key=>{seen.push(key);return key.endsWith('.mobileconfig')?null:downloadObject(key);}
  }};
@@ -45,13 +45,12 @@ test('Windows release authorization does not depend on macOS profile and returns
  assert.equal(res.headers.get('cache-control'),'no-store');
  assert.deepEqual(seen,[url.slice('https://assets.swordlab.dev/'.length)]);
  assert.equal((await crxInstallRelease(new Request(base),env)).status,503);
- assert.equal((await crxInstallRelease(new Request(base+'/windows'),{...env,ORNA_CRX_INSTALL_ENABLED:'false'})).status,404);
  assert.equal((await crxInstallRelease(new Request(base+'/windows'),{...env,ORNA_DOWNLOADS_R2_ACCOUNT_ID:'bad'})).status,503);
  assert.equal((await crxInstallRelease(new Request(base+'/windows',{method:'POST'}),env)).status,405);
 });
 
 test('Windows attachment routes serve only generated authorization files',async()=>{
- const env={...downloadEnv,ORNA_DOWNLOADS_R2_ACCOUNT_ID:account,ORNA_CRX_INSTALL_ENABLED:'true',ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{
+ const env={...downloadEnv,ORNA_DOWNLOADS_R2_ACCOUNT_ID:account,ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{
   get:async()=>({size:xml.length,text:async()=>xml}),head:async key=>downloadObject(key)
  }};
  const base='https://swordlab.dev/api/products/orna/install/crx/windows/';
