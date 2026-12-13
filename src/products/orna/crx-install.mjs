@@ -6,6 +6,24 @@ export function isCrxInstallPath(path){return [prefix,prefix+'/windows',prefix+'
 export const isRemovalPath=path=>path===prefix+'/windows/remove.cmd';
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const fail=(status,error)=>Response.json({error},{status,headers});
+export const publicUpdateVersionPath='/api/products/orna/update/version';
+async function publishedRelease(env){
+ const store=env.DOWNLOADS,id=env.ORNA_CRX_EXTENSION_ID;
+ if(!downloadSigningReady(env)||typeof id!=='string'||!/^[a-p]{32}$/.test(id))throw Error('crx_unavailable');
+ const object=await store.get('orna/crx/update.xml');
+ if(!object||!Number.isSafeInteger(object.size)||object.size<=0||object.size>4096)throw Error('crx_unavailable');
+ const release=parseCrxUpdate(await object.text(),id);
+ if(!release)throw Error('crx_unavailable');
+ return release;
+}
+export async function publicUpdateVersion(request,env){
+ if(request.method!=='GET')return fail(405,'method_not_allowed');
+ try{
+  const release=await publishedRelease(env),key=release.url.slice('https://assets.swordlab.dev/'.length);
+  if(!validDownloadObject(await env.DOWNLOADS.head(key),key))return fail(503,'crx_unavailable');
+  return Response.json({id:release.id,version:release.version},{headers});
+ }catch{return fail(503,'crx_unavailable');}
+}
 export async function crxInstallRelease(request,env,{initialDownload=false}={}){
  const path=new URL(request.url).pathname,packageDownload=path===initialPackagePath;
  if(request.method!=='GET'&&!(packageDownload&&request.method==='HEAD'))return fail(405,'method_not_allowed');
@@ -15,12 +33,7 @@ export async function crxInstallRelease(request,env,{initialDownload=false}={}){
  const windows=path===prefix+'/windows'||path===prefix+'/windows/authorize.cmd'||path===prefix+'/windows/remove.cmd';
 
  try{
-  const store=env.DOWNLOADS,id=env.ORNA_CRX_EXTENSION_ID;
-  if(!downloadSigningReady(env)||typeof id!=='string'||!/^[a-p]{32}$/.test(id))return fail(503,'crx_unavailable');
-  const object=await store.get('orna/crx/update.xml');
-  if(!object||!Number.isSafeInteger(object.size)||object.size<=0||object.size>4096)return fail(503,'crx_unavailable');
-  const xml=await object.text(),release=parseCrxUpdate(xml,id);
-  if(!release)return fail(503,'crx_unavailable');
+  const store=env.DOWNLOADS,release=await publishedRelease(env);
   const keys=[release.url.slice('https://assets.swordlab.dev/'.length)];
   if(!windows&&!packageDownload)keys.push('orna/crx/profiles/Orna-edge.mobileconfig');
   const objects=await Promise.all(keys.map(key=>store.head(key)));

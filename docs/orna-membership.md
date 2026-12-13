@@ -307,3 +307,15 @@ Existing native update/fixture release gates remain mandatory. Adapt
 production acceptance to use an isolated activated test identity rather
 than an anonymous initial install endpoint after cutover. Obtain owner
 acceptance of the residual public-update-package limitation before switching.
+
+### Software update version discovery (#239)
+
+The plugin's read-only version check uses
+`GET /api/products/orna/update/version`, independently of authentication
+and the initial-install switch. It returns only the validated pinned
+extension ID and published version, with no package URL or authorization.
+The signed CRX update XML and native update mechanism are unchanged.
+Release the compatible extension before the membership cutover. Older
+plugins still have native automatic updates; their manual metadata check
+may fail after cutover until updated. New clients may fall back to the
+legacy metadata endpoint only on 404 during staged deployment.
