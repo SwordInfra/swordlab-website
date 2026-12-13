@@ -19,7 +19,8 @@ test('branch Preview configuration has no production resource bindings or secret
   assert.deepEqual(config.previews, {});
 });
 
-test('production explicitly enables owner-authorized Orna Cloud clearing', () => {
-  assert.equal(config.vars.ORNA_CLOUD_CLEAR_ENABLED, 'true');
-  assert.deepEqual(config.previews, {});
+test('cloud clearing requires no release switch', () => {
+  assert.equal(Object.hasOwn(config.vars, 'ORNA_CLOUD_CLEAR_ENABLED'), false);
+  const worker=readFileSync(new URL('../src/index.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(worker, /ORNA_CLOUD_CLEAR_ENABLED/);
 });

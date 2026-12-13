@@ -30,11 +30,9 @@ deletion. The partial index supports bounded pending-upload closure.
 
 The following routes require the verified owner web session; POST also
 requires same origin, bounded JSON, and no request-controlled owner ID.
-They are disabled unless `ORNA_CLOUD_CLEAR_ENABLED=true` is explicitly
-configured. Production enables it following #249 CI and verified 0042
-migration (2026-12-13). Keep previews resource-free. To suspend new
-clear requests, remove the variable or set it to false; any partial
-clear remains paused until the feature is available again.
+Cloud clearing is a permanent account capability, with no deployment
+feature switch. Production migration 0042 was applied and verified on
+2026-12-13. Keep previews resource-free.
 
 | Route | Request | Result |
 | --- | --- | --- |

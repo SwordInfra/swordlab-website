@@ -10,7 +10,7 @@ export async function checkCloudClearDeployment(fetcher=fetch){
   const html=await page.text();
   check(html.includes('id="clear-card"')&&html.includes('/assets/orna-data-clear.mjs'),'Cloud clear UI not deployed');
   const denied=await get(path);
-  check(denied.status===401,'Clear route disabled or unauthenticated status not denied');
+  check(denied.status===401,'Clear route unavailable or unauthenticated status not denied');
   check((await denied.json()).error==='sign_in_required','Unexpected unauthenticated status response');
   check(denied.headers.get('cache-control')?.includes('no-store'),'Clear status must not be cached');
   for(const endpoint of [path,path+'/batch']){

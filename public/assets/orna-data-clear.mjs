@@ -24,7 +24,7 @@ export async function runClear(start,fetchBatch,onProgress,signal){
 const messages={clear_password_invalid:'Incorrect password. Please try again.',rate_limited:'Too many attempts. Please try again later.',clear_changed:'Cloud data changed. Reload and try again.',clear_authorization_invalid:'Clear authorization expired. Confirm your password again.'};
 async function request(url,body,signal){
   const response=await fetch(url,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),signal});
-  if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(response.status===404?'not_found':response.status===401?'sign_in_required':data.error||'clear_unavailable');}
+  if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(response.status===401?'sign_in_required':data.error||'clear_unavailable');}
   return response.json();
 }
 function setup(){
@@ -47,7 +47,7 @@ function setup(){
   }
   async function refresh(){
     try{state=await request(path);initial=remainingCount(state);render();return true;}
-    catch(e){if(e.message==='sign_in_required')authRedirect();else if(e.message!=='not_found'){card.hidden=false;action.disabled=false;setCopy(action,'Retry');say($('clear-message'),'Unable to clear cloud data. Please try again.','error');}return false;}
+    catch(e){if(e.message==='sign_in_required')authRedirect();else{card.hidden=false;action.disabled=false;setCopy(action,'Retry');say($('clear-message'),'Unable to clear cloud data. Please try again.','error');}return false;}
   }
   function close(){password.value='';dialog.close();action.focus();}
   function show(){say($('clear-verify-message'),'');dialog.showModal();password.focus();}
@@ -59,7 +59,7 @@ function setup(){
     }catch(e){
       if(controller.signal.aborted)return;
       if(e.message==='sign_in_required'){authRedirect();return;}
-      if(['clear_authorization_invalid','clear_changed','not_found'].includes(e.message))token=null;
+      if(['clear_authorization_invalid','clear_changed'].includes(e.message))token=null;
       failed=true;say($('clear-message'),messages[e.message]||'Unable to clear cloud data. Please try again.','error');
     }finally{if(active===controller){active=null;render();}}
   }
