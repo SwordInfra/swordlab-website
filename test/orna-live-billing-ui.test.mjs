@@ -134,3 +134,17 @@ test('subscription page groups plan and billing details and offers a three-plan 
  assert.match(html,/<button id="billing-sync"[^>]*hidden>Recheck status<\/button>/);
  assert.doesNotMatch(html,/id="billing-cancel"|settings-description|settings-breadcrumb/);
 });
+
+test('current membership card has exactly one status and no redundant plan subtitle',async()=>{
+ const html=liveBillingPage(subscription,await readFile(new URL('../public/console/orna/subscription/index.html',import.meta.url),'utf8'),{checkout:true});
+ assert.match(html,/id="billing-status"/);
+ assert.doesNotMatch(html,/id="billing-plan-kind"|id="billing-trial-badge"/);
+});
+
+test('subscription navigation actions use a shared link label and arrow',async()=>{
+ const html=liveBillingPage(subscription,await readFile(new URL('../public/console/orna/subscription/index.html',import.meta.url),'utf8'),{checkout:true});
+ assert.match(html,/class="subscription-link subscription-plan-link"/);
+ assert.match(html,/class="subscription-link subscription-billing-row"/);
+ assert.equal((html.match(/class="subscription-link-arrow"/g)||[]).length,2);
+ assert.equal((html.match(/Choose your next plan\./g)||[]).length,1);
+});

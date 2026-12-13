@@ -637,10 +637,10 @@ try {
       await page.route('**/api/account/authorize',route=>route.fulfill({status:authorizationCode==='account_unavailable'?503:400,json:{error:authorizationCode}}));
       await page.goto(url+'/account/?'+authQuery);
       await page.getByRole('heading',{name:'Your account'}).waitFor();
-      assert.equal(await page.locator('#account-intro').innerText(),'Continue with SwordLab in Orna.');
+      assert.equal(await page.locator('#account-intro').isVisible(),false);
       assert.ok(await page.getByRole('heading',{name:'Connect to Orna'}).isVisible());
       assert.equal(await page.locator('#account-profile').innerText(),'Reader · reader@example.test');
-      assert.ok(await page.getByText('Use your SwordLab account with Orna. Your reading stays private and under your control.',{exact:true}).isVisible());
+      assert.ok(await page.getByText('Allow this browser extension to use your signed-in account.',{exact:true}).isVisible());
       assert.equal(await page.getByText('During development',{exact:false}).count(),0);
       const buttons=await page.locator('#signed-in').evaluate(el=>{
         const a=el.querySelector('#authorize').getBoundingClientRect(),b=el.querySelector('#signout').getBoundingClientRect(),p=el.querySelector('.account-identity').getBoundingClientRect();

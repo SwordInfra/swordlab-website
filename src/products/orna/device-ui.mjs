@@ -25,7 +25,7 @@ export async function deviceManagementAsset(request,env){
   const original=await res.text(),start='<!-- device-prelaunch:start -->',end='<!-- device-prelaunch:end -->';
   const a=original.indexOf(start),b=original.indexOf(end);
   if(a<0||b<a||original.split(script).length!==2)return new Response('Device management unavailable',{status:503,headers:{'Cache-Control':'no-store'}});
-  const html=(original.slice(0,a)+panel+original.slice(b+end.length)).replace(script,'<script type="module" src="/assets/orna-devices.js"></script>').replace('Manage your connected devices.','Manage your online devices.');
+  const html=(original.slice(0,a)+panel+original.slice(b+end.length)).replace(script,'<script type="module" src="/assets/orna-devices.js"></script>');
   const out=new Headers(res.headers);
   for(const key of ['content-length','content-encoding','etag','last-modified'])out.delete(key);
   out.set('Cache-Control','no-store');return new Response(html,{status:200,headers:out});

@@ -17,16 +17,19 @@ export async function testBillingStateMatrix(browser,url){
  const page=await browser.newPage({locale:'en-US',viewport:{width:1440,height:900}});
  const html=await readFile(new URL('../public'+path+'index.html',import.meta.url),'utf8');
  const cases=[
-  {id:'free',plan:'free',price:'Free forever'},
-  {id:'trial',plan:'pro',price:'7-day Pro trial',trial},
-  {id:'expired-trial',plan:'free',price:'Free forever',trial:expired},
-  {id:'complimentary',plan:'plus',price:'Complimentary access',grant},
-  {id:'plus',plan:'plus',sub:subscription('plus')},
-  {id:'pro',plan:'pro',sub:subscription('pro')},
-  {id:'scheduled-downgrade',plan:'pro',sub:subscription('plus','active',{pending_downgrade_at:end}),period:'Renews as Plus on {0}'},
-  {id:'canceling',plan:'plus',sub:subscription('plus','active',{cancel_at_period_end:1}),period:'Cancels on {0}'},
-  {id:'canceled',plan:'free',price:'Free forever',sub:subscription('plus','canceled'),period:'Subscription ended.'},
-  {id:'past-due',plan:'free',price:'Free forever',sub:subscription('plus','past_due'),period:'Payment overdue. Update your payment method.'},
+  {id:'free',plan:'free'},
+  {id:'trial',plan:'pro',status:'Trial active',trial},
+  {id:'expired-trial',plan:'free',trial:expired},
+  {id:'complimentary',plan:'plus',status:'Complimentary access',grant},
+  {id:'complimentary-canceled',plan:'pro',status:'Complimentary access',grant:{...grant,plan:'pro',ends_at:end+365*day},sub:subscription('plus','canceled')},
+  {id:'trial-canceled',plan:'pro',status:'Trial active',trial,sub:subscription('plus','canceled')},
+  {id:'complimentary-with-paid',plan:'pro',status:'Complimentary access',grant:{...grant,plan:'pro',ends_at:end+365*day},sub:subscription('plus'),accessNote:true},
+  {id:'plus',plan:'plus',status:'Active',sub:subscription('plus')},
+  {id:'pro',plan:'pro',status:'Active',sub:subscription('pro')},
+  {id:'scheduled-downgrade',plan:'pro',status:'Change scheduled',sub:subscription('plus','active',{pending_downgrade_at:end}),scheduled:'Switches to Plus when the paid period ends.'},
+  {id:'canceling',plan:'plus',status:'Change scheduled',sub:subscription('plus','active',{cancel_at_period_end:1}),scheduled:'Switches to Free when the paid period ends.'},
+  {id:'canceled',plan:'free',sub:subscription('plus','canceled')},
+  {id:'past-due',plan:'free',status:'Payment overdue',sub:subscription('plus','past_due'),accessNote:true},
  ];
  let current=cases[0],statusAvailable=true,signedIn=true;
  const errors=[],unexpected=[];
@@ -53,22 +56,27 @@ export async function testBillingStateMatrix(browser,url){
     await page.evaluate(value=>SwordLabI18n.setPreference(value),locale);
     assert.equal(await page.locator('html').getAttribute('lang'),locale);
     await expectText('plan',await translated('Orna {0}',{free:'Free',plus:'Plus',pro:'Pro'}[scenario.plan]));
-    if(scenario.price)await expectText('plan-kind',await translated(scenario.price));
+    assert.equal(await page.locator('#billing-status').isVisible(),!!scenario.status);
+    if(scenario.status)await expectText('status',await translated(scenario.status));
+    assert.equal(await page.locator('#billing-plan-kind').count(),0);
     assert.ok(await page.locator('#billing-price').textContent());
     assert.equal(await page.locator('#billing-identity').getAttribute('data-plan'),scenario.plan);
-    if(scenario.period){
-     const actual=await page.locator(scenario.id==='scheduled-downgrade'||scenario.id==='canceling'?'#billing-scheduled-note':'#billing-access-note').textContent();
-     const source=scenario.id==='canceling'?'Switches to Free on {0}. Your subscription will not renew.':scenario.period;
-     if(source.includes('{0}')){
-      const marker='__DATE__',template=await translated(source,marker);
-      const [prefix,suffix]=template.split(marker);assert.ok(actual.startsWith(prefix)&&actual.endsWith(suffix),actual);
-     }else assert.equal(actual,await translated(source));
+    assert.equal(await page.locator('#billing-access-note').isVisible(),!!scenario.accessNote);
+    assert.equal(await page.locator('#billing-scheduled-note').isVisible(),!!scenario.scheduled);
+    if(scenario.scheduled)await expectText('scheduled-note',await translated(scenario.scheduled));
+    if(scenario.id==='complimentary-canceled'||scenario.id==='trial-canceled'){
+      const card=page.locator('[aria-labelledby=billing-current-title]');
+      assert.equal(await card.getByText(await translated('Subscription ended.'),{exact:true}).count(),0);
+      assert.equal(await card.getByText(await translated('Subscription ended'),{exact:true}).count(),0);
+      assert.equal(await card.getByText(await translated(scenario.status),{exact:true}).count(),1);
+      await expectText('period-label',await translated(scenario.id==='complimentary-canceled'?'Access ends':'Trial ends'));
+      assert.ok(await page.locator('#billing-period').textContent());
     }
     // Automatic trial has no manual activation control. Cloud usage and
     // online-device capacity are tested on their dedicated pages instead.
     assert.equal(await page.locator('#billing-trial').count(),0);
-    assert.equal(await page.locator('#billing-trial-note').isVisible(),scenario.id==='trial');
-    assert.equal(await page.locator('#billing-trial-badge').isVisible(),scenario.id==='trial');
+    assert.equal(await page.locator('#billing-trial-note').isVisible(),['trial','trial-canceled'].includes(scenario.id));
+    assert.equal(await page.locator('#billing-trial-badge').count(),0);
     for(const id of ['change','keep','resume-subscription','manage','pending','sync'])assert.equal(await page.locator('#billing-'+id).isVisible(),false,id);
     assert.equal(await page.locator('#billing-usage').count(),0);
     for(const [theme,width] of [['light',1440],['dark',375]]){
@@ -98,6 +106,6 @@ export async function testBillingStateMatrix(browser,url){
   for(let attempt=0;attempt<100&&!loginURL();attempt++)await new Promise(resolve=>setTimeout(resolve,100));
   assert.ok(loginURL(),'signed-out subscription redirect: '+page.url());
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
-  console.log('PASS canonical subscription state matrix: 10 entitlement states, four locales, light/dark, automatic trial and status retry');
+  console.log('PASS canonical subscription state matrix: 13 entitlement states, four locales, light/dark, automatic trial and status retry');
  }finally{await page.close();}
 }
