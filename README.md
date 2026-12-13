@@ -77,6 +77,7 @@ All changes must use a dedicated branch and a pull request targeting `main`. Nev
 - [Orna Cloud progress sync protocol and D1 schema](docs/orna-cloud.md)
 - [Orna Cloud library synchronization API and D1 schema](docs/orna-library.md)
 - [Orna Cloud metadata export and portability](docs/orna-cloud-export.md)
+- [Orna Cloud explicit clear protocol](docs/orna-cloud-clear.md)
 - [Orna online PDF storage API, private R2 and deployment](docs/orna-pdf-storage.md)
 
 ## Orna installation (CRX3)
