@@ -1,6 +1,5 @@
 import {pdfUsageSql} from './storage-quota.mjs';
-import {checkoutEnabled,getEntitlements} from './billing.mjs';
-import {cloudAccess} from './cloud-retention.mjs';
+import {checkoutEnabled,resolveEntitlements} from './billing.mjs';
 import {liveConfiguration,liveCheckoutOptions} from './paddle-live.mjs';
 
 const pricing='/products/orna/pricing',subscription='/console/orna/subscription';
@@ -92,10 +91,23 @@ export async function getBillingUsage(db,userId,now=Date.now()){
   return row;
 }
 
-// The cloud page owns cloud metrics; the existing combined usage contract is unchanged.
+// Use a single D1 batch snapshot for the cloud-only metrics and grant rows.
+// No device count is needed here. The validated entitlement view retains
+// every grant's time bounds, including grants that do not win plan precedence.
 export async function getCloudUsage(db,userId,now=Date.now()){
-  const [usage,view,access]=await Promise.all([getBillingUsage(db,userId,now),getEntitlements(db,userId,now),cloudAccess(db,userId,now)]);
+  const [usage,subscription,trial,grant]=(await db.batch([
+    db.prepare(`SELECT ${pdfUsageSql('u.id')} AS storage_bytes,
+      (SELECT COUNT(*) FROM orna_library l WHERE l.user_id=u.id AND json_extract(l.payload,'$.kind')='record') AS synced_records
+      FROM user u WHERE u.id=?`).bind(userId),
+    ...['orna_subscriptions','orna_trials','orna_admin_grants'].map(table=>
+      db.prepare('SELECT * FROM '+table+' WHERE user_id=?').bind(userId))
+  ])).map(result=>result.results[0]??null);
+  if(!usage||!['storage_bytes','synced_records'].every(key=>Number.isSafeInteger(usage[key])&&usage[key]>=0))throw Error('billing_usage_unavailable');
+  const view=resolveEntitlements(subscription,trial,now,grant);
+  // Match cloudAccess's historical-grant semantics, not merely the winning
+  // plan. Future-only grants do not constitute a retained entitlement.
+  const hadGrant=[view.subscription?.period_start_at,view.trial.started_at,view.admin_grant?.started_at].some(start=>start!=null&&start<=now);
   return {storage_bytes:usage.storage_bytes,synced_records:usage.synced_records,
     effective_plan:view.effective_plan,limits:view.entitlements.limits,capabilities:view.entitlements.capabilities,
-    retention:{state:access.allowed?'eligible':(usage.storage_bytes>0||usage.synced_records>0||access.state==='retained')?'retained':'unentitled'}};
+    retention:{state:view.entitlements.capabilities.cloud_sync?'eligible':(usage.storage_bytes>0||usage.synced_records>0||hadGrant)?'retained':'unentitled'}};
 }

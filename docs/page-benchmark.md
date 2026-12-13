@@ -65,3 +65,18 @@ BENCH_SAMPLES=5 BENCH_DELAYS=500 BENCH_WIDTHS=1440 BENCH_PLANS=pro BENCH_RECORDS
 ```
 
 Real authenticated production timing, D1 profiling and larger reference-runner samples remain outstanding. No schema migration, entitlement change, or public caching of authenticated responses.
+
+## Cloud usage D1 query optimization (#267)
+
+The authenticated cloud-usage endpoint previously read cloud metrics plus devices, loaded three entitlement rows, and separately evaluated cloud access. It now reads cloud metrics and the three entitlement rows in one D1 batch snapshot; the validated entitlement view supplies active rights and historical grant boundaries. The combined billing usage endpoint and its device count are unchanged.
+
+| Cloud usage data path (after authorization) | Before | After |
+| --- | ---: | ---: |
+| D1 binding invocations | 3 | 1 |
+| SQL statements | 5 | 4 |
+| Device count | 1 | 0 |
+| Redundant grant lookup | 1 | 0 |
+
+Run `node --test test/orna-cloud-usage-query.test.mjs` for SQLite-backed query-count and semantic regression tests, including grant precedence, expired/future grants, canceled/past-due subscriptions, and account isolation. Existing authenticated billing and membership tests cover server authorization.
+
+The Admin account-level `user.orna_storage_bytes` counter includes covers; the user cloud-usage metric excludes them and counts only published PDF originals. Do not substitute the Admin counter. Existing user-keyed indexes remain in use for the PDF sum and catalog record count. No migration is introduced. Actual production D1 rows-read, remote latency, and larger-volume measurements remain follow-up work; binding invocation counts are not a measured speedup in milliseconds.
