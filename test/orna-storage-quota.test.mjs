@@ -17,7 +17,7 @@ test('PDF-only cloud capacity: exact boundary, concurrent reservations, retry, a
       const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
-    const env={AUTH_DB:db,ORNA_STORAGE:bucket,ORNA_CRX_EXTENSION_ID:'a'.repeat(32),BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),ORNA_R2_ACCOUNT_ID:'a'.repeat(32),ORNA_R2_ACCESS_KEY_ID:'b'.repeat(32),ORNA_R2_SECRET_ACCESS_KEY:'c'.repeat(64),ORNA_CLOUD_ENTITLEMENTS_ENABLED:'true'};
+    const env={AUTH_DB:db,ORNA_STORAGE:bucket,ORNA_CRX_EXTENSION_ID:'a'.repeat(32),BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),ORNA_R2_ACCOUNT_ID:'a'.repeat(32),ORNA_R2_ACCESS_KEY_ID:'b'.repeat(32),ORNA_R2_SECRET_ACCESS_KEY:'c'.repeat(64)};
     const limit=plans.plus.limits.storage_bytes,pdf='%PDF-1.7\nexample\n%%EOF',size=Buffer.byteLength(pdf),jpeg=Buffer.from([255,216,255,224,0,4,255,217]);
     for(const id of ['a','b']){
       await db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(id,id,id+'@example.test',now,now).run();
@@ -106,8 +106,8 @@ test('PDF-only cloud capacity: exact boundary, concurrent reservations, retry, a
     await ok(await control(f,'upload-abort',{session:sf}));
     await db.prepare('UPDATE orna_pdf_storage SET size_bytes=NULL WHERE object_key=?').bind(object).run();
     await denied(await request('a','pdf/'+e.key,pdf,'PUT','application/pdf'));
-    // Both flags off preserve legacy behavior, including in-flight uploads.
-    env.ORNA_CLOUD_ENTITLEMENTS_ENABLED='false';
-    await ok(await request('a','pdf/'+e.key,pdf,'PUT','application/pdf'));
+    // Disabling purchases cannot bypass storage limits.
+    env.ORNA_CHECKOUT_ENABLED='false';
+    await denied(await request('a','pdf/'+e.key,pdf,'PUT','application/pdf'));
   }finally{await mf.dispose();}
 });

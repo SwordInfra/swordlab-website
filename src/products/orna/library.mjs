@@ -3,7 +3,7 @@ import {publicMetadata} from './pdf-metadata.mjs';
 import {modeStatement} from './settings.mjs';
 import {plans,effectivePlanSql} from './billing.mjs';
 
-const LEGACY_MAX_ROWS=5000, BATCH_SIZE=20, MAX_PAYLOAD=8192;
+const BATCH_SIZE=20, MAX_PAYLOAD=8192;
 const MAX_REVISION=Number.MAX_SAFE_INTEGER;
 const encoder=new TextEncoder();
 const base64url=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
@@ -73,8 +73,8 @@ const metadataColumns=',(SELECT page_count FROM orna_pdf_metadata m WHERE m.user
 // slot. An active paid Plus period takes precedence over an overlapping trial.
 // Pending Pro-to-Plus downgrade keeps Pro until its effective time; an
 // active complimentary Pro grant overrides Plus without touching billing.
-function activeRecordQuota(userId,change,now,commercial){
-  if(!commercial||change.payload?.kind!=='record')return {sql:'1',args:[]};
+function activeRecordQuota(userId,change,now){
+  if(change.payload?.kind!=='record')return {sql:'1',args:[]};
   return {sql:`(
     (${effectivePlanSql})<>'plus'
     OR EXISTS (SELECT 1 FROM orna_library WHERE user_id=? AND record_key=?
@@ -100,8 +100,8 @@ function accessError(mode,state){
   if(!state)return error(403,'library_consent_required');
   return null;
 }
-export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial=false){
-  const gate=cloudAccessCondition(userId,now,commercial);
+export async function libraryRequest(db,userId,op,body,now=Date.now()){
+  const gate=cloudAccessCondition(userId,now);
   if(op==='consent'){
     if(!exact(body,['version'])||body.version!==1)return error(400,'invalid_request');
   }else if(op==='list'){
@@ -112,7 +112,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial
 
   if(op==='consent'){
     const [mode,_,stateResult]=await db.batch([
-      modeStatement(db,userId,now,commercial),
+      modeStatement(db,userId,now),
       db.prepare(`INSERT INTO orna_library_state(user_id,consent_version,consented_at)
         SELECT ?,1,? WHERE EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
         AND (${gate.sql})
@@ -126,7 +126,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial
     // Sequence cursor is durable, unlike timestamps or OFFSET. A row changed
     // during pagination moves forward and will be seen in a later page.
     const [mode,stateResult,rows]=await db.batch([
-      modeStatement(db,userId,now,commercial),stateStatement(db,userId),
+      modeStatement(db,userId,now),stateStatement(db,userId),
       db.prepare('SELECT '+columns+metadataColumns+' FROM orna_library WHERE user_id=? AND sequence>? ORDER BY sequence LIMIT ?').bind(userId,body.after,BATCH_SIZE+1)
     ]);
     const state=stateResult.results[0],failure=accessError(mode,state);
@@ -139,7 +139,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial
   // A counter increment and its CAS mutation share a D1 transaction. Gaps
   // on rejected/retried writes are harmless; the cursor never moves backward.
   const statements=body.changes.flatMap(c=>{
-    const quota=activeRecordQuota(userId,c,now,commercial);
+    const quota=activeRecordQuota(userId,c,now);
     return [
     db.prepare(`UPDATE orna_library_state SET sequence=sequence+1
       WHERE user_id=? AND sequence<?
@@ -151,7 +151,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial
         AND EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
         AND (${gate.sql})
         AND (EXISTS (SELECT 1 FROM orna_library WHERE user_id=? AND record_key=?)
-         OR (?=0 AND ? IS NOT NULL ${commercial?'':'AND (SELECT COUNT(*) FROM orna_library WHERE user_id=?)<?'}))
+         OR (?=0 AND ? IS NOT NULL))
         ${quota.args.length?'AND '+quota.sql:''}
       ON CONFLICT(user_id,record_key) DO UPDATE SET
         payload=excluded.payload,revision=orna_library.revision+1,sequence=excluded.sequence,
@@ -173,10 +173,10 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),commercial
           OR json_extract(excluded.field_times,'$.deleted_at') IS NULL
           OR json_extract(orna_library.payload,'$.kind')<>'record'
           OR json_extract(orna_library.payload,'$.created_at')<=json_extract(excluded.field_times,'$.deleted_at'))`)
-      .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,mutationTimes(c),userId,MAX_REVISION,userId,...gate.args,userId,c.key,c.base_revision,serialize(c.payload),...(commercial?[]:[userId,LEGACY_MAX_ROWS]),...quota.args,c.base_revision,MAX_REVISION),
+      .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,mutationTimes(c),userId,MAX_REVISION,userId,...gate.args,userId,c.key,c.base_revision,serialize(c.payload),...quota.args,c.base_revision,MAX_REVISION),
     select(db,userId,c.key,quota.args.length?quota:null)
   ];});
-  const [mode,stateResult,...results]=await db.batch([modeStatement(db,userId,now,commercial),stateStatement(db,userId),...statements]);
+  const [mode,stateResult,...results]=await db.batch([modeStatement(db,userId,now),stateStatement(db,userId),...statements]);
   const failure=accessError(mode,stateResult.results[0]);
   if(failure)return failure;
   return json({results:body.changes.map((c,i)=>{

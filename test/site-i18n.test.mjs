@@ -263,3 +263,14 @@ test('approved landing copy stays consistent across all four languages',async()=
     for(const [locale,value] of [['zh-CN',cn],['zh-TW',tw],['ja',ja]])assert.equal(context.SwordLabTranslations[locale][en],value,locale+': '+en);
   }
 });
+
+test('static subscription plan names are present in every translated catalog',async()=>{
+  const context={};runInNewContext(await read('site-i18n-catalog.js'),context);
+  const html=await readFile(new URL('../public/console/orna/subscription/index.html',import.meta.url),'utf8');
+  for(const plan of ['Orna Free','Orna Plus','Orna Pro']){
+    assert.ok(html.includes('<strong>'+plan+'</strong>'),plan);
+    for(const locale of ['zh-CN','zh-TW','ja']){
+      assert.equal(context.SwordLabTranslations[locale][plan],plan,locale+': '+plan);
+    }
+  }
+});

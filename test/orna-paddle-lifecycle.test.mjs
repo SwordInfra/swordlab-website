@@ -155,7 +155,7 @@ test('Worker hourly handler invokes Sandbox reconciliation independently of stor
       return Response.json({data:snapshot(user)});
     };
     console.log=(...args)=>logs.push(args);
-    await worker.scheduled({cron:'0 * * * *',scheduledTime:now},{...env,ORNA_COMMERCIALIZATION_ENABLED:'false'},{waitUntil(task){tasks.push(task);}});
+    await worker.scheduled({cron:'0 * * * *',scheduledTime:now},{...env,ORNA_CHECKOUT_ENABLED:'false'},{waitUntil(task){tasks.push(task);}});
     await Promise.all(tasks);
     assert.deepEqual(calls.sort(),['a','b']);
     assert.deepEqual(logs,[['sandbox_subscription_reconciliation',{checked:2,succeeded:2,failed:0}]]);

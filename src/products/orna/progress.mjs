@@ -14,11 +14,11 @@ const select=(db,userId,key)=>db.prepare(query).bind(userId,key);
 const enabled=result=>result.results[0]?.sync_mode==='orna_cloud';
 const disabled=()=>json({error:'sync_mode_inactive'},409);
 const json=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
-export async function progressRequest(db,userId,op,body,now=Date.now(),commercial=false){
-  const gate=cloudAccessCondition(userId,now,commercial);
+export async function progressRequest(db,userId,op,body,now=Date.now()){
+  const gate=cloudAccessCondition(userId,now);
   if(op==='pull'){
     if(!exact(body,['keys'])||!batchValid(body.keys)||!body.keys.every(validKey)||!distinct(body.keys))return json({error:'invalid_request'},400);
-    const [mode,...rows]=await db.batch([modeStatement(db,userId,now,commercial),...body.keys.map(key=>select(db,userId,key))]);
+    const [mode,...rows]=await db.batch([modeStatement(db,userId,now),...body.keys.map(key=>select(db,userId,key))]);
     if(!enabled(mode))return disabled();
     return json({records:rows.flatMap(r=>r.results)});
   }
@@ -33,17 +33,17 @@ export async function progressRequest(db,userId,op,body,now=Date.now(),commercia
         WHERE EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
           AND (${gate.sql})
           AND (EXISTS (SELECT 1 FROM orna_progress WHERE user_id=? AND record_key=?)
-           OR (?=0 ${commercial?'':'AND (SELECT COUNT(*) FROM orna_progress WHERE user_id=?)<5000'}))
+           OR (?=0))
         ON CONFLICT(user_id,record_key) DO UPDATE SET
           page=excluded.page,revision=orna_progress.revision+1,
           device_id=excluded.device_id,mutation_id=excluded.mutation_id,updated_at=excluded.updated_at,operation_at=excluded.operation_at
         WHERE orna_progress.revision=? AND orna_progress.mutation_id<>excluded.mutation_id
           AND (excluded.operation_at IS NULL OR orna_progress.operation_at IS NULL OR excluded.operation_at>orna_progress.operation_at)
           AND orna_progress.revision<9007199254740991`)
-        .bind(userId,c.key,c.page,c.device_id,c.mutation_id,now,c.operation_at??null,userId,...gate.args,userId,c.key,c.base_revision,...(commercial?[]:[userId]),c.base_revision),
+        .bind(userId,c.key,c.page,c.device_id,c.mutation_id,now,c.operation_at??null,userId,...gate.args,userId,c.key,c.base_revision,c.base_revision),
       select(db,userId,c.key)
     ]);
-    const [mode,...rows]=await db.batch([modeStatement(db,userId,now,commercial),...statements]);
+    const [mode,...rows]=await db.batch([modeStatement(db,userId,now),...statements]);
     if(!enabled(mode))return disabled();
     return json({results:body.changes.map((c,i)=>{
       const record=rows[2*i+1].results[0]||null;

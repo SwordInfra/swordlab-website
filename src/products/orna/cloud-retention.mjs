@@ -19,8 +19,7 @@ export async function cloudAccess(db,userId,now=Date.now()){
   return {allowed:false,state:row.had_grant?'retained':'unentitled'};
 }
 
-export function cloudAccessCondition(userId,now,commercial){
-  if(!commercial)return {sql:'1',args:[]};
+export function cloudAccessCondition(userId,now){
   if(!validTime(now))throw Error('invalid_server_time');
   return {sql:`EXISTS (SELECT 1 FROM (${grants}) g WHERE g.user_id=?)`,
     args:[now,now,now,now,now,now,userId]};

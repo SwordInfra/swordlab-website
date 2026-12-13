@@ -105,7 +105,7 @@ remains unchanged.
 ## Paddle sandbox checkout (phase 3b, initial acceptance)
 
 The owner selected Paddle Sandbox for evaluation. Use the existing
-SwordLab Worker, without enabling the production commercialization gate.
+SwordLab Worker, without enabling production checkout.
 This implementation is a separate, Access-protected acceptance surface;
 it deliberately does not call the production reconciliation writer from
 phase 3a. Migration 0015 creates two test-only tables in AUTH_DB with
@@ -343,12 +343,12 @@ The next additive migration, `0022_orna_paddle_live_checkout`, creates only
 production checkout reservations and the durable event inbox. Apply it after
 merge and before configuring live secrets or connecting notifications. It
 contains no backfill or updates to existing accounts, subscriptions or sandbox
-state. Production Worker configuration still keeps commercialization off.
+state. At this historical rollout stage, production checkout remained off.
 
 - `GET /api/products/orna/billing/v1/checkout` returns the signed-in verified
   account's checkout status and Paddle.js initialization options; POST accepts
   only a server-defined `plus` or `pro` plan with a same-origin verified web
-  session. Both endpoints require the commercialization gate. New transactions
+  session. Both endpoints require the checkout gate. New transactions
   are reserved before contacting Paddle and use a server-owned price, quantity
   one, USD and an opaque attempt ID. Existing subscriptions are not replaced.
 - An ambiguous creation failure leaves the reservation unresolved rather than
@@ -476,10 +476,9 @@ personally. No automatic test charge or renewal is authorized.
 
 
 The canonical Install and Console Subscription pages expose real entitlement
-and no-card trial UI when `ORNA_COMMERCIALIZATION_ENABLED=true`, independently
-of Paddle readiness. Paid Pricing buttons and interactive checkout require
+and no-card trial UI independently of Paddle readiness. Paid Pricing buttons and interactive checkout require
 `ORNA_CHECKOUT_ENABLED=true` plus complete live configuration. The Worker
-alone selects enabled markup; query parameters cannot override the flags.
+alone selects enabled markup; query parameters cannot override purchase availability.
 While purchases are disabled, the Console reads the trial/entitlement and usage
 contracts without calling Paddle or initializing Checkout. Verified webhooks
 and scheduled reconciliation continue regardless of the purchase flag.
@@ -674,7 +673,7 @@ Retain email action links and authenticated in-app installation remain
 separate end-to-end acceptance cases in #153. Do not treat the demo as
 proof that dashboard validation or the full recovery lifecycle passed.
 
-Initialization is independent of the commercialization gate. No
+Initialization is independent of checkout availability. No
 Checkout.open call, price IDs, customer IDs, API key or webhook signing
 secret are exposed by this integration. Pricing buttons and server
 purchase APIs remain gated. A Paddle client-side token is designed for
@@ -718,8 +717,7 @@ identity-transition protections. Other pages initialize at most once per
 document after a successful authenticated API read. Retain is optional to
 rendering: missing or failing SDK/identity lookup must not interrupt settings.
 Transaction-bearing URLs are not allowed to bypass the authenticated
-payment-link route. The read-only Retain API is independent of both
-commercialization and the paid checkout gate; this does not enable purchases,
+payment-link route. The read-only Retain API is independent of the paid checkout gate; this does not enable purchases,
 provider mutations, or the Sandbox Retain features.
 
 Acceptance: unit/authentication tests and a browser fixture cover all four

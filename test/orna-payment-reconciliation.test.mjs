@@ -75,10 +75,24 @@ test('verified provider snapshots reconcile atomically and preserve trial histor
     assert.equal(await plan('b'),'free');
     assert.equal(await reconcilePaymentEvent(db,event('a','retry'),async()=>assert.fail('duplicate provider event fetched')),'duplicate');
     assert.equal(await plan('a'),'free');
-    const env={ASSETS:{fetch(){assert.fail('must not serve');}},AUTH_DB:db};
-    for(const path of ['/api/products/orna/billing/v1/checkout','/api/products/orna/billing/v1/webhook','/api/orna/v1/billing/manage']){
-      assert.equal((await worker.fetch(new Request('https://swordlab.dev'+path,{method:'POST'}),env,{})).status,404);
-    }
+    // Pause purchases, not billing or reconciliation. The checkout gate
+    // precedes account configuration; unknown routes still pass through the
+    // ordinary account and extension authentication boundaries.
+    const env={ASSETS:{fetch(){assert.fail('must not serve');}},AUTH_DB:db,
+      BETTER_AUTH_SECRET:'fixture-only-secret-at-least-32-bytes',ORNA_CHECKOUT_ENABLED:'false'};
+    const post=(path,config=env)=>worker.fetch(new Request('https://swordlab.dev'+path,{method:'POST'}),config,{});
+    const checkout=await post('/api/products/orna/billing/v1/checkout',{ORNA_CHECKOUT_ENABLED:'false'});
+    assert.equal(checkout.status,404);
+    assert.equal((await checkout.json()).error,'not_found');
+    const unknownWebhook=await post('/api/products/orna/billing/v1/webhook');
+    assert.equal(unknownWebhook.status,404);
+    assert.equal((await unknownWebhook.json()).error,'not_found');
+    const unauthenticated=await post('/api/orna/v1/billing/manage');
+    assert.equal(unauthenticated.status,401);
+    assert.equal((await unauthenticated.json()).error,'sign_in_required');
+    const discovery=await worker.fetch(new Request('https://swordlab.dev/api/products/orna/billing/v1/config'),env,{});
+    assert.equal(discovery.status,200);
+    assert.deepEqual(await discovery.json(),{enabled:true});
     await db.prepare('DELETE FROM user WHERE id=?').bind('b').run();
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_payment_identities WHERE user_id=?').bind('b').first()).n,0);
   } finally {await mf.dispose();}
