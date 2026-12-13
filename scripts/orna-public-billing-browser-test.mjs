@@ -168,9 +168,9 @@ export async function testCommercialAccessWithoutCheckout(browser,url){
   await page.goto(url+path+'?plan=pro&_ptxn=txn_foreign');
   await page.locator('#billing-details').waitFor({state:'visible'});
   assert.equal(await page.locator('#billing-plan').textContent(),'Orna Pro');
-  assert.equal(await page.locator('#billing-price').textContent(),'Complimentary access');
+  assert.equal(await page.locator('#billing-plan-kind').textContent(),'Complimentary access');
   assert.equal(await page.locator('#billing-usage').count(),0);
-  for(const id of ['purchase','plus','pro','trial','pending','manage'])assert.equal(await page.locator('#billing-'+id).isVisible(),false,id);
+  for(const id of ['change','keep','resume-subscription','trial','pending','manage','sync'])assert.equal(await page.locator('#billing-'+id).isVisible(),false,id);
   assert.deepEqual(payments,[]);assert.deepEqual(errors,[]);
  }finally{await page.close();}
 }

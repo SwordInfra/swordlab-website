@@ -140,3 +140,75 @@ html[data-theme="light"] .cloud-plan-badge:is([data-plan=plus],[data-plan=pro]){
 @media(max-width:600px){
   .cloud-stat>strong{font-size:26px}
 }
+
+/* Subscription management: one plan summary and one payment action. */
+.subscription-main>h1{margin-bottom:24px}
+.subscription-card{padding:24px;margin-bottom:18px}
+.subscription-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:22px}
+.subscription-card .subscription-section-title{font-size:16px;font-weight:650;line-height:1.4;margin:0;color:var(--ink)}
+.subscription-identity{display:flex;align-items:center;gap:14px;margin:0 0 22px;min-width:0}
+.subscription-plan-icon,.subscription-payment-icon{display:grid;place-items:center;width:52px;height:52px;flex:none;border-radius:12px;color:var(--accent);background:var(--accent-soft)}
+.subscription-identity[data-plan=free] .subscription-crown,.subscription-identity:not([data-plan=free]) .subscription-book{display:none}
+.subscription-identity[data-plan=free] .subscription-plan-icon,.subscription-choice[data-plan=free] .subscription-plan-icon{color:var(--muted);background:var(--surface-raised)}
+.subscription-identity:not([data-plan=free]) .subscription-plan-icon,.subscription-choice:not([data-plan=free]) .subscription-plan-icon{color:var(--membership-gold);background:color-mix(in srgb,var(--membership-gold) 9%,var(--surface))}
+.subscription-main,.subscription-plan-dialog{--membership-gold:#efc66f}
+html[data-theme=light] :is(.subscription-main,.subscription-plan-dialog){--membership-gold:#86590b}
+.subscription-identity h3{font-size:26px;line-height:1.2;letter-spacing:-.025em;margin:0 0 4px;color:var(--ink)}
+.subscription-identity:not([data-plan=free]) h3,.subscription-choice:not([data-plan=free]) strong{color:var(--membership-gold)}
+.subscription-identity p,.subscription-metrics span,.subscription-note{font-size:13px;color:var(--muted);margin:0}
+.subscription-status{font-size:12px;color:var(--accent);font-weight:600}
+.subscription-status[data-tone=active]{color:var(--muted-strong);display:inline-flex;align-items:center;gap:6px}
+.subscription-status[data-tone=active]::before{content:"";width:7px;height:7px;background:#75b698;border-radius:50%;flex:none}
+html[data-theme=light] .subscription-status[data-tone=active]::before{background:#41825f}
+.subscription-status[data-tone=scheduled]{color:var(--quota-warning)}
+.subscription-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:18px 0;border-top:1px solid var(--line);gap:20px}
+.subscription-metrics>div+div{border-left:1px solid var(--line);padding-left:20px}
+.subscription-metrics p{font-size:20px;font-weight:650;line-height:1.4;margin:6px 0 0;color:var(--ink);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.subscription-note{line-height:1.6;overflow-wrap:anywhere;margin:0 0 12px}
+.subscription-card-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:18px}
+.subscription-plan-link{color:var(--accent);font-size:13px}
+.subscription-plan-link:hover{text-decoration:underline}
+.subscription-plan-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.subscription-plan-actions>button{min-height:40px;padding:8px 16px;max-width:100%;white-space:normal}
+.subscription-billing-row{width:100%;display:flex;align-items:center;gap:14px;text-align:left;color:var(--ink);font:inherit;border:0;border-radius:9px;background:transparent;padding:10px 0;cursor:pointer}
+.subscription-billing-row:hover{background:var(--accent-soft)}
+.subscription-billing-row:disabled{opacity:.6;cursor:default}
+.subscription-payment-icon{width:40px;height:40px;border-radius:9px}
+.subscription-billing-copy{flex:1;min-width:0;overflow-wrap:anywhere}
+.subscription-billing-copy strong,.subscription-billing-copy small{display:block}
+.subscription-billing-copy strong{font-size:14px;font-weight:600}
+.subscription-billing-copy small{font-size:12px;color:var(--muted);margin-top:4px}
+.subscription-billing-row>svg{color:var(--muted);flex:none}
+.subscription-feedback{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.subscription-feedback #billing-message{flex:1;min-width:0}
+.subscription-feedback:has(#billing-message:empty):not(:has(button:not([hidden]))){display:none}
+.subscription-plan-dialog{width:min(510px,calc(100vw - 32px))}
+.subscription-choices{border:0;margin:20px 0;padding:0;display:grid;gap:10px;min-width:0}
+.subscription-choice{display:grid;grid-template-columns:36px minmax(0,1fr) auto 16px;align-items:center;gap:12px;padding:14px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.subscription-choice input{grid-column:4;grid-row:1;width:16px;height:16px;margin:0;accent-color:var(--accent)}
+.subscription-choice .subscription-plan-icon{grid-column:1;grid-row:1;width:36px;height:36px;border-radius:9px}
+.subscription-choice .subscription-plan-icon svg{width:20px;height:20px}
+.subscription-choice-copy{grid-column:2;grid-row:1;min-width:0;overflow-wrap:anywhere}
+.subscription-choice-copy strong,.subscription-choice-copy small,.subscription-choice-price small{display:block}
+.subscription-choice-copy small,.subscription-choice-price small{font-size:12px;color:var(--muted)}
+.subscription-choice-price{grid-column:3;grid-row:1;text-align:right}
+.subscription-choice:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.subscription-choice:has(input:disabled){cursor:default;opacity:.7}
+.subscription-choice:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+.subscription-choice-current{font-weight:600;margin-top:4px}
+@media(max-width:600px){
+ .subscription-card{padding:14px}
+ .subscription-section-head{margin-bottom:16px}
+ .subscription-identity{gap:10px;margin-bottom:16px;flex-wrap:wrap}
+ .subscription-identity h3{font-size:22px}
+ .subscription-metrics{grid-template-columns:1fr;gap:12px;padding:14px 0}
+ .subscription-metrics>div+div{border-left:0;border-top:1px solid var(--line);padding:12px 0 0}
+ .subscription-metrics p{font-size:18px}
+ .subscription-plan-actions{width:100%}
+ .subscription-plan-actions>button{flex:1}
+ .subscription-billing-row{gap:8px}
+ .subscription-payment-icon{width:30px;height:30px}
+ .subscription-plan-dialog{padding:18px}
+ .subscription-choice{padding:10px;gap:8px;grid-template-columns:28px minmax(0,1fr) auto 16px}
+ .subscription-choice .subscription-plan-icon{width:28px;height:28px}
+}

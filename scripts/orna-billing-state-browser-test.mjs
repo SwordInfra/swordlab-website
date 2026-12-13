@@ -53,20 +53,23 @@ export async function testBillingStateMatrix(browser,url){
     await page.evaluate(value=>SwordLabI18n.setPreference(value),locale);
     assert.equal(await page.locator('html').getAttribute('lang'),locale);
     await expectText('plan',await translated('Orna {0}',{free:'Free',plus:'Plus',pro:'Pro'}[scenario.plan]));
-    if(scenario.price)await expectText('price',await translated(scenario.price));
+    if(scenario.price)await expectText('plan-kind',await translated(scenario.price));
+    assert.ok(await page.locator('#billing-price').textContent());
+    assert.equal(await page.locator('#billing-identity').getAttribute('data-plan'),scenario.plan);
     if(scenario.period){
-     const actual=await page.locator('#billing-period').textContent();
-     if(scenario.period.includes('{0}')){
-      const marker='__DATE__',template=await translated(scenario.period,marker);
+     const actual=await page.locator(scenario.id==='scheduled-downgrade'||scenario.id==='canceling'?'#billing-scheduled-note':'#billing-access-note').textContent();
+     const source=scenario.id==='canceling'?'Switches to Free on {0}. Your subscription will not renew.':scenario.period;
+     if(source.includes('{0}')){
+      const marker='__DATE__',template=await translated(source,marker);
       const [prefix,suffix]=template.split(marker);assert.ok(actual.startsWith(prefix)&&actual.endsWith(suffix),actual);
-     }else assert.equal(actual,await translated(scenario.period));
+     }else assert.equal(actual,await translated(source));
     }
     // Automatic trial has no manual activation control. Cloud usage and
     // online-device capacity are tested on their dedicated pages instead.
     assert.equal(await page.locator('#billing-trial').count(),0);
     assert.equal(await page.locator('#billing-trial-note').isVisible(),scenario.id==='trial');
     assert.equal(await page.locator('#billing-trial-badge').isVisible(),scenario.id==='trial');
-    for(const id of ['plus','pro','manage','pending'])assert.equal(await page.locator('#billing-'+id).isVisible(),false,id);
+    for(const id of ['change','keep','resume-subscription','manage','pending','sync'])assert.equal(await page.locator('#billing-'+id).isVisible(),false,id);
     assert.equal(await page.locator('#billing-usage').count(),0);
     for(const [theme,width] of [['light',1440],['dark',375]]){
      await page.emulateMedia({colorScheme:theme});await page.setViewportSize({width,height:900});
