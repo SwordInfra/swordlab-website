@@ -34,3 +34,15 @@ test('compact product console copy is translated in all supported locales',async
     for(const key of ['Product Console','Product Console — SwordLab','Your products','Products — SwordLab','SWORDLAB · CONSOLE','Manage your SwordLab products in one place.','Manage your reading experience and cloud synchronization.','Manage product'])assert.ok(!Object.hasOwn(c[locale],key));
   }
 });
+
+test('all product management pages retain the full Orna website navigation',async()=>{
+  const header=html=>html.match(/<header class="site-header">[\s\S]*?<\/header>/)[0];
+  const expected=header(await read('public/products/orna/index.html'))
+    .replace(' aria-current="page"','')
+    .replace('class="nav-console" href="/console/" hidden','class="nav-console" href="/console/" aria-current="page" hidden');
+  for(const path of ['console','console/orna','console/orna/subscription','console/orna/devices','console/orna/data']){
+    const html=await read('public/'+path+'/index.html');
+    assert.equal(header(html),expected,path);
+    assert.match(html,/<script src="\/assets\/site\.js" defer><\/script>/);
+  }
+});

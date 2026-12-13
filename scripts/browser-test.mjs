@@ -683,7 +683,7 @@ try {
       await page.goto(url+'/account/');
       await page.waitForURL('**/console/');
       await page.getByRole('heading',{name:'Product List'}).waitFor();
-      await page.getByRole('link',{name:'Account',exact:true}).click();
+      await page.getByRole('link',{name:'Account: Reader',exact:true}).click();
       await page.getByRole('heading',{name:'Profile',exact:true}).waitFor();
       assert.equal(await page.getByRole('heading',{name:'Cloud Sync'}).count(),0);
       await page.getByRole('link',{name:'Console',exact:true}).click();

@@ -130,6 +130,10 @@ Other products own their separate settings modules, routes and tables.
 ### PDF storage preferences
 
 The Cloud Sync sidebar page contains separate Cloud usage, Sync mode and PDF settings cards.
+The product management pages retain the website navigation, with Console marked active.
+Features unavailable on the current plan show a lock hint beneath their description;
+eligible features do not show entitlement hints. Preferred PDF URL is nested under
+Store online PDFs and is shown when online PDF storage is enabled.
 Migration `0006_orna_pdf_storage.sql` adds two independent boolean preferences
 (default false for existing and new accounts). Off disables the controls but
 preserves their values; clients must require an active provider before acting

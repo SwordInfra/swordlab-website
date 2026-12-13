@@ -6,9 +6,34 @@
   <title>Orna Settings — SwordLab</title><link rel="icon" href="/assets/orna.png">
   <script src="/assets/site-i18n-catalog.js"></script><script src="/assets/site-i18n.js"></script><script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css">
   <link rel="stylesheet" href="/assets/account.css"><link rel="stylesheet" href="/assets/orna-billing.css"><script type="module" src="/assets/orna-settings.js"></script>
+  <script src="/assets/site.js" defer></script>
 </head>
 <body class="account-page">
-  <header class="site-header"><div class="shell nav console-nav"><a class="wordmark" href="/"><img src="/assets/swordlab.svg" width="30" height="30" alt=""><span class="brand-sword">Sword</span>Lab</a><nav aria-label="Console navigation"><a href="/console/" aria-current="page">Products</a><a href="/account/?view=profile">Account</a></nav></div></header>
+  <header class="site-header">
+    <div class="shell nav">
+      <a class="wordmark" href="/" aria-label="SwordLab home"><img src="/assets/swordlab.svg" width="30" height="30" alt=""><span class="brand-sword">Sword</span>Lab</a>
+      <nav aria-label="Main navigation" data-account-nav>
+        <div class="product-menu">
+          <button type="button" class="menu-toggle" aria-expanded="false" aria-controls="product-list">Products <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+          <div id="product-list" class="dropdown" hidden>
+            <span class="menu-caption">OUR PRODUCTS</span>
+            <a href="/products/orna/" class="product-link"><img src="/assets/orna.png" width="36" height="36" alt=""><span><strong>Orna</strong><small>A browser-native reader</small></span><span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+        <a class="nav-docs" href="/products/orna/documentation/">Documentation</a>
+        <a class="nav-pricing" href="/products/orna/pricing/">Pricing</a>
+        <a class="nav-download" href="/products/orna/download/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Install</a>
+        <a class="nav-account" href="/account/">Sign in</a>
+        <a class="nav-account nav-signup" href="/account/?mode=signup">Sign up</a>
+        <a class="nav-console" href="/console/" aria-current="page" hidden>Console</a>
+        <a class="nav-profile" href="/account/?view=profile" hidden aria-label="Account"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg><span class="nav-profile-name"></span></a>
+        <button class="theme-toggle" type="button" aria-label="Switch to light mode">
+  <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
+  <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.4A8.8 8.8 0 0 1 8.6 3.5a8.8 8.8 0 1 0 11.9 11.9Z"/></svg>
+</button>
+      </nav>
+    </div>
+  </header>
   <div class="orna-settings-layout">
     <aside class="orna-settings-sidebar">
       <a class="console-back" href="/console/"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6 6-6-6 6-6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>All products</a>
@@ -37,7 +62,7 @@
             <p class="settings-hint">Choose how your library and reading progress are synced.</p>
             <fieldset id="sync-options" disabled aria-labelledby="sync-mode-title">
               <label class="sync-option"><input type="radio" name="sync_mode" value="off"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg><span><strong>Off</strong><small>Do not sync reading data across devices.</small></span></label>
-              <label class="sync-option"><input type="radio" name="sync_mode" value="orna_cloud"><img src="/assets/orna-cloud.svg" alt="" width="26" height="26"><span><strong>Orna Cloud</strong><small>Sync your library and progress across devices.</small></span><span id="cloud-entitlement" class="entitlement-label" hidden>Plus / Pro exclusive</span></label>
+              <label class="sync-option"><input type="radio" name="sync_mode" value="orna_cloud"><img src="/assets/orna-cloud.svg" alt="" width="26" height="26"><span><strong>Orna Cloud</strong><small>Sync your library and progress across devices.</small><span id="cloud-entitlement" class="entitlement-hint" hidden><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg><span>Plus / Pro exclusive</span></span></span></label>
               <label class="sync-option planned"><input type="radio" name="sync_mode" value="google_drive" disabled><svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true"><path d="m10 3 8 0 9 16-8 0z" fill="#fbbc04"/><path d="M10 3 1 19l4 7 9-16z" fill="#34a853"/><path d="M1 19h26l-4 7H5z" fill="#4285f4"/></svg><span><strong>Google Drive</strong></span><span class="sync-planned">Coming soon</span></label>
               <label class="sync-option planned"><input type="radio" name="sync_mode" value="evernote" disabled><img src="/assets/evernote.svg" alt="" width="26" height="26"><span><strong>Evernote</strong></span><span class="sync-planned">Coming soon</span></label>
             </fieldset>
@@ -46,9 +71,11 @@
             <h2 id="pdf-storage-title">PDF settings</h2>
             <p class="settings-hint">Manage how PDF files are synced and stored.</p>
             <fieldset id="pdf-storage-options" disabled aria-labelledby="pdf-storage-title">
-              <label class="pdf-setting"><span class="pdf-setting-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h7l2 3h9v11H3zM12 16v-5m-3 3 3-3 3 3"/></svg></span><span class="pdf-setting-copy"><strong id="local-pdf-label">Sync local PDFs</strong><small id="local-pdf-desc">Upload local PDFs and access them from any device.</small></span><span id="local-pdf-entitlement" class="entitlement-label" hidden>Pro exclusive</span><input type="checkbox" class="pdf-switch" name="sync_local_pdfs" role="switch" aria-labelledby="local-pdf-label" aria-describedby="local-pdf-desc"></label>
-              <label class="pdf-setting"><span class="pdf-setting-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></span><span class="pdf-setting-copy"><strong id="online-pdf-label">Store online PDFs</strong><small id="online-pdf-desc">Keep a cloud copy, even if the original file changes or disappears.</small></span><span id="online-pdf-entitlement" class="entitlement-label" hidden>Plus / Pro exclusive</span><input type="checkbox" class="pdf-switch" name="store_online_pdfs" role="switch" aria-labelledby="online-pdf-label" aria-describedby="online-pdf-desc"></label>
-              <label class="pdf-setting online-pdf-preference" id="online-pdf-preference" hidden><span class="pdf-setting-copy"><strong>Preferred PDF URL</strong><small>Choose which URL to open when a cloud copy is available.</small></span><select name="online_pdf_preference" aria-label="Preferred PDF URL"><option value="source">Original URL</option><option value="cloud">Cloud URL</option></select></label>
+              <label class="pdf-setting"><span class="pdf-setting-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h7l2 3h9v11H3zM12 16v-5m-3 3 3-3 3 3"/></svg></span><span class="pdf-setting-copy"><strong id="local-pdf-label">Sync local PDFs</strong><small id="local-pdf-desc">Upload local PDFs and access them from any device.</small><span id="local-pdf-entitlement" class="entitlement-hint" hidden><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg><span>Pro exclusive</span></span></span><input type="checkbox" class="pdf-switch" name="sync_local_pdfs" role="switch" aria-labelledby="local-pdf-label" aria-describedby="local-pdf-desc"></label>
+              <div class="online-pdf-group" role="group" aria-labelledby="online-pdf-label">
+                <label class="pdf-setting"><span class="pdf-setting-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></span><span class="pdf-setting-copy"><strong id="online-pdf-label">Store online PDFs</strong><small id="online-pdf-desc">Keep a cloud copy, even if the original file changes or disappears.</small><span id="online-pdf-entitlement" class="entitlement-hint" hidden><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg><span>Plus / Pro exclusive</span></span></span><input type="checkbox" class="pdf-switch" name="store_online_pdfs" role="switch" aria-labelledby="online-pdf-label" aria-describedby="online-pdf-desc"></label>
+                <label class="pdf-setting online-pdf-preference" id="online-pdf-preference" hidden><svg class="pdf-subsetting-marker" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3v9a4 4 0 0 0 4 4h10m-4-4 4 4-4 4"/></svg><span class="pdf-setting-copy"><strong>Preferred PDF URL</strong><small>Choose which URL to open when a cloud copy is available.</small></span><select name="online_pdf_preference" aria-label="Preferred PDF URL"><option value="source">Original URL</option><option value="cloud">Cloud URL</option></select></label>
+              </div>
             </fieldset>
             <p class="settings-privacy"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg><span id="pdf-privacy">Your files are private and uploaded only with your consent.</span></p>
           </section>

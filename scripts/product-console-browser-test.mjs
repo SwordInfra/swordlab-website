@@ -13,13 +13,17 @@ export async function testProductConsole(browser,url){
       const errors=[];
       try{
         page.on('pageerror',error=>errors.push(error.message));
-        await page.route('**/api/auth/get-session',route=>route.fulfill({json:{user:{id:'reader',email:'reader@example.test',emailVerified:true}}}));
+        await page.route('**/api/auth/get-session',route=>route.fulfill({json:{user:{id:'reader',name:'Reader',email:'reader@example.test',emailVerified:true}}}));
         await page.route('**/api/products/orna/admission/v1/config',route=>route.fulfill({status:404,json:{}}));
         await page.route('**/api/products/orna/retain/v1/initialize',route=>route.fulfill({json:{initialize:null}}));
         for(const width of [1440,375,320]){
           await page.setViewportSize({width,height:900});
           await page.goto(url+'/console/');
           await page.locator('#console-products').waitFor();
+          await page.locator('[data-account-nav][data-session-state=signed-in]').waitFor();
+          assert.ok(await page.locator('.nav-console[aria-current=page]').isVisible());
+          for(const selector of ['.menu-toggle','.nav-docs','.nav-pricing','.nav-download','.nav-profile','.site-language','.theme-toggle'])assert.ok(await page.locator('.site-header '+selector).isVisible(),selector);
+          assert.equal(await page.locator('.site-header [aria-current=page]').count(),1);
           assert.equal(await page.locator('main h1').count(),1);
           assert.equal(await page.locator('.console-identity,.console-brand,.console-label').count(),0);
           assert.equal(await page.title(),title+' — SwordLab');
