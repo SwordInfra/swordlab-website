@@ -55,6 +55,8 @@ Open http://localhost:8080. The build currently refreshes the permanent Orna pro
 
 GitHub Actions runs static tests and Chromium checks at desktop and mobile widths once per pull request revision and again on main after merge. Superseded runs are cancelled. The Ubuntu 24.04 browser job uses its existing system libraries, caches the pinned Playwright 1.56.1 headless Chromium and checksum-verified Noto CJK package, and avoids per-run apt downloads. Both required checks (`test` and `browser`) remain unchanged. Dark and light theme screenshots are available as the `swordlab-page-preview` CI artifact. See [CI environment and troubleshooting](docs/ci.md).
 
+For reproducible browser load-time measurements, see [page performance benchmarks](docs/page-benchmark.md).
+
 ## Deployment
 
 The target is one Cloudflare Worker named `swordlab-website` with the custom domain `swordlab.dev`.
