@@ -5,6 +5,8 @@ const decoder=new TextDecoder('utf-8',{fatal:true});
 const providers=Object.freeze({
   google_drive:Object.freeze({
     authorize:'https://accounts.google.com/o/oauth2/v2/auth',
+    token:'https://oauth2.googleapis.com/token',
+    account:'https://www.googleapis.com/drive/v3/about?fields=user(permissionId,emailAddress,displayName)',
     clientId:'ORNA_GOOGLE_DRIVE_CLIENT_ID',
     clientSecret:'ORNA_GOOGLE_DRIVE_CLIENT_SECRET',
     scope:'https://www.googleapis.com/auth/drive.file',
@@ -12,6 +14,8 @@ const providers=Object.freeze({
   }),
   dropbox:Object.freeze({
     authorize:'https://www.dropbox.com/oauth2/authorize',
+    token:'https://api.dropboxapi.com/oauth2/token',
+    account:'https://api.dropboxapi.com/2/users/get_current_account',
     clientId:'ORNA_DROPBOX_CLIENT_ID',
     clientSecret:'ORNA_DROPBOX_CLIENT_SECRET',
     scope:'account_info.read files.content.read files.content.write files.metadata.read',
@@ -34,16 +38,20 @@ export async function createOAuthAttempt(){
   const state=base64url(random(32)),verifier=base64url(random(32));
   return {state,verifier,stateHash:await hash(state),challenge:await hash(verifier)};
 }
-export function authorizationUrl(env,provider,attempt){
+export function storageOAuthConfig(env,provider){
   if(!validProvider(provider))throw Error('storage_provider_invalid');
   const config=providers[provider];
   if(typeof env?.[config.clientId]!=='string'||!env[config.clientId].trim()||
     typeof env?.[config.clientSecret]!=='string'||!env[config.clientSecret].trim())throw Error('storage_oauth_unconfigured');
+  return {...config,clientId:env[config.clientId],clientSecret:env[config.clientSecret],redirectUri:'https://swordlab.dev/api/products/orna/storage-auth/v1/callback/'+provider};
+}
+export function authorizationUrl(env,provider,attempt){
+  const config=storageOAuthConfig(env,provider);
   if(!validRandom(attempt?.state)||!validRandom(attempt?.challenge))throw Error('storage_oauth_attempt_invalid');
   const url=new URL(config.authorize);
   url.search=new URLSearchParams({
-    client_id:env[config.clientId],
-    redirect_uri:'https://swordlab.dev/api/products/orna/storage-auth/v1/callback/'+provider,
+    client_id:config.clientId,
+    redirect_uri:config.redirectUri,
     response_type:'code',scope:config.scope,state:attempt.state,
     code_challenge:attempt.challenge,code_challenge_method:'S256',...config.extra
   }).toString();
