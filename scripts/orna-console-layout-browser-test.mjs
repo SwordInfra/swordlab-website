@@ -209,9 +209,10 @@ export async function testConsoleLayout(browser,url){
           assert.ok(await page.locator('#device-plan').evaluate((el,plan)=>(getComputedStyle(el,'::before').content!=='none')===(plan!=='free'),fixturePlan));
           if(count){
             await page.waitForFunction(()=>{
-              const buttons=[...document.querySelectorAll('.device-remove')],accent=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
-              const probe=document.createElement('span');probe.style.color=accent;document.body.append(probe);const expected=getComputedStyle(probe).color;probe.remove();
-              return buttons.every(b=>getComputedStyle(b).color===expected&&getComputedStyle(b).borderColor===expected&&Math.abs(b.getBoundingClientRect().right-buttons[0].getBoundingClientRect().right)<1);
+              const buttons=[...document.querySelectorAll('.device-remove')];
+              const probe=document.createElement('button');probe.className='primary';document.body.append(probe);
+              const expected=getComputedStyle(probe).backgroundColor,foreground=getComputedStyle(probe).color;probe.remove();
+              return buttons.every(b=>b.classList.contains('primary')&&getComputedStyle(b).backgroundColor===expected&&getComputedStyle(b).color===foreground&&Math.abs(b.getBoundingClientRect().right-buttons[0].getBoundingClientRect().right)<1);
             });
             assert.ok(await page.locator('.device-active time').first().getAttribute('title'));
             assert.ok(await page.locator('.device-login time').first().getAttribute('datetime'));

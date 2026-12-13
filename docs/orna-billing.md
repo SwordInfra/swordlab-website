@@ -18,7 +18,7 @@ Account admission remains independent of billing.
 The Devices page separates quota from
 the active-session list, uses the same membership marks as Cloud Sync, and
 shows each session's browser, platform, IP address, sign-in time and relative
-last activity (exact time on hover). List removal controls use the brand color;
+last activity (exact time on hover). List removal controls use the filled brand-primary button style;
 only the final destructive confirmation is red. A removal signs the device
 out without deleting its local reading data.
 
