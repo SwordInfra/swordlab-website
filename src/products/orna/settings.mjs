@@ -1,3 +1,4 @@
+import {pdfStorageProviders,providerSelectionFence} from './pdf-provider-selection.mjs';
 import {cloudAccessCondition} from './cloud-retention.mjs';
 import {effectivePlanSql} from './billing.mjs';
 // Reading sync is independent of the PDF byte storage provider. Keep the
@@ -6,13 +7,8 @@ export const providers=Object.freeze([
   {mode:'off',available:true},
   {mode:'orna_cloud',available:true}
 ]);
-export const pdfStorageProviders=Object.freeze([
-  {provider:'orna_cloud',available:true},
-  {provider:'google_drive',available:false},
-  {provider:'dropbox',available:false}
-]);
 export const supportedMode=mode=>providers.some(p=>p.mode===mode&&p.available);
-const supportedPdfProvider=provider=>pdfStorageProviders.some(p=>p.provider===provider&&p.available);
+const knownPdfProvider=provider=>pdfStorageProviders.some(p=>p.provider===provider);
 const allowedKeys=new Set(['sync_mode','sync_local_pdfs','store_online_pdfs','online_pdf_preference','expected_updated_at','confirm_disable','pdf_storage_provider']);
 export const modeStatement=(db,userId,now=Date.now())=>{
   const gate=cloudAccessCondition(userId,now);
@@ -21,7 +17,7 @@ export const modeStatement=(db,userId,now=Date.now())=>{
 export function validSettings(input){
   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>!allowedKeys.has(key))||!supportedMode(input.sync_mode))return false;
   const explicitProvider=Object.hasOwn(input,'pdf_storage_provider');
-  if(explicitProvider&&(!supportedPdfProvider(input.pdf_storage_provider)||input.sync_mode!=='orna_cloud'||!Object.hasOwn(input,'expected_updated_at')))return false;
+  if(explicitProvider&&(!knownPdfProvider(input.pdf_storage_provider)||input.sync_mode!=='orna_cloud'||!Object.hasOwn(input,'expected_updated_at')))return false;
   if(Object.hasOwn(input,'online_pdf_preference')&&!['source','cloud'].includes(input.online_pdf_preference))return false;
   const keys=Object.keys(input).filter(key=>!['online_pdf_preference','pdf_storage_provider'].includes(key));
   const flags=typeof input.sync_local_pdfs==='boolean'&&typeof input.store_online_pdfs==='boolean';
@@ -44,7 +40,7 @@ export function validVersionedSettings(input){
 const settingsStatement=(db,userId)=>db.prepare('SELECT sync_mode,updated_at,sync_local_pdfs,store_online_pdfs,online_pdf_preference,pdf_storage_provider FROM orna_settings WHERE user_id=?').bind(userId);
 const response=(userId,row)=>({user_id:userId,sync_mode:row?.sync_mode||'off',sync_local_pdfs:row?.sync_local_pdfs===1,store_online_pdfs:row?.store_online_pdfs===1,online_pdf_preference:row?.online_pdf_preference||'source',updated_at:row?.updated_at??null,providers,pdf_storage_provider:row?.pdf_storage_provider||'orna_cloud',pdf_storage_providers:pdfStorageProviders});
 export async function getSettings(db,userId){return response(userId,await settingsStatement(db,userId).first());}
-export async function setSettings(db,userId,input,now=Date.now()){
+export async function setSettings(db,userId,input,now=Date.now(),proof=null){
   if(!validSettings(input))throw Error('Unsupported settings');
   const {sync_mode:mode,sync_local_pdfs:local,store_online_pdfs:online,online_pdf_preference:preference,pdf_storage_provider:pdfProvider}=input;
   // Pausing synchronization retains all account data. Keep the existing
@@ -60,9 +56,12 @@ export async function setSettings(db,userId,input,now=Date.now()){
     return saved.meta.changes===1?response(userId,row.results[0]):null;
   }
 
+  if(pdfProvider&&!pdfStorageProviders.some(p=>p.provider===pdfProvider&&p.available))throw Error('pdf_provider_unavailable');
+  const fence=providerSelectionFence(userId,pdfProvider,proof,now);
+  const proRequired=local===true||!!pdfProvider&&pdfProvider!=='orna_cloud';
   const gate=cloudAccessCondition(userId,now);
-  const enableSql=gate.sql+(local===true?` AND (${effectivePlanSql})='pro'`:'');
-  const enableArgs=[...gate.args,...(local===true?[userId,now]:[])];
+  const enableSql=gate.sql+(proRequired?` AND (${effectivePlanSql})='pro'`:'')+' AND '+fence.sql;
+  const enableArgs=[...gate.args,...(proRequired?[userId,now]:[]),...fence.args];
   const canEnable=()=>db.prepare('SELECT ('+enableSql+') AS allowed').bind(...enableArgs).first();
   if(!(await canEnable()).allowed)return null;
 

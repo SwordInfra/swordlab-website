@@ -214,8 +214,8 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal(apiSaved.sync_local_pdfs,false);
     assert.equal(apiSaved.pdf_storage_provider,'orna_cloud');
     const choose={...apiSettings,expected_updated_at:apiSaved.updated_at,pdf_storage_provider:'dropbox'};
-    assert.equal((await request(pluginSettings,choose,header)).status,400);
-    assert.equal((await request(pluginSettings,{...choose,pdf_storage_provider:'google_drive'},header)).status,400);
+    assert.equal((await request(pluginSettings,choose,header)).status,409);
+    assert.equal((await request(pluginSettings,{...choose,pdf_storage_provider:'google_drive'},header)).status,409);
     const afterRejected=await (await request(pluginSettings,undefined,header)).json();
     assert.equal(afterRejected.updated_at,apiSaved.updated_at);
     assert.equal(afterRejected.pdf_storage_provider,'orna_cloud');

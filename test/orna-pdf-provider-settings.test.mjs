@@ -5,10 +5,11 @@ import {DatabaseSync} from 'node:sqlite';
 import {getSettings,validSettings,validVersionedSettings} from '../src/products/orna/settings.mjs';
 
 const enabled={sync_mode:'orna_cloud',sync_local_pdfs:false,store_online_pdfs:true,expected_updated_at:10};
-test('PDF provider is independent of reading sync and unimplemented providers are not writable',()=>{
+test('PDF provider is independent of reading sync and recognized providers require versioned settings',()=>{
   assert.equal(validSettings({...enabled,pdf_storage_provider:'orna_cloud'}),true);
   assert.equal(validVersionedSettings({...enabled,pdf_storage_provider:'orna_cloud'}),true);
-  for(const provider of ['google_drive','dropbox','evernote','off',null,'']) {
+  for(const provider of ['google_drive','dropbox'])assert.equal(validVersionedSettings({...enabled,pdf_storage_provider:provider}),true);
+  for(const provider of ['evernote','off',null,'']) {
     assert.equal(validSettings({...enabled,pdf_storage_provider:provider}),false);
     assert.equal(validVersionedSettings({...enabled,pdf_storage_provider:provider}),false);
   }

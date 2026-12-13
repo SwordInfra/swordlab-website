@@ -93,3 +93,18 @@ export async function decryptRefreshToken(keys,binding,envelope){
     return decoder.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:aad(binding,version),tagLength:128},key,bytes));
   }catch{throw Error('storage_credential_invalid');}
 }
+
+export function storageKeyring(env){
+  try{
+    const raw=env.ORNA_STORAGE_KEYRING,version=env.ORNA_STORAGE_KEY_VERSION;
+    if(typeof raw!=='string'||raw.length>16384||!/^v[1-9][0-9]{0,5}$/.test(version||''))return null;
+    const keys=JSON.parse(raw);
+    if(!keys||Array.isArray(keys)||typeof keys!=='object'||!Object.hasOwn(keys,version))return null;
+    for(const [v,k] of Object.entries(keys)){
+      if(!/^v[1-9][0-9]{0,5}$/.test(v)||typeof k!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(k))return null;
+      const bytes=atob(k.replace(/-/g,'+').replace(/_/g,'/'));
+      if(bytes.length!==32||btoa(bytes).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')!==k)return null;
+    }
+    return {keys,version};
+  }catch{return null;}
+}

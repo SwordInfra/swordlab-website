@@ -681,15 +681,17 @@ try {
       await page.waitForURL('**/console/orna/');
       await page.getByRole('heading',{name:'Cloud Sync'}).waitFor();
       assert.ok(await page.locator('input[value=off]').isChecked());
-      assert.ok(await page.locator('input[value=google_drive]').isDisabled());
-      assert.ok(await page.locator('input[value=evernote]').isDisabled());
+      assert.equal(await page.locator('input[name=sync_mode][value=google_drive]').count(),0);
+      assert.ok(await page.locator('#pdf-provider option[value=google_drive]').isDisabled());
+      assert.equal(await page.locator('input[name=sync_mode][value=evernote]').count(),0);
       freePlan=true;
       await page.reload();
       await page.locator('input[value=off]').waitFor({state:'visible'});
       assert.ok(await page.locator('input[value=off]').isChecked());
       assert.ok(await page.locator('input[value=orna_cloud]').isDisabled());
-      assert.ok(await page.locator('input[value=google_drive]').isDisabled());
-      assert.ok(await page.locator('input[value=evernote]').isDisabled());
+      assert.equal(await page.locator('input[name=sync_mode][value=google_drive]').count(),0);
+      assert.ok(await page.locator('#pdf-provider option[value=google_drive]').isDisabled());
+      assert.equal(await page.locator('input[name=sync_mode][value=evernote]').count(),0);
       await page.locator('input[value=orna_cloud]').evaluate(input=>{
         input.checked=true;input.dispatchEvent(new Event('change',{bubbles:true}));
       });

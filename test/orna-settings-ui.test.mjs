@@ -4,14 +4,14 @@ import {readFile} from 'node:fs/promises';
 import {setCopy} from '../public/assets/site-copy.mjs';
 const read=path=>readFile(new URL('../public/'+path,import.meta.url),'utf8');
 const base={sync_mode:'off',sync_local_pdfs:false,store_online_pdfs:false,online_pdf_preference:'source'};
-const providers=['off','orna_cloud','google_drive','evernote'].map(mode=>({mode,available:['off','orna_cloud'].includes(mode)}));
+const providers=['off','orna_cloud'].map(mode=>({mode,available:['off','orna_cloud'].includes(mode)}));
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-async function setup({capabilities,usage,usageStatus=200,beforeSettings}={}){
+async function setup({capabilities,usage,usageStatus=200,beforeSettings,pdfProviders}={}){
   const radios=providers.map(({mode})=>({value:mode,checked:false}));
   const mode={get value(){return radios.find(r=>r.checked)?.value||'';}};
-  const local={checked:false},online={checked:false},preference={value:'source'};
-  const form={elements:{sync_mode:mode,sync_local_pdfs:local,store_online_pdfs:online,online_pdf_preference:preference},querySelectorAll:()=>radios};
-  const nodes=Object.fromEntries(['online-pdf-preference','sync-options','pdf-storage-options','sync-save','sync-retry','sync-message','pdf-privacy','sync-panel','sync-confirm','sync-confirm-title','sync-confirm-copy','sync-confirm-warning','sync-confirm-extra','sync-confirm-action','sync-confirm-cancel','local-pdf-entitlement','online-pdf-entitlement','cloud-entitlement','cloud-usage','cloud-plan','cloud-usage-message','cloud-usage-metrics','cloud-retained','cloud-retained-note','cloud-storage','cloud-storage-value','cloud-storage-note','cloud-records','cloud-records-value','cloud-records-note'].map(id=>[id,{dataset:{},classList:{classes:new Set(),toggle(name,on){if(on)this.classes.add(name);else this.classes.delete(name);},contains(name){return this.classes.has(name);}},setAttribute(name,value){this[name]=String(value);},removeAttribute(name){delete this[name];}}]));
+  const local={checked:false},online={checked:false},preference={value:'source'},pdfProvider={value:'orna_cloud',options:['orna_cloud','google_drive','dropbox'].map(value=>({value}))};
+  const form={elements:{sync_mode:mode,sync_local_pdfs:local,store_online_pdfs:online,online_pdf_preference:preference,pdf_storage_provider:pdfProvider},querySelectorAll:()=>radios};
+  const nodes=Object.fromEntries(['pdf-provider-authorization','online-pdf-preference','sync-options','pdf-storage-options','sync-save','sync-retry','sync-message','pdf-privacy','sync-panel','sync-confirm','sync-confirm-title','sync-confirm-copy','sync-confirm-warning','sync-confirm-extra','sync-confirm-action','sync-confirm-cancel','local-pdf-entitlement','online-pdf-entitlement','cloud-entitlement','cloud-usage','cloud-plan','cloud-usage-message','cloud-usage-metrics','cloud-retained','cloud-retained-note','cloud-storage','cloud-storage-value','cloud-storage-note','cloud-records','cloud-records-value','cloud-records-note'].map(id=>[id,{dataset:{},classList:{classes:new Set(),toggle(name,on){if(on)this.classes.add(name);else this.classes.delete(name);},contains(name){return this.classes.has(name);}},setAttribute(name,value){this[name]=String(value);},removeAttribute(name){delete this[name];}}]));
   nodes['sync-form']=form;
   const storageCard={hidden:false};
   nodes['pdf-storage-options'].closest=selector=>{assert.equal(selector,'.settings-card');return storageCard;};
@@ -28,8 +28,8 @@ async function setup({capabilities,usage,usageStatus=200,beforeSettings}={}){
     }
     assert.equal(path,'/api/products/orna/settings');
     const offered=providers.map(p=>({...p,available:p.available&&(p.mode==='off'||capabilities?.cloud_sync!==false)}));
-    if(options.method==='GET'){await beforeSettings?.(reads);return Response.json({...stored,providers:offered,...(capabilities?{capabilities}:{})});}
-    return new Promise(resolve=>posts.push({data:JSON.parse(options.body),complete(ok=true){if(ok)stored={...stored,...this.data,updated_at:(stored.updated_at??0)+1};resolve(ok?Response.json({...stored,providers:offered,...(capabilities?{capabilities}:{})}):new Response(null,{status:503}));}}));
+    if(options.method==='GET'){await beforeSettings?.(reads);return Response.json({...stored,providers:offered,...(pdfProviders?{pdf_storage_providers:pdfProviders}:{}),...(capabilities?{capabilities}:{})});}
+    return new Promise(resolve=>posts.push({data:JSON.parse(options.body),complete(ok=true,code){if(ok)stored={...stored,...this.data,updated_at:(stored.updated_at??0)+1};resolve(ok?Response.json({...stored,providers:offered,...(pdfProviders?{pdf_storage_providers:pdfProviders}:{}),...(capabilities?{capabilities}:{})}):code?Response.json({error:code},{status:409}):new Response(null,{status:503}));}}));
   };
   const timers=new Map();let nextTimer=0;
   const setTimer=(fn,ms)=>{const id=++nextTimer;timers.set(id,{fn,ms});return id;};
@@ -41,7 +41,7 @@ async function setup({capabilities,usage,usageStatus=200,beforeSettings}={}){
   await run({getElementById:id=>nodes[id],documentElement:{lang:'en'}},fetch,{replace(){throw Error('unexpected redirect');}},setTimer,clearTimer,setCopy,()=>{retainCalls++;return Promise.resolve();});
   assert.equal(retainCalls,1,'Retain initializes after authenticated settings load');
   const change=()=>form.onchange();
-  return {nodes,posts,reads,storageCard,local,online,preference,change,timers,select(value){for(const r of radios)r.checked=r.value===value;change();}};
+  return {nodes,posts,reads,storageCard,local,online,preference,pdfProvider,change,timers,select(value){for(const r of radios)r.checked=r.value===value;change();}};
 }
 test('Orna settings contain no manual save, compatibility disclaimer or redundant navigation label',async()=>{
   const html=await read('console/orna/index.html');
@@ -217,4 +217,16 @@ test('cloud usage request starts before settings response, without waiting for s
     await tick();startedBeforeSettings=reads.length===1;
   }});
   assert.equal(startedBeforeSettings,true);
+});
+
+test('provider selection preserves previous value and prompts for authorization after rejection',async()=>{
+  const ui=await setup({pdfProviders:[{provider:'orna_cloud',available:true},{provider:'google_drive',available:true},{provider:'dropbox',available:false}]});
+  ui.select('orna_cloud');ui.nodes['sync-confirm-action'].onclick();ui.posts[0].complete();await tick();
+  ui.pdfProvider.value='dropbox';ui.change();assert.equal(ui.pdfProvider.value,'orna_cloud');assert.equal(ui.posts.length,1);
+  ui.pdfProvider.value='google_drive';ui.change();assert.equal(ui.posts[1].data.pdf_storage_provider,'google_drive');
+  ui.posts[1].complete(false,'pdf_provider_authorization_required');await tick();
+  assert.equal(ui.pdfProvider.value,'orna_cloud');assert.equal(ui.nodes['pdf-provider-authorization'].hidden,false);
+  assert.equal(ui.nodes['sync-message'].textContent,'');
+  ui.pdfProvider.value='google_drive';ui.change();ui.posts[2].complete();await tick();
+  assert.equal(ui.pdfProvider.value,'google_drive');assert.equal(ui.nodes['pdf-provider-authorization'].hidden,true);
 });
