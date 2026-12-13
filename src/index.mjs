@@ -456,9 +456,7 @@ async function handle(request,env,ctx) {
     }catch{return error(503,'trial_unavailable');}
   }
   // Explicit clear is owner-authorized and independent of membership/plan.
-  // The release switch gates every route, including status, by default.
   if(path===clearPath||path===clearPath+'/batch'){
-    if(env.ORNA_CLOUD_CLEAR_ENABLED!=='true')return error(404,'not_found');
     if(url.search)return error(400,'invalid_request');
     if(!(request.method==='POST'||path===clearPath&&request.method==='GET'))return error(405,'method_not_allowed');
     if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
