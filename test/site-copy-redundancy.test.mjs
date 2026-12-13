@@ -19,3 +19,12 @@ test('admission status descriptions provide next steps rather than repeat the he
   const js=await read('public/assets/orna-admission.js');
   assert.doesNotMatch(js,/Your application is awaiting approval\.|Your invitation has expired\.|This account does not match the invitation\./);
 });
+
+test('product instructions omit internal cover details from customer-facing data and guide UI',async()=>{
+ const internal=/\b(?:cover|covers|thumbnails?)\b|封面|縮圖|缩略图|表紙|サムネイル/i;
+ const data=await read('public/console/orna/data/index.html');
+ assert.doesNotMatch(data,internal);
+ const guide=await read('public/products/orna/documentation/index.html');
+ assert.doesNotMatch(guide,internal);
+ assert.doesNotMatch(await read('public/assets/orna-guide/data-management.svg'),internal);
+});

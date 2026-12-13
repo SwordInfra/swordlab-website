@@ -28,8 +28,19 @@ export async function testCloudExport(browser,url){
    await page.goto(url+'/console/orna/data/');assert.equal(await page.locator('h1').innerText(),title);
    assert.equal(await page.locator('.settings-nav-item[aria-current="page"]').innerText(),title);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   await page.locator('#clear-action').waitFor();
+   const style=await page.evaluate(()=>{
+    const read=id=>{const el=document.getElementById(id),css=getComputedStyle(el);return {background:css.backgroundColor,color:css.color,border:css.borderColor};};
+    return {clear:read('clear-action'),download:read('data-download')};
+   });
+   assert.deepEqual(style.clear,style.download);
+   assert.equal(style.clear.background,'rgb(117, 65, 187)');
+   assert.equal(style.clear.color,'rgb(255, 255, 255)');
+   assert.equal(await page.locator('.data-management-icon').evaluateAll(icons=>icons.every(icon=>getComputedStyle(icon).color===getComputedStyle(icons[0]).color)),true);
+   assert.doesNotMatch(await page.locator('main').innerText(),/\b(?:cover|covers|thumbnails?)\b|封面|表紙/i);
    await page.locator('#clear-action').click();
    await page.locator('#clear-verify').waitFor();
+   assert.equal(await page.locator('#clear-submit').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(169, 52, 77)');
    await page.locator('#clear-cancel').click();
    await page.locator('#clear-verify').waitFor({state:'hidden'});
    await page.locator('#data-download').click();await page.locator('#data-password').fill('export-password-fixture');
@@ -48,6 +59,7 @@ export async function testCloudExport(browser,url){
    await page.locator('#clear-progress').waitFor();
    assert.ok(await page.locator('#data-download').isDisabled());
    assert.equal(await page.locator('#clear-percent').innerText(),'0%');
+   assert.equal(await page.locator('#clear-action').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(117, 65, 187)');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    if(locale==='en-US')await page.screenshot({path:'artifacts/orna-cloud-clear-paused-'+theme+'.png',fullPage:true});
   }finally{await page.close();}
