@@ -75,7 +75,7 @@ function render(data){
     const active=element('div','device-active');
     active.append(element('span',null,'Last active'),timeElement(device.last_active_at,true));
     info.append(heading,ip,login);
-    const remove=element('button','secondary device-remove','Remove');remove.type='button';remove.disabled=busy;
+    const remove=element('button','primary device-remove','Remove');remove.type='button';remove.disabled=busy;
     remove.onclick=()=>{
       selected=device;
       $('device-dialog-icon').replaceChildren(deviceIcon(device.platform));
