@@ -13,7 +13,12 @@ The rollout uses independent, fail-closed deployment flags:
   provider management. Requires commercialization and valid live credentials.
 
 Concurrent online device enforcement and device management are permanent,
-independent of either release flag.
+independent of either release flag. The Devices page separates quota from
+the active-session list, uses the same membership marks as Cloud Sync, and
+shows each session's browser, platform, IP address, sign-in time and relative
+last activity (exact time on hover). List removal controls use the brand color;
+only the final destructive confirmation is red. A removal signs the device
+out without deleting its local reading data.
 
 The owner-approved closed-beta release enables both commercialization and
 paid checkout after invitation-only signup is deployed and verified.
