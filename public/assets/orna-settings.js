@@ -5,7 +5,7 @@ const form=$('sync-form'), options=$('sync-options'), storage=$('pdf-storage-opt
 const dialog=$('sync-confirm');
 let current=null,loading=false,saving=false,uncertain=false,version=null,acceptedMode=null,pendingMode=null,disableVersion=null,stale=false;
 const path='/api/products/orna/settings';
-let availableModes=new Set(), cloudUsage=null,settingsCapabilities=null;
+let availableModes=new Set(), cloudUsage=null,settingsCapabilities=null,usageGeneration=0;
 const validMode=mode=>['off','orna_cloud'].includes(mode);
 function signIn(){location.replace('/account/?product=orna');}
 let messageTimer=null;
@@ -95,24 +95,44 @@ function renderUsage(value){
   if(retained)setCopy($('cloud-retained-note'),'Your cloud data is retained. An eligible plan restores access.');
   metric('storage',bytes,limits.storage_bytes,'GB');metric('records',records,limits.synced_records,'');
 }
-async function loadUsage(){
+// Start the independently authenticated read immediately; buffer the result
+// until settings confirms access and capabilities. Catch early failures before
+// awaiting settings so an abandoned request cannot reject unhandled.
+async function fetchUsage(){
   try{
     const response=await fetch(usagePath,{credentials:'same-origin',cache:'no-store'});
-    if(response.status===404){$('cloud-usage').hidden=true;return;}
-    if(response.status===401){signIn();return;}
-    $('cloud-usage').hidden=false;
-    if(!response.ok)throw Error('Usage unavailable');
-    renderUsage(await response.json());
+    return {status:response.status,value:response.ok?await response.json():null};
+  }catch{return {status:0,value:null};}
+}
+async function loadUsage(pending=fetchUsage()){
+  const generation=++usageGeneration;
+  $('cloud-usage').hidden=false;
+  if(!cloudUsage){
+    $('cloud-usage-message').hidden=false;
+    setCopy($('cloud-usage-message'),'Loading cloud usage…');
+  }
+  try{
+    const {status,value}=await pending;
+    if(generation!==usageGeneration)return;
+    if(status===404){$('cloud-usage').hidden=true;return;}
+    if(status===401){signIn();return;}
+    if(status!==200)throw Error('Usage unavailable');
+    renderUsage(value);
   }catch{
+    if(generation!==usageGeneration)return;
+    cloudUsage=null;
     $('cloud-usage').hidden=false;$('cloud-usage-message').hidden=false;
     $('cloud-usage-metrics').hidden=true;$('cloud-retained').hidden=true;$('cloud-plan').hidden=true;
     setCopy($('cloud-usage-message'),'Cloud usage is temporarily unavailable.');
+    refresh();
   }
 }
 async function load(){
-  if(loading||saving)return;loading=true;refresh();retry.hidden=true;say('Loading settings…');
-  try{const value=await request();if(value){render(value);uncertain=false;stale=false;say('');void initializeAuthenticatedRetain();if(value.capabilities)void loadUsage();}}
-  catch{current=null;say('Unable to load settings. Please try again.','error');retry.hidden=false;}
+  if(loading||saving)return;loading=true;++usageGeneration;refresh();retry.hidden=true;say('Loading settings…');
+  const settings=request();
+  const usage=fetchUsage();
+  try{const value=await settings;if(value){render(value);uncertain=false;stale=false;say('');void initializeAuthenticatedRetain();if(value.capabilities)void loadUsage(usage);else $('cloud-usage').hidden=true;}}
+  catch{current=null;$('cloud-usage').hidden=true;say('Unable to load settings. Please try again.','error');retry.hidden=false;}
   finally{loading=false;refresh();}
 }
 async function autosave(){

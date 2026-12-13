@@ -43,3 +43,25 @@ These support prioritizing #264/#265. Original unauthenticated production and si
 ## Remaining acceptance
 
 Run the >=30-sample matrix on a stable reference runner; retain raw reports. Verify branded Edge, authorized real authenticated read-only staging/production, Worker/D1 timing/rows and external provider costs separately. Establish calibrated budgets and advisory/regression CI under Orna #254. Do not use preliminary smoke values as merge-blocking thresholds.
+
+## Console critical path optimization (#264, #265)
+
+On 2026-12-13, compare the merged benchmark base 5ec053f with the optimized frontend on the same Aliyun runner, Chromium, desktop 1440px, Pro fixture (128 records), warm context, 500ms simulated delay per API and five measured navigations per page.
+
+| Critical content | Before P50 / P95 | After P50 / P95 | P50 reduction |
+| --- | ---: | ---: | ---: |
+| Console product list | 1591 / 1607 ms | 575 / 593 ms | 63.9% |
+| Cloud usage | 1087 / 1093 ms | 589 / 592 ms | 45.8% |
+
+All measured navigations completed. These small fixture samples demonstrate request-chain sensitivity, not production SLO attainment.
+
+- Console uses the existing authenticated admission status endpoint as the sole critical request in configured deployments. The public navigation session lookup remains independent; legacy 404 falls back to a verified session lookup. Retain never blocks rendering.
+- Cloud settings and cloud usage GETs start concurrently. Usage is buffered until settings confirms capabilities, with an independent loading/error state; superseded usage results cannot replace a newer refresh. Existing settings-write serialization and server authorization are unchanged.
+
+Reproduce using:
+
+```sh
+BENCH_SAMPLES=5 BENCH_DELAYS=500 BENCH_WIDTHS=1440 BENCH_PLANS=pro BENCH_RECORDS=128 BENCH_CACHE=warm BENCH_ROUTES=/console/,/console/orna/ npm run benchmark:pages
+```
+
+Real authenticated production timing, D1 profiling and larger reference-runner samples remain outstanding. No schema migration, entitlement change, or public caching of authenticated responses.

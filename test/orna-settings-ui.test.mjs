@@ -6,7 +6,7 @@ const read=path=>readFile(new URL('../public/'+path,import.meta.url),'utf8');
 const base={sync_mode:'off',sync_local_pdfs:false,store_online_pdfs:false,online_pdf_preference:'source'};
 const providers=['off','orna_cloud','google_drive','evernote'].map(mode=>({mode,available:['off','orna_cloud'].includes(mode)}));
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-async function setup({capabilities,usage,usageStatus=200}={}){
+async function setup({capabilities,usage,usageStatus=200,beforeSettings}={}){
   const radios=providers.map(({mode})=>({value:mode,checked:false}));
   const mode={get value(){return radios.find(r=>r.checked)?.value||'';}};
   const local={checked:false},online={checked:false},preference={value:'source'};
@@ -28,7 +28,7 @@ async function setup({capabilities,usage,usageStatus=200}={}){
     }
     assert.equal(path,'/api/products/orna/settings');
     const offered=providers.map(p=>({...p,available:p.available&&(p.mode==='off'||capabilities?.cloud_sync!==false)}));
-    if(options.method==='GET')return Response.json({...stored,providers:offered,...(capabilities?{capabilities}:{})});
+    if(options.method==='GET'){await beforeSettings?.(reads);return Response.json({...stored,providers:offered,...(capabilities?{capabilities}:{})});}
     return new Promise(resolve=>posts.push({data:JSON.parse(options.body),complete(ok=true){if(ok)stored={...stored,...this.data,updated_at:(stored.updated_at??0)+1};resolve(ok?Response.json({...stored,providers:offered,...(capabilities?{capabilities}:{})}):new Response(null,{status:503}));}}));
   };
   const timers=new Map();let nextTimer=0;
@@ -208,4 +208,13 @@ test('Free without retained data still shows both unavailable meters and no fake
   assert.equal(ui.nodes['cloud-records-value'].textContent,'0');
   assert.equal(ui.nodes['cloud-storage'].value,0);
   assert.equal(ui.nodes['cloud-records'].value,0);
+});
+
+test('cloud usage request starts before settings response, without waiting for settings',async()=>{
+  const capabilities={cloud_sync:true,local_pdf_storage:true};
+  let startedBeforeSettings=false;
+  await setup({capabilities,usageStatus:503,beforeSettings:async reads=>{
+    await tick();startedBeforeSettings=reads.length===1;
+  }});
+  assert.equal(startedBeforeSettings,true);
 });
