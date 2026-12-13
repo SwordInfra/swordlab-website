@@ -18,3 +18,9 @@ test('branch Preview configuration has no production resource bindings or secret
   // environment is provisioned. This does not validate dashboard overrides.
   assert.deepEqual(config.previews, {});
 });
+
+test('cloud clearing requires no release switch', () => {
+  assert.equal(Object.hasOwn(config.vars, 'ORNA_CLOUD_CLEAR_ENABLED'), false);
+  const worker=readFileSync(new URL('../src/index.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(worker, /ORNA_CLOUD_CLEAR_ENABLED/);
+});
