@@ -1,12 +1,13 @@
 import {setCopy} from './site-copy.mjs';
 const $=id=>document.getElementById(id);
-const toggle=$('reader-enabled'),message=$('reader-message'),retry=$('reader-retry'),info=$('reader-info'),hint=$('reader-hint');
+const toggle=$('reader-enabled'),message=$('reader-message'),retry=$('reader-retry'),info=$('reader-info'),hint=$('reader-hint'),entitlement=$('reader-entitlement');
 const path='/api/products/orna/settings';
-let version=null,enabled=false,eligible=false,busy=false;
+let version=null,enabled=false,eligible=null,busy=false;
 function say(text){setCopy(message,text);message.hidden=!text;}
 function render(data){
   if(typeof data.reader_enabled!=='boolean'||!(data.reader_preference_updated_at===null||Number.isSafeInteger(data.reader_preference_updated_at)))throw Error('Reader unavailable');
   version=data.reader_preference_updated_at;enabled=data.reader_enabled;
+  if(data.reader_entitled_until!==null&&!Number.isSafeInteger(data.reader_entitled_until))throw Error('Reader unavailable');
   eligible=Number.isSafeInteger(data.reader_entitled_until)&&data.reader_entitled_until>Date.now();
   toggle.checked=eligible&&enabled;
 }
@@ -18,11 +19,11 @@ async function request(body){
   if(!response.ok)throw Error('Reader unavailable');
   return response.json();
 }
-function refresh(){toggle.disabled=busy||!eligible;}
+function refresh(){toggle.disabled=busy||eligible!==true;entitlement.hidden=eligible!==false;}
 async function load(){
-  busy=true;refresh();retry.hidden=true;say('Loading settings…');
+  busy=true;eligible=null;refresh();retry.hidden=true;say('Loading settings…');
   try{const value=await request();if(value){render(value);say('');}}
-  catch{eligible=false;say('Unable to load settings. Please try again.');retry.hidden=false;}
+  catch{eligible=null;say('Unable to load settings. Please try again.');retry.hidden=false;}
   finally{busy=false;refresh();}
 }
 toggle.onchange=async()=>{
@@ -31,7 +32,7 @@ toggle.onchange=async()=>{
   try{
     const data=await request({reader_enabled:next,expected_reader_updated_at:version});
     if(data){render(data);say('Changes saved.');setTimeout(()=>{if(!busy&&!retry.hidden)return;if(!busy)say('');},3000);}
-  }catch{toggle.checked=enabled;eligible=false;say('Unable to save settings. Please retry.');retry.hidden=false;}
+  }catch{toggle.checked=enabled;eligible=null;say('Unable to save settings. Please retry.');retry.hidden=false;}
   finally{busy=false;refresh();}
 };
 // A non-modal, top-layer popover with native click-away and Escape dismissal.
