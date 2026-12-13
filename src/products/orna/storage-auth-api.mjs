@@ -11,7 +11,7 @@ const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Con
 const json=(body,status=200)=>Response.json(body,{status,headers});
 const error=(status,code)=>json({error:code},status);
 export const storageAuthPath=path=>path===base+'/connections'||path===base+'/authorize'||path===base+'/revoke'||callbackPattern.test(path);
-const redirect=(provider,result)=>new Response(null,{status:303,headers:{...headers,Location:'/console/orna/?storage_auth='+result+'&provider='+provider}});
+const redirect=(provider,result)=>new Response(null,{status:303,headers:{...headers,Location:'/console/orna/authorizations/?storage_auth='+result+'&provider='+provider}});
 const validSession=session=>Boolean(session?.user?.emailVerified&&session.user.id&&session.session?.id);
 
 function keyring(env){
@@ -65,6 +65,7 @@ export async function storageAuthorizationRequest(request,env,{
     if(!await productAccess(session.user.id))return callback?redirect(provider,'failed'):json(ornaActivationRequired,403);
     const ring=keyring(env);
     if(path===base+'/connections')return json({
+      can_authorize:await entitled(session.user.id),
       providers:providers.map(p=>({provider:p,configured:configured(env,p,ring)})),
       connections:await list(env.AUTH_DB,session.user.id)
     });

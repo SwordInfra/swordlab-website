@@ -28,6 +28,7 @@ test('route matching is exact and connection list is authenticated, private and 
   assert.equal(response.status,200);
   assert.equal(response.headers.get('cache-control'),'no-store');
   const body=await response.json();
+  assert.equal(body.can_authorize,true);
   assert.deepEqual(body.providers,[{provider:'google_drive',configured:true},{provider:'dropbox',configured:false}]);
   assert.equal(body.connections[0].connection_id,'opaque');
   assert.deepEqual(f.calls,[['list','a']]);
@@ -55,21 +56,21 @@ test('callback has fixed clean redirect, state validation, denial and sanitized 
   const f=fixture();
   const result=await f.req('/callback/google_drive?code=private-code&state='+state+'&scope=ignored');
   assert.equal(result.status,303);
-  assert.equal(result.headers.get('location'),'/console/orna/?storage_auth=connected&provider=google_drive');
+  assert.equal(result.headers.get('location'),'/console/orna/authorizations/?storage_auth=connected&provider=google_drive');
   assert.equal(result.headers.get('referrer-policy'),'no-referrer');
   assert.deepEqual(f.calls,[['complete','a','google_drive',state,'private-code']]);
   const denied=await f.req('/callback/google_drive?error=access_denied&state='+state+'&error_description=private');
-  assert.equal(denied.headers.get('location'),'/console/orna/?storage_auth=cancelled&provider=google_drive');
+  assert.equal(denied.headers.get('location'),'/console/orna/authorizations/?storage_auth=cancelled&provider=google_drive');
   assert.equal(f.calls[1][0],'consume');
   for(const query of ['code=x&state=bad','code=x&code=y&state='+state,'code=x&error=access_denied&state='+state]){
     const r=await f.req('/callback/google_drive?'+query);
-    assert.equal(r.headers.get('location'),'/console/orna/?storage_auth=failed&provider=google_drive');
+    assert.equal(r.headers.get('location'),'/console/orna/authorizations/?storage_auth=failed&provider=google_drive');
   }
   assert.equal(f.calls.length,2);
   const broken=await fixture({complete:async()=>{throw Error('private-secret')}}).req('/callback/google_drive?code=x&state='+state);
-  assert.equal(broken.headers.get('location'),'/console/orna/?storage_auth=failed&provider=google_drive');
+  assert.equal(broken.headers.get('location'),'/console/orna/authorizations/?storage_auth=failed&provider=google_drive');
   const noSession=await fixture({getSession:async()=>null}).req('/callback/google_drive?code=x&state='+state);
-  assert.equal(noSession.headers.get('location'),'/console/orna/?storage_auth=sign_in_required&provider=google_drive');
+  assert.equal(noSession.headers.get('location'),'/console/orna/authorizations/?storage_auth=sign_in_required&provider=google_drive');
   assert.equal((await f.req('/callback/google_drive','POST',{})).status,405);
 });
 
@@ -124,11 +125,11 @@ test('Worker routes authenticate browser sessions and persist only the verified 
       }
       return originalFetch(input,init);
     };
-    assert.equal((await req(callback,undefined,b.cookie)).headers.get('location'),'/console/orna/?storage_auth=failed&provider=google_drive');
+    assert.equal((await req(callback,undefined,b.cookie)).headers.get('location'),'/console/orna/authorizations/?storage_auth=failed&provider=google_drive');
     assert.equal(exchanged,0);
-    assert.equal((await req(callback,undefined,a.cookie)).headers.get('location'),'/console/orna/?storage_auth=connected&provider=google_drive');
+    assert.equal((await req(callback,undefined,a.cookie)).headers.get('location'),'/console/orna/authorizations/?storage_auth=connected&provider=google_drive');
     assert.equal(exchanged,1);
-    assert.equal((await req(callback,undefined,a.cookie)).headers.get('location'),'/console/orna/?storage_auth=failed&provider=google_drive');
+    assert.equal((await req(callback,undefined,a.cookie)).headers.get('location'),'/console/orna/authorizations/?storage_auth=failed&provider=google_drive');
     assert.equal(exchanged,1);
     const listed=await check(await req(base+'/connections',undefined,a.cookie),200);
     assert.equal(listed.connections.length,1);
