@@ -1,5 +1,6 @@
 import {ornaProductAccessAllowed,ornaActivationRequired} from './products/orna/membership.mjs';
 import {exportPath,allowExportAttempt,beginExport,exportPage} from './products/orna/cloud-export.mjs';
+import {clearPath,clearStatus,beginClear,clearBatch} from './products/orna/cloud-clear.mjs';
 import {admissionBase,adminAdmissionPath,admissionMode,allowOrnaApplication,joinOrnaWaitlist,listOrnaWaitlist,inviteOrnaWaitlist,addAndInviteOrnaWaitlist,revokeOrnaWaitlist,inspectOrnaInvitation,getOrnaAdmission,activateOrnaAdmission} from './products/orna/admission.mjs';
 import {normalizeWaitlistEmail,validWaitlistEmail,pruneWaitlistRate} from './products/orna/waitlist-rate.mjs';
 import brandAssets,{fixturePage} from './brand-assets.mjs';
@@ -63,7 +64,9 @@ async function settingsRequest(request,env,userId,requireVersion=false){
     return error(403,'cloud_sync_not_entitled');
   if(commercial&&input.sync_mode==='orna_cloud'&&input.sync_local_pdfs===true&&!capabilities.local_pdf_storage)
     return error(403,'pdf_storage_not_entitled');
-  const saved=await setSettings(env.AUTH_DB,userId,input,Date.now(),commercial);
+  let saved;
+  try{saved=await setSettings(env.AUTH_DB,userId,input,Date.now(),commercial);}
+  catch(e){if(e.message?.includes('clear_in_progress'))return error(409,'clear_in_progress');throw e;}
   return saved?json(view(saved,commercial?await cloudAccess(env.AUTH_DB,userId):null)):error(409,'sync_mode_confirmation_required');
 }
 // A successful browser challenge is not sufficient: fail closed on any
@@ -453,6 +456,40 @@ async function handle(request,env,ctx) {
       return json(result,request.method==='POST'&&result.trial.status==='not_started'?409:200);
     }catch{return error(503,'trial_unavailable');}
   }
+  // Explicit clear is owner-authorized and independent of membership/plan.
+  // The release switch gates every route, including status, by default.
+  if(path===clearPath||path===clearPath+'/batch'){
+    if(env.ORNA_CLOUD_CLEAR_ENABLED!=='true')return error(404,'not_found');
+    if(url.search)return error(400,'invalid_request');
+    if(!(request.method==='POST'||path===clearPath&&request.method==='GET'))return error(405,'method_not_allowed');
+    if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+    const auth=createAuth(env,origin,ctx);
+    const session=await auth.api.getSession({headers:request.headers});
+    if(!session?.user?.emailVerified||!session.session?.id)return error(401,'sign_in_required');
+    try{
+      if(request.method==='GET')return json(await clearStatus(env.AUTH_DB,session));
+      let input;try{input=await readBody(request,4096);}catch{return error(400,'invalid_request');}
+      if(path===clearPath+'/batch'){
+        if(Object.keys(input).length!==1||typeof input.token!=='string'||!input.token||input.token.length>2048)return error(400,'invalid_request');
+        return json(await clearBatch(env.AUTH_DB,env.BETTER_AUTH_SECRET,session,input.token));
+      }
+      if(Object.keys(input).length!==4||input.confirm!==true||typeof input.password!=='string'||!input.password.length||input.password.length>128||
+        !Number.isSafeInteger(input.reset_version)||input.reset_version<0||
+        !(input.settings_updated_at===null||Number.isSafeInteger(input.settings_updated_at)&&input.settings_updated_at>=0))return error(400,'invalid_request');
+      if(!await allowExportAttempt(env.AUTH_DB,session.user.id))return error(429,'rate_limited');
+      try{
+        const verified=await auth.api.verifyPassword({headers:request.headers,body:{password:input.password}});
+        if(verified.status!==true)return error(403,'clear_password_invalid');
+      }catch(e){
+        if(e?.body?.code==='INVALID_PASSWORD')return error(403,'clear_password_invalid');
+        return error(503,'clear_unavailable');
+      }
+      return json(await beginClear(env.AUTH_DB,env.BETTER_AUTH_SECRET,session,input));
+    }catch(e){
+      return e.message==='clear_changed'?error(409,'clear_changed'):
+        e.message==='clear_authorization_invalid'?error(403,'clear_authorization_invalid'):error(503,'clear_unavailable');
+    }
+  }
   // Data portability is deliberately separate from normal entitlement-gated sync.
   if(path===exportPath||path===exportPath+'/page'){
     if(request.method!=='POST')return error(405,'method_not_allowed');
@@ -475,11 +512,11 @@ async function handle(request,env,ctx) {
           return error(503,'export_unavailable');
         }
         return json(await beginExport(env.AUTH_DB,env.BETTER_AUTH_SECRET,session));
-      }catch{return error(503,'export_unavailable');}
+      }catch(e){return e.message==='clear_in_progress'?error(409,'clear_in_progress'):error(503,'export_unavailable');}
     }
     if(typeof input.cursor!=='string'||input.cursor.length>2048)return error(400,'invalid_request');
     try{return json(await exportPage(env.AUTH_DB,env.BETTER_AUTH_SECRET,session,input.cursor));}
-    catch(e){return e.message==='export_changed'?error(409,'export_changed'):e.message==='export_authorization_invalid'?error(403,'export_authorization_invalid'):error(503,'export_unavailable');}
+    catch(e){return e.message==='clear_in_progress'?error(409,'clear_in_progress'):e.message==='export_changed'?error(409,'export_changed'):e.message==='export_authorization_invalid'?error(403,'export_authorization_invalid'):error(503,'export_unavailable');}
   }
   if(path==='/api/products/orna/settings'){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');

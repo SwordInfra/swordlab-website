@@ -252,3 +252,14 @@
 .data-password{width:100%;padding:11px 13px;border:1px solid var(--line-strong);border-radius:8px;background:var(--deep);color:var(--ink);font:inherit}
 .data-password:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #data-verify-message{margin:12px 0 0}
+.clear-icon{color:var(--error);background:var(--error-soft)}
+.clear-danger.secondary{color:var(--error);border-color:var(--error-line)}
+.clear-danger.secondary:not(:disabled):hover{background:var(--error-soft)}
+.clear-progress{margin-top:18px;padding-top:16px;border-top:1px solid var(--line-strong)}
+.clear-progress-header{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}
+.clear-progress progress{display:block;width:100%;height:8px;margin:10px 0;border:0;border-radius:8px;overflow:hidden;appearance:none;background:var(--deep);accent-color:var(--accent)}
+.clear-progress progress::-webkit-progress-bar{background:var(--deep);border-radius:8px}
+.clear-progress progress::-webkit-progress-value{background:var(--accent);border-radius:8px}
+.clear-progress progress::-moz-progress-bar{background:var(--accent);border-radius:8px}
+.clear-progress p{margin:5px 0}
+#clear-verify-message[data-tone="error"]{color:var(--error)}

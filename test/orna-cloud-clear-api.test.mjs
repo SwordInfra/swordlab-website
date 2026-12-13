@@ -1,0 +1,81 @@
+import {seedDevice} from './device-session-fixture.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
+import worker from '../src/index.mjs';
+import {createAuth} from '../src/shared/auth/auth.mjs';
+
+test('cloud clear requires verified web session, current password and explicit confirmation; retries preserve ordinary sync',async()=>{
+ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'cloud-export-test'},compatibilityDate:'2026-11-28'}));
+ try{
+  const db=await mf.getD1Database('AUTH_DB');
+  for(const file of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0023_orna_paddle_live_management','0025_orna_admin_grants','0028_orna_pdf_upload_reservations','0029_orna_online_leases','0041_orna_cloud_export','0042_orna_cloud_reset']){
+   const sql=(await readFile(new URL('../migrations/auth/'+file+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
+   for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
+  }
+  const origin='https://swordlab.dev',env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),EMAIL:{send:async()=>{}},ORNA_COMMERCIALIZATION_ENABLED:'true',ORNA_CLOUD_ENTITLEMENTS_ENABLED:'true',ORNA_ADMISSION_MODE:'waitlist',ORNA_CLOUD_CLEAR_ENABLED:'true',ORNA_CRX_EXTENSION_ID:'a'.repeat(32)};
+  const ctx={waitUntil:()=>{}},password='test-export-password-123';
+  const headers={origin,'content-type':'application/json','cf-connecting-ip':'198.51.100.10'};
+  const req=(path,body,extra={})=>worker.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{...headers,...extra},body:body===undefined?undefined:JSON.stringify(body)}),env,ctx);
+  async function login(name,ip){
+   const email=name+'@example.test',extra={'cf-connecting-ip':ip};
+   const signup=await createAuth(env,origin,ctx).handler(new Request(origin+'/api/auth/sign-up/email',{method:'POST',headers:{...headers,...extra},body:JSON.stringify({name,email,password})}));assert.equal(signup.status,200,await signup.clone().text());
+   await db.prepare('UPDATE user SET emailVerified=1 WHERE email=?').bind(email).run();
+   const response=await req('/api/auth/sign-in/email',{email,password},extra);assert.equal(response.status,200,await response.clone().text());
+   const cookie=response.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
+   const {user}=await (await req('/api/auth/get-session',undefined,{cookie,...extra})).json();return {cookie,id:user.id,...extra};
+  }
+  const a=await login('reader-a','198.51.100.11'),b=await login('reader-b','198.51.100.12');
+  const clear='/api/products/orna/data/v1/clear',batch=clear+'/batch',exp='/api/products/orna/data/v1/export';
+  const get=(path,body,who=a,extra={})=>req(path,body,{cookie:who.cookie,'cf-connecting-ip':who['cf-connecting-ip'],...extra});
+  const check=async(response,status)=>{assert.equal(response.status,status,await response.clone().text());return response.json();};
+  await check(await req(clear,undefined),401);
+  env.ORNA_CLOUD_CLEAR_ENABLED='false';await check(await get(clear,undefined),404);env.ORNA_CLOUD_CLEAR_ENABLED='true';
+  for(const who of [a,b]){
+    await db.prepare("INSERT INTO orna_settings(user_id,sync_mode,updated_at) VALUES (?,'orna_cloud',100)").bind(who.id).run();
+    await db.prepare('INSERT INTO orna_library_state(user_id,consent_version,consented_at,sequence) VALUES (?,1,1,500)').bind(who.id).run();
+    await db.prepare('INSERT INTO orna_progress(user_id,record_key,page,revision,device_id,mutation_id,updated_at) VALUES (?,?,17,1,?,?,1)').bind(who.id,'p'.repeat(43),'d'.repeat(36),'m'.repeat(36)).run();
+  }
+  for(let i=1;i<=101;i++)await db.prepare('INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at) VALUES (?,?,NULL,1,?,?,1)').bind(a.id,String(i).padStart(43,'0'),i,'m'.repeat(36)).run();
+  const before=await check(await get(clear,undefined),200);
+  assert.deepEqual(before.remaining,{catalog:101,progress:1,uploads:0});
+  const input={password,confirm:true,reset_version:before.reset_version,settings_updated_at:before.settings_updated_at};
+  await check(await get(clear,input,a,{origin:'https://evil.test'}),403);
+  await check(await get(clear,{...input,user_id:b.id}),400);
+  await check(await get(clear,{...input,confirm:false}),400);
+  await check(await get(clear,{...input,password:'wrong'}),403);
+  const old=await check(await get(exp,{password}),200);
+  const started=await check(await get(clear,input),200);
+  assert.ok(started.clearing);assert.ok(started.token);
+  await check(await get(exp+'/page',{cursor:old.next}),409);
+  await check(await get(exp,{password}),409);
+  await check(await get(batch,{token:started.token},b),403);
+  await check(await get(batch,{token:started.token+'x'}),403);
+  const partial=await check(await get(batch,{token:started.token}),200);
+  assert.equal(partial.remaining.catalog,1);
+  assert.equal((await check(await get(clear,undefined),200)).clearing,true);
+  assert.equal((await db.prepare("SELECT sync_mode FROM orna_settings WHERE user_id=?").bind(a.id).first()).sync_mode,'off');
+  const {setSettings}=await import('../src/products/orna/settings.mjs');
+  await assert.rejects(setSettings(db,a.id,{sync_mode:'orna_cloud'},Date.now(),false),/clear_in_progress/);
+  const done=await check(await get(batch,{token:started.token}),200);
+  assert.equal(done.clearing,false);assert.deepEqual(done.remaining,{catalog:0,progress:0,uploads:0});
+  assert.equal((await db.prepare('SELECT sequence FROM orna_library_state WHERE user_id=?').bind(a.id).first()).sequence,500);
+  assert.equal((await db.prepare('SELECT COUNT(*) n FROM orna_progress WHERE user_id=?').bind(b.id).first()).n,1);
+  // No extension change or re-consent: the ordinary cursor still works, and
+  // a formerly offline device may upload new data after normal re-enable.
+  env.ORNA_CLOUD_ENTITLEMENTS_ENABLED='false';env.ORNA_COMMERCIALIZATION_ENABLED='false';delete env.ORNA_ADMISSION_MODE;
+  assert.ok(await setSettings(db,a.id,{sync_mode:'orna_cloud'},Date.now(),false));
+  await seedDevice(db,'a'.repeat(43),env.ORNA_CRX_EXTENSION_ID,a.id,Date.now()+3600000);
+  const plugin=(path,body)=>req('/api/orna/v1/'+path,body,{authorization:'Bearer '+'a'.repeat(43)});
+  assert.equal((await check(await plugin('library/list',{after:500}),200)).next_cursor,500);
+  const payload={kind:'category',id:crypto.randomUUID(),name:'Re-uploaded'};
+  const {createHash}=await import('node:crypto');
+  const key=createHash('sha256').update(JSON.stringify(['orna-library-v1',a.id,'category',payload.id])).digest('base64url');
+  const pushed=await check(await plugin('library/push',{changes:[{key,payload,base_revision:0,mutation_id:crypto.randomUUID()}]}),200);
+  assert.equal(pushed.results[0].status,'applied');
+  assert.equal((await check(await plugin('library/list',{after:500}),200)).records.length,1);
+  await check(await get(batch,{token:started.token}),200);
+  assert.equal((await db.prepare('SELECT COUNT(*) n FROM orna_library WHERE user_id=?').bind(a.id).first()).n,1);
+ }finally{await mf.dispose();}
+});
