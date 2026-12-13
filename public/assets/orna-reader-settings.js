@@ -34,8 +34,19 @@ toggle.onchange=async()=>{
   }catch{toggle.checked=enabled;eligible=false;say('Unable to save settings. Please retry.');retry.hidden=false;}
   finally{busy=false;refresh();}
 };
-function showInfo(open){hint.hidden=!open;info.setAttribute('aria-expanded',String(open));}
-info.onclick=()=>showInfo(hint.hidden);
-document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!hint.hidden){showInfo(false);info.focus();}});
+// A non-modal, top-layer popover with native click-away and Escape dismissal.
+function positionHint(){
+  if(!hint.matches(':popover-open'))return;
+  const anchor=info.getBoundingClientRect(),gap=8,margin=12;
+  const width=hint.offsetWidth,height=hint.offsetHeight;
+  hint.style.left=Math.max(margin,Math.min(anchor.left+(anchor.width-width)/2,window.innerWidth-width-margin))+'px';
+  hint.style.top=Math.max(margin,anchor.bottom+gap+height<=window.innerHeight-margin?anchor.bottom+gap:anchor.top-height-gap)+'px';
+}
+hint.addEventListener('toggle',event=>{
+  info.setAttribute('aria-expanded',String(event.newState==='open'));
+  positionHint();
+});
+window.addEventListener('resize',positionHint);
+window.addEventListener('scroll',positionHint,{passive:true,capture:true});
 retry.onclick=load;
 await load();

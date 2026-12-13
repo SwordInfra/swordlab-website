@@ -52,3 +52,18 @@ test('all Orna console settings use one page heading without redundant breadcrum
     assert.doesNotMatch(html,/class="settings-breadcrumb"|class="settings-description"/,path);
   }
 });
+
+test('Reader uses its own navigation label, not the reading-status translation',async()=>{
+  for(const path of ['console/orna','console/orna/reading','console/orna/devices','console/orna/data','console/orna/subscription']){
+    const html=await read('public/'+path+'/index.html');
+    assert.match(html,/href="\/console\/orna\/reading\/"(?: aria-current="page")?><img[^>]+>Reader<\/a>/);
+  }
+  const page=await read('public/console/orna/reading/index.html');
+  assert.match(page,/<h1 id="reading-title">Reader<\/h1>/);
+  assert.match(page,/popovertarget="reader-hint"/);
+  assert.match(page,/id="reader-hint"[^>]*popover="auto"/);
+  assert.doesNotMatch(page,/<p id="reader-hint"[^>]* hidden/);
+  const catalog=await read('public/assets/site-i18n-catalog.js');
+  for(const name of ['阅读器','閱讀器','リーダー'])assert.ok(catalog.includes('"Reader": "'+name+'"'));
+  for(const name of ['阅读中','閱讀中','読書中'])assert.ok(catalog.includes('"Reading": "'+name+'"'));
+});

@@ -151,7 +151,7 @@ existing progress operations and keys unchanged.
 ## Orna Reader account preference
 
 Apply additive migration `0043_orna_reader_preference.sql` before deploying this API.
-The Console Reading page reads and updates the account preference independently
+The Console Reader page reads and updates the account preference independently
 of Cloud Sync. The existing authenticated settings GET also returns
 `reader_enabled`, `reader_preference_updated_at` and
 `reader_entitled_until` with authoritative account entitlements.
