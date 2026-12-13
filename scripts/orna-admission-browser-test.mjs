@@ -14,7 +14,7 @@ export async function testOrnaAdmission(browser,url){
     const token='a'.repeat(43),email='reader@example.test',calls=[],errors=[];
     let user=null,state='not_applied',mode='waitlist',valid=true;
     page.on('pageerror',e=>errors.push(e.message));
-    await page.route('**/api/account/config',r=>r.fulfill({json:{accountAvailable:true,registrationAvailable:true,inviteRequired:false,turnstileSiteKey:'test'}}));
+    await page.route('**/api/account/config',r=>r.fulfill({json:{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'test'}}));
     await page.route('**/api/products/orna/billing/v1/entitlements',r=>r.fulfill({json:{trial:{status:'active'}}}));
     await page.route('**/api/auth/get-session',r=>r.fulfill({json:user?{user}:null}));
     await page.route('https://challenges.cloudflare.com/**',r=>r.fulfill({contentType:'application/javascript',body:'window.turnstile={render:(_,o)=>{o.callback("challenge");return 1},reset(){},remove(){}};'}));
@@ -31,7 +31,7 @@ export async function testOrnaAdmission(browser,url){
     await page.goto(url+'/account/?mode=signup');
     await page.locator('#account-form').waitFor();
     assert.equal(await page.locator('#account-kicker').isVisible(),false);
-    assert.equal(await page.locator('#invite-label').isVisible(),false);
+    assert.equal(await page.locator('#invite-label').count(),0);
     assert.equal(await page.locator('#name-label').isVisible(),true);
     assert.equal(await page.locator('#password-label').isVisible(),true);
     await page.goto(url+'/products/orna/early-access/');

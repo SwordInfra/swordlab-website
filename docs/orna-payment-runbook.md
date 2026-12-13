@@ -9,8 +9,9 @@ signed portal links or secrets to public tickets or logs.
 
 - Live uses api.paddle.com; Sandbox uses sandbox-api.paddle.com. Never use a
   Live customer, price, token or secret for a Sandbox test.
-- The invitation-only beta is enabled. Keep ACCOUNT_INVITE_ONLY=true.
-  Do not expand signup or authorize new real charges for acceptance.
+- SwordLab account registration is open; Orna access is controlled by the
+  product admission policy. Do not change admission mode or authorize new
+  real charges for payment acceptance.
 - ORNA_CHECKOUT_ENABLED=false is the purchase rollback; use a reviewed PR and
   verify the deployed flag, not an unreviewed main push. It blocks new
   checkout, not provider-wide payments or existing renewals. Leave webhook,
@@ -109,7 +110,7 @@ deployed monitor reports aggregate financial review signals.
 The owner approved independent Paddle integration acceptance after confirming
 all three stages of Paddle's Live checklist (account setup, verification,
 test and go live) show Complete in the dashboard. This is not approval to
-remove the invitation-only beta gate.
+change the independently managed Orna admission policy.
 
 - Live zero-total real-card checkout (#177): completed USD 0 transaction,
   owner-bound customer/subscription, genuine signed transaction.completed,

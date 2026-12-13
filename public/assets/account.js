@@ -14,8 +14,6 @@ const installReturn=returnToOrna&&params.get('view')==='install';
 const activationIntent=installReturn?{productIntent:'orna_install'}:activationReturn?{productIntent:'orna_activation',...(invitedHint?{invited:true}:{})}:{};
 const form=$('account-form');
 const fields=form.elements;
-const invite=fields.inviteCode;
-const needsInvitation=()=>mode==='signup'&&config.inviteRequired===true;
 const submit=form.querySelector('button[type=submit]');
 let mode='login', config={}, widget=null, busy=false, challengeLoading=null, verificationEmail='', challengeToken='', passwordValidated=false;
 const message=createAccountMessage($('account-message'),()=>document.body.classList.contains('profile-page'));
@@ -41,8 +39,7 @@ async function renderChallenge(){
   });
 }
 function available(){return config.accountAvailable===true&&(mode!=='signup'||config.registrationAvailable);}
-function syncSubmit(){submit.disabled=busy||!available()||(mode==='signup'&&!challengeToken)||(needsInvitation()&&!/^[A-Z2-9]{24}$/.test(invite.value.trim().toUpperCase()));}
-invite.addEventListener('input',syncSubmit);
+function syncSubmit(){submit.disabled=busy||!available()||(mode==='signup'&&!challengeToken);}
 function validatePassword(){
   const newPassword=mode==='signup'||mode==='reset';
   const invalid=newPassword&&fields.password.value.length<12;
@@ -72,9 +69,6 @@ function show(next){
   setCopy($('account-privacy-copy'),signup?'Private by design. Your data stays yours.':'Private by design. Your reading records stay yours.');
   $('account-intro').hidden=verify||reset;
   $('name-label').hidden=!signup;fields.name.required=signup;fields.name.disabled=!signup;
-  $('invite-label').hidden=!needsInvitation();invite.required=needsInvitation();invite.disabled=!needsInvitation();
-  if(!needsInvitation())invite.value='';
-  if(needsInvitation())setCopy($('account-intro'),'Registration is by invitation only.');
   $('email-label').hidden=reset;fields.email.required=!reset;fields.email.disabled=reset;
   $('password-label').hidden=forgot;fields.password.required=!forgot;fields.password.disabled=forgot;
   fields.password.minLength=signup||reset?12:0;fields.password.autocomplete=signup||reset?'new-password':'current-password';
@@ -172,7 +166,7 @@ form.onsubmit=async event=>{
       const token=challengeToken;
       if(!token){message('Complete the security check first.');return;}
       challengeToken='';
-      await api('/api/auth/sign-up/email',{name:fields.name.value.trim(),email,password,turnstileToken:token,...activationIntent,...(needsInvitation()?{inviteCode:invite.value.trim().toUpperCase()}: {})});
+      await api('/api/auth/sign-up/email',{name:fields.name.value.trim(),email,password,turnstileToken:token,...activationIntent});
       verify(email);
     }else if(mode==='forgot'){
       await api('/api/auth/request-password-reset',{email});
@@ -189,7 +183,7 @@ form.onsubmit=async event=>{
   }catch(error){
     if(mode==='login'&&error.code==='EMAIL_NOT_VERIFIED'){verify(email);return;}
     if(mode==='signup'&&error.code==='email_unavailable'){verify(email);message('Email delivery is temporarily unavailable. Use Resend to request a new link.');return;}
-    message(error.code==='invitation_required'?'Enter a valid, unused invitation code.':error.code==='verification_expired'?'Security check expired. Wait for it to refresh, then try again.':error.code==='verification_failed'?'Security check could not be verified. Please try again after it refreshes.':error.code==='verification_configuration_error'||error.code==='verification_unavailable'?'Security verification is temporarily unavailable. Please try again later.':error.status===429?'Too many attempts. Please try again later.':error.status===503?'The account service is currently unavailable. Please try again later.':mode==='login'?'Unable to sign in. Check your credentials and verify your email.':'Unable to complete the request. Please try again.');
+    message(error.code==='verification_expired'?'Security check expired. Wait for it to refresh, then try again.':error.code==='verification_failed'?'Security check could not be verified. Please try again after it refreshes.':error.code==='verification_configuration_error'||error.code==='verification_unavailable'?'Security verification is temporarily unavailable. Please try again later.':error.status===429?'Too many attempts. Please try again later.':error.status===503?'The account service is currently unavailable. Please try again later.':mode==='login'?'Unable to sign in. Check your credentials and verify your email.':'Unable to complete the request. Please try again.');
     if(widget!==null){challengeToken='';window.turnstile.reset(widget);}
   }finally{busy=false;syncSubmit();}
 };

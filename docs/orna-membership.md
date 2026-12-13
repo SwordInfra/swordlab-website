@@ -396,14 +396,14 @@ part of the separate authorized cutover smoke test.
 
 ### Production configuration and acceptance
 
-Set `ORNA_ADMISSION_MODE=waitlist` in the reviewed Worker configuration,
-while retaining `ACCOUNT_INVITE_ONLY=true` until the cutover marker exists.
-The configuration alone does not activate product admission. Before the
-marker, the secretless production probe must pass with the explicit
-`legacy` argument; afterwards the default `waitlist` probe must pass.
-The production workflow no longer reads a reusable invitation secret.
-The final cleanup PR removes legacy runtime paths and stale configuration
-only after the cutover succeeds. Native transport qualification:
+The production cutover completed on 2026-12-13. The reviewed Worker
+configuration sets `ORNA_ADMISSION_MODE=waitlist`. Account registration
+does not use invitation codes or an account-level waitlist. A configured
+deployment with no durable cutover marker refuses new registration until
+the database boundary is ready. The secretless production probe checks the
+post-cutover mode and retired routes. Historical tables and migrations
+remain intact; the obsolete test-invitation repository secret is no longer
+used and can be removed. Native transport qualification:
 https://github.com/SwordInfra/Orna/actions/runs/49059030417 (both Edge
 platform gates passed, no publication).
 
@@ -420,5 +420,4 @@ admission mode is managed by the Worker configuration, not an Admin toggle.
 
 The post-cutover integration regression exercises the real protected Admin
 entitlement API and subsequent user entitlement checks against an isolated
-D1 database. The Admin navigation no longer links to the retired invitation
-code screen.
+D1 database. The retired invitation-code screen and runtime have been removed.

@@ -1,6 +1,6 @@
 import {digest,randomToken} from '../../shared/auth/extension.mjs';
 import {sendAccountEmail} from '../../shared/auth/email.mjs';
-import {normalizeWaitlistEmail,validWaitlistEmail,allowWaitlistRequest} from '../../shared/auth/waitlist.mjs';
+import {normalizeWaitlistEmail,validWaitlistEmail,allowWaitlistRequest} from './waitlist-rate.mjs';
 import {ornaMembershipCutover} from './membership.mjs';
 
 const WEEK=604800000,LEASE=300000;

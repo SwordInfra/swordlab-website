@@ -15,16 +15,16 @@ async function jsonRequest(transport,url,options={}){
 }
 
 export async function checkRegistrationDeployment(transport=fetch,{expect='waitlist'}={}){
- insist(['legacy','waitlist','open'].includes(expect),'invalid expected admission mode');
+ insist(['waitlist','open'].includes(expect),'invalid expected admission mode');
  const get=path=>jsonRequest(transport,ORIGIN+path);
  const {status,data}=await get('/api/account/config');
- insist(status===200&&data?.accountAvailable===true&&data.registrationAvailable===true&&data.inviteRequired===(expect==='legacy')&&
+ insist(status===200&&data?.accountAvailable===true&&data.registrationAvailable===true&&!Object.hasOwn(data,'inviteRequired')&&
   typeof data.turnstileSiteKey==='string'&&data.turnstileSiteKey.length>0&&!testSiteKey.test(data.turnstileSiteKey),
   'unexpected production registration configuration');
  const admission=await get('/api/products/orna/admission/v1/config');
- insist(expect==='legacy'?admission.status===404:admission.status===200&&admission.data?.mode===expect,'unexpected product admission mode');
+ insist(admission.status===200&&admission.data?.mode===expect,'unexpected product admission mode');
  const install=await get('/api/products/orna/install/crx');
- if(expect!=='legacy')insist(install.status===401&&install.data?.error==='sign_in_required','anonymous initial installation not denied');
+ insist(install.status===401&&install.data?.error==='sign_in_required','anonymous initial installation not denied');
  const version=await get('/api/products/orna/update/version');
  insist(version.status===200&&/^[a-p]{32}$/.test(version.data?.id)&&/^\d+\.\d+\.\d+$/.test(version.data?.version)&&Object.keys(version.data).length===2,'public version discovery unavailable');
  const session=await get('/api/auth/get-session');
@@ -37,11 +37,11 @@ export async function checkRegistrationDeployment(transport=fetch,{expect='waitl
   body:JSON.stringify({name:'CI security probe',email:'orna-ci-'+randomUUID()+'@example.invalid',password:randomUUID(),turnstileToken:DUMMY})
  });
  insist(rejected.status===400&&rejected.data?.error==='verification_failed','production dummy challenge was not rejected as expected');
- if(expect!=='legacy'){
+ {
   const retired=await jsonRequest(transport,ORIGIN+'/api/account/waitlist',{method:'POST',headers:{origin:ORIGIN,'content-type':'application/json'},body:'{}'});
   insist(retired.status===404,'legacy account waitlist remains available');
  }
- return {registration_available:true,admission:expect,invite_only:expect==='legacy',anonymous_session:true,anonymous_entitlements_denied:true,dummy_challenge_denied:true,public_update_version:version.data.version,...(expect==='legacy'?{}:{anonymous_install_denied:true,legacy_waitlist_retired:true})};
+ return {registration_available:true,admission:expect,anonymous_session:true,anonymous_entitlements_denied:true,dummy_challenge_denied:true,public_update_version:version.data.version,anonymous_install_denied:true,legacy_waitlist_retired:true};
 }
 
 export async function checkTurnstileProvider(transport=fetch){

@@ -2,7 +2,6 @@ import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import {testInvitations} from './account-invitations-browser-test.mjs';
 import {testOrnaAdmission} from './orna-admission-browser-test.mjs';
 import {testWaitlistAdmin} from './account-waitlist-browser-test.mjs';
 import {testPublicBilling} from './orna-public-billing-browser-test.mjs';
@@ -214,13 +213,6 @@ try {
     assert.ok(await page.getByText('is our first product',{exact:false}).isVisible());
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.screenshot({path:'artifacts/welcome-email-'+width+'.png',fullPage:true});
-    const invitation=accountEmail('invite','https://swordlab.dev/account/?waitlist=example');
-    await page.setContent(invitation.html.replace(brandLogoURL,url+'/assets/swordlab-email.png'));
-    await page.waitForFunction(()=>document.querySelector('#email-brand img')?.naturalWidth===144);
-    assert.ok(await page.getByRole('heading',{name:'You’re invited to Orna.'}).isVisible());
-    assert.equal(await page.getByRole('link',{name:'Create account →'}).getAttribute('href'),'https://swordlab.dev/account/?waitlist=example');
-    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    await page.screenshot({path:'artifacts/orna-invitation-email-'+width+'.png',fullPage:true});
     const productInvitation=accountEmail('ornaInvite','https://swordlab.dev/products/orna/activate/#waitlist=example');
     await page.setContent(productInvitation.html.replace(brandLogoURL,url+'/assets/swordlab-email.png'));
     await page.waitForFunction(()=>document.querySelector('#email-brand img')?.naturalWidth===144);
@@ -461,15 +453,13 @@ try {
     // Exercise the account state machine against deterministic API fixtures.
     let registered=false, resendCount=0;
     const signupEmailFails=width===375;
-    const inviteRequired=width===1440||width===375;
-    const inviteCode='ABCDEFGHJKLMNPQRSTUVWXYZ';
-    await page.route('**/api/account/config', route=>route.fulfill({json:{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'test-site',inviteRequired}}));
+    await page.route('**/api/account/config', route=>route.fulfill({json:{accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'test-site'}}));
     await page.route('**/api/auth/get-session', route=>route.fulfill({json:null}));
     await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit', route=>route.fulfill({contentType:'application/javascript',body:'window.turnstile={render:(_,opts)=>{window.challengeOptions=opts;opts.callback("test-token");return 1},remove:()=>{},reset:()=>{}};'}));
     await page.route('**/api/auth/sign-up/email', async route=>{
       assert.equal(route.request().postDataJSON().email,'reader@example.test');
       assert.equal(route.request().postDataJSON().turnstileToken,'test-token');
-      assert.equal(route.request().postDataJSON().inviteCode,inviteRequired?inviteCode:undefined);
+      assert.equal(Object.hasOwn(route.request().postDataJSON(),'inviteCode'),false);
       registered=true;await route.fulfill(signupEmailFails?{status:503,json:{error:'email_unavailable'}}:{json:{status:'check_email'}});
     });
     await page.route('**/api/auth/send-verification-email', async route=>{
@@ -500,11 +490,7 @@ try {
     assert.equal(await password.getAttribute('aria-invalid'),null);
     assert.equal(await password.getAttribute('aria-describedby'),null);
     await page.waitForFunction(()=>!!window.challengeOptions);
-    assert.equal(await page.locator('#invite-label').isVisible(),inviteRequired);
-    if(inviteRequired){
-      assert.ok(await page.getByRole('button',{name:'Create account'}).isDisabled());
-      await page.getByLabel('Invitation code').fill(inviteCode.toLowerCase());
-    }
+    assert.equal(await page.locator('#invite-label').count(),0);
     await page.evaluate(()=>window.challengeOptions['expired-callback']());
     assert.ok(await page.getByRole('button',{name:'Create account'}).isDisabled());
     await page.evaluate(()=>window.challengeOptions.callback('test-token'));
@@ -789,7 +775,6 @@ try {
     console.log('Browser passed:',width);
   }
   await testSiteLocales(browser,url);
-  await testInvitations(browser,url);
   await testWaitlistAdmin(browser,url);
   await testOrnaAdmission(browser,url);
   await testPublicBilling(browser,url);

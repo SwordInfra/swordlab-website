@@ -243,7 +243,7 @@ export async function testCrxAdmission(browser,url){
    Object.defineProperty(navigator,'userAgentData',{value:{platform:'macOS',mobile:false}});
    window.chrome??={};window.chrome.runtime={sendMessage(_target,_message,cb){cb(sessionStorage.getItem('installed')==='1'?{ready:true,id,version,browser:'edge',channel:'crx'}:null);}};
   },{id,version});
-  await page.route('**/api/account/config',r=>r.fulfill({json:{accountAvailable:true,registrationAvailable:true,inviteRequired:false}}));
+  await page.route('**/api/account/config',r=>r.fulfill({json:{accountAvailable:true,registrationAvailable:true}}));
   await page.route('**/api/auth/get-session',r=>r.fulfill({json:null}));
   await page.route('**/api/products/orna/admission/v1/config',r=>r.fulfill({json:{mode:'waitlist'}}));
   await page.route(endpoint,r=>status===200?r.fulfill({json:{...release,install_url:'/products/orna/download/package.crx'}}):r.fulfill({status,json:status===401?{error:'sign_in_required'}:{error:'orna_activation_required',schema_version:1}}));
