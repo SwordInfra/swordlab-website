@@ -1,0 +1,45 @@
+# Website page performance benchmark
+
+Part of [#263](https://github.com/SwordInfra/swordlab-website/issues/263), baseline for [#262](https://github.com/SwordInfra/swordlab-website/issues/262). This is an opt-in measurement tool, not a timing CI gate.
+
+## Run
+
+Use Node 22+, the repository's CI Playwright version, and a quiet reference runner. Record runner and region; avoid concurrent browser workloads.
+
+```sh
+npm ci
+npm install --no-save --package-lock=false playwright@1.56.1
+npx playwright install --with-deps chromium
+# Fast smoke: every HTML route, one sample, no statistical claim.
+BENCH_SAMPLES=1 BENCH_WIDTHS=1440 BENCH_PLANS=pro BENCH_DELAYS=0 BENCH_CACHE=cold npm run benchmark:pages
+# Focused 30-sample reference baseline.
+BENCH_ROUTES=/console/,/console/orna/ BENCH_PLANS=pro BENCH_WIDTHS=1440 BENCH_RECORDS=128 BENCH_DELAYS=0,200,500 BENCH_REGION=reference-runner npm run benchmark:pages
+```
+
+Defaults: discovered index.html routes plus the account profile query, 30 samples, widths 1440/375, cold/warm, Free/Plus/Pro for dynamic pages, 128 synthetic records and API delays 0/200/500ms. Narrow the matrix via these variables; BENCH_TIMEOUT_MS defaults to 15000, BENCH_OUTPUT to artifacts/page-benchmark.json. BENCH_CHROMIUM can select an executable; BENCH_CHANNEL selects an installed browser (e.g. msedge).
+
+The fixture serves the actual static frontend, synthetic read-only APIs and no external services on 127.0.0.1. It never logs in to production, changes accounts or calls Paddle. Free may have retained cloud data; Plus record count is capped. Cold = new browser context; warm = same context after unmeasured priming. Fixture asset caching is explicit, not a claim about production CDN headers.
+
+## Metrics
+
+- Critical content ready: visible enabled non-inert target; account login/profile, Console product list, cloud usage and settings separately, subscription, devices, clear-data control, admission and Admin tables. Static pages use a heading milestone, not full interaction readiness.
+- Navigation TTFB, FCP, last observed LCP candidate, DOMContentLoaded, load event, resource count, transferred bytes, optional JS heap bytes, API count/status and Resource Timing waterfall (no query strings). Fixture Server-Timing is injected delay, not Worker/D1 cost. LCP is not field Core Web Vitals.
+- JSON includes raw samples, P50/P95/max (nearest rank), attempts, errors, commit, host and browser. Missing values stay null; failed measured samples are counted and make the command exit nonzero. One sample is a smoke, not P95 evidence.
+- BENCH_LIVE=1 enables a separate unauthenticated public diagnostic, limited to same-origin GET/HEAD. It excludes Console/Admin, blocks third parties, disables HTTP cache via interception, and measures heading readiness. Do not compare it directly with fixture results or infer authenticated latency.
+
+## Initial diagnostic evidence
+
+2026-12-13, main 3bd6f0a, Aliyun development host, Chromium 1194 / Playwright 1.56.1. Single successful fixture measurement per condition (desktop, Pro, 128 records); **not a calibrated baseline**.
+
+| API delay | Cache | Console ready | Cloud usage ready |
+| --- | --- | ---: | ---: |
+| 0 ms | cold | 198 ms | 255 ms |
+| 0 ms | warm | 112 ms | 125 ms |
+| 500 ms | cold | 1677 ms | 1226 ms |
+| 500 ms | warm | 1591 ms | 1089 ms |
+
+These support prioritizing #264/#265. Original unauthenticated production and simulated measurements are in #262.
+
+## Remaining acceptance
+
+Run the >=30-sample matrix on a stable reference runner; retain raw reports. Verify branded Edge, authorized real authenticated read-only staging/production, Worker/D1 timing/rows and external provider costs separately. Establish calibrated budgets and advisory/regression CI under Orna #254. Do not use preliminary smoke values as merge-blocking thresholds.

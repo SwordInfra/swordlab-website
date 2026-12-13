@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.mjs",
+    "benchmark:pages": "node scripts/page-benchmark.mjs",
     "preview": "python3 -m http.server 8080 --directory public",
     "build": "node scripts/build.mjs",
     "configure:auth": "node scripts/configure-auth.mjs",
