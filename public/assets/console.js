@@ -16,13 +16,22 @@ const states={
  open:['Open access','Activate Orna','/products/orna/activate/']
 };
 async function loadAdmission(){
- const config=await fetch(base+'/config',{credentials:'same-origin',cache:'no-store'});
- // The endpoint intentionally returns 404 before coordinated cutover.
- if(config.status===404)return null;
- if(!config.ok)throw Error('Admission unavailable');
+ // Status already validates the verified session and returns the admission
+ // mode. The separate public config and session reads are not prerequisites.
  const response=await fetch(base+'/status',{credentials:'same-origin',cache:'no-store'});
+ if(response.status===404){
+   // Preserve the pre-cutover path, but never expose the card to a guest.
+   const session=await fetch('/api/auth/get-session',{credentials:'same-origin',cache:'no-store'});
+   if(session.status===401)return {signIn:true};
+   if(!session.ok)throw Error('Session unavailable');
+   if(!(await session.json())?.user?.emailVerified)return {signIn:true};
+   return {admission:null};
+ }
+ if(response.status===401)return {signIn:true};
  if(!response.ok)throw Error('Admission unavailable');
- return response.json();
+ const admission=await response.json();
+ if(!admission||!['waitlist','open'].includes(admission.mode)||!Object.hasOwn(states,admission.status))throw Error('Invalid admission');
+ return {admission};
 }
 function renderAdmission(value){
  const state=value?.mode==='open'&&value.status==='approved'?'open':value?.status;
@@ -43,12 +52,9 @@ async function load(){
   if(busy)return;
   busy=true;products.hidden=true;retry.hidden=true;message.hidden=false;setCopy(message,'Loading products…');message.dataset.tone='info';
   try{
-    const response=await fetch('/api/auth/get-session',{credentials:'same-origin',cache:'no-store'});
-    if(response.status===401){location.replace('/account/');return;}
-    if(!response.ok)throw Error('Session unavailable');
-    const session=await response.json();
-    if(!session?.user?.emailVerified){location.replace('/account/');return;}
-    const admission=await loadAdmission();const activated=renderAdmission(admission);
+    const result=await loadAdmission();
+    if(result.signIn){location.replace('/account/');return;}
+    const activated=renderAdmission(result.admission);
     products.hidden=false;message.hidden=true;if(activated)void initializeAuthenticatedRetain();
   }catch{setCopy(message,'Unable to load products. Please try again.');message.dataset.tone='error';retry.hidden=false;}
   finally{busy=false;}
