@@ -10,8 +10,8 @@ export const providers=Object.freeze([
   {mode:'evernote',available:false}
 ]);
 export const supportedMode=mode=>providers.some(p=>p.mode===mode&&p.available);
-export const modeStatement=(db,userId,now=Date.now(),commercial=false)=>{
-  const gate=cloudAccessCondition(userId,now,commercial);
+export const modeStatement=(db,userId,now=Date.now())=>{
+  const gate=cloudAccessCondition(userId,now);
   return db.prepare(`SELECT CASE WHEN ${gate.sql} THEN sync_mode ELSE 'off' END AS sync_mode,updated_at FROM orna_settings WHERE user_id=?`).bind(...gate.args,userId);
 };
 export function validSettings(input){
@@ -40,7 +40,7 @@ export function validVersionedSettings(input){
 const settingsStatement=(db,userId)=>db.prepare('SELECT sync_mode,updated_at,sync_local_pdfs,store_online_pdfs,online_pdf_preference FROM orna_settings WHERE user_id=?').bind(userId);
 const response=(userId,row)=>({user_id:userId,sync_mode:row?.sync_mode||'off',sync_local_pdfs:row?.sync_local_pdfs===1,store_online_pdfs:row?.store_online_pdfs===1,online_pdf_preference:row?.online_pdf_preference||'source',updated_at:row?.updated_at??null,providers});
 export async function getSettings(db,userId){return response(userId,await settingsStatement(db,userId).first());}
-export async function setSettings(db,userId,input,now=Date.now(),commercial=false){
+export async function setSettings(db,userId,input,now=Date.now()){
   if(!validSettings(input))throw Error('Unsupported settings');
   const {sync_mode:mode,sync_local_pdfs:local,store_online_pdfs:online,online_pdf_preference:preference}=input;
   // Pausing synchronization retains all account data. Keep the existing
@@ -56,11 +56,11 @@ export async function setSettings(db,userId,input,now=Date.now(),commercial=fals
     return saved.meta.changes===1?response(userId,row.results[0]):null;
   }
 
-  const gate=cloudAccessCondition(userId,now,commercial);
-  const enableSql=gate.sql+(commercial&&local===true?` AND (${effectivePlanSql})='pro'`:'');
-  const enableArgs=[...gate.args,...(commercial&&local===true?[userId,now]:[])];
+  const gate=cloudAccessCondition(userId,now);
+  const enableSql=gate.sql+(local===true?` AND (${effectivePlanSql})='pro'`:'');
+  const enableArgs=[...gate.args,...(local===true?[userId,now]:[])];
   const canEnable=()=>db.prepare('SELECT ('+enableSql+') AS allowed').bind(...enableArgs).first();
-  if(commercial&&!(await canEnable()).allowed)return null;
+  if(!(await canEnable()).allowed)return null;
 
   // The current web UI uses optimistic concurrency for every settings write.
   // An old tab must not turn sync back on after a confirmed disable.
@@ -90,6 +90,6 @@ export async function setSettings(db,userId,input,now=Date.now(),commercial=fals
       WHERE orna_settings.sync_mode<>excluded.sync_mode OR orna_settings.sync_local_pdfs<>excluded.sync_local_pdfs
         OR orna_settings.store_online_pdfs<>excluded.store_online_pdfs OR (? IS NOT NULL AND orna_settings.online_pdf_preference<>?)`).bind(userId,mode,now,Number(local),Number(online),preference??null,...enableArgs,preference??null,preference??null,preference??null).run();
   }
-  if(commercial&&!(await canEnable()).allowed)return null;
+  if(!(await canEnable()).allowed)return null;
   return getSettings(db,userId);
 }

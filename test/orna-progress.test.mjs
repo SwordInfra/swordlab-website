@@ -20,6 +20,7 @@ test('Orna progress: auth, isolation, CAS, retry, backward reading, validation a
       await db.prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();
       await db.prepare('INSERT INTO session (id,expiresAt,token,createdAt,updatedAt,userId) VALUES (?,?,?,?,?,?)').bind(user,expires,user,expires,expires,user).run();
       await seedDevice(db,user.repeat(43),'a'.repeat(32),user,now+3600000);
+      await db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES (?,'pro','active',?,?,0,?)").bind(user,now-1000,now+3600000,now).run();
     }
     const key='k'.repeat(43), device_id=crypto.randomUUID();
     const req=(op,body,user='a')=>worker.fetch(new Request('https://swordlab.dev/api/orna/v1/progress/'+op,{method:'POST',headers:{'content-type':'application/json',...(user?{authorization:'Bearer '+user.repeat(43)}:{})},body:JSON.stringify(body)}),env,{});

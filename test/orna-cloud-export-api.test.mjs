@@ -13,7 +13,7 @@ test('metadata portability requires verified web session and current password, w
    const sql=(await readFile(new URL('../migrations/auth/'+file+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
    for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
   }
-  const origin='https://swordlab.dev',env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),EMAIL:{send:async()=>{}},ORNA_COMMERCIALIZATION_ENABLED:'true',ORNA_CLOUD_ENTITLEMENTS_ENABLED:'true',ORNA_ADMISSION_MODE:'waitlist'};
+  const origin='https://swordlab.dev',env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),EMAIL:{send:async()=>{}},ORNA_ADMISSION_MODE:'waitlist'};
   const ctx={waitUntil:()=>{}},password='test-export-password-123';
   const headers={origin,'content-type':'application/json','cf-connecting-ip':'198.51.100.10'};
   const req=(path,body,extra={})=>worker.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{...headers,...extra},body:body===undefined?undefined:JSON.stringify(body)}),env,ctx);

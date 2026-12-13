@@ -20,34 +20,8 @@ export const plans=Object.freeze({
   plus:plan('plus',500,1000,20_000_000_000,3,false),
   pro:plan('pro',1000,null,100_000_000_000,10,true)
 });
-// Only deployment-controlled exact opt-in enables this surface. Missing or
-// malformed configuration is OFF. This does not modify legacy cloud behavior.
-export const commercializationEnabled=env=>env?.ORNA_COMMERCIALIZATION_ENABLED==='true';
-// Access and monetization are independent. Missing or malformed purchase flags fail closed.
-export const checkoutEnabled=env=>commercializationEnabled(env)&&env?.ORNA_CHECKOUT_ENABLED==='true';
-// Cloud access can be enforced before checkout and trial launch.
-export const cloudEntitlementsEnabled=env=>commercializationEnabled(env)||env?.ORNA_CLOUD_ENTITLEMENTS_ENABLED==='true';
-
-const commercialRoots=[
-  '/products/orna/pricing',
-  '/console/orna/subscription',
-  '/console/orna/devices',
-  '/api/products/orna/billing',
-  '/api/orna/v1/billing'
-];
-export function isCommercialRoute(path){
-  // Match direct asset entry points too, not merely navigation links.
-  // Re-normalize encoded path segments before checking the reserved roots.
-  let decoded=path;
-  try{decoded=decodeURIComponent(path);}catch{/* malformed path is not a valid asset route */}
-  const normalized=new URL('https://swordlab.dev'+decoded.replaceAll('\\','/').replace(/\/+/g,'/')).pathname;
-  return commercialRoots.some(root=>normalized===root||normalized.startsWith(root+'/'));
-}
-
-// Only exact, read-only informational HTML entry points bypass the release gate.
-const prelaunchPages=new Set(['/products/orna/pricing','/console/orna/subscription','/console/orna/devices']
-  .flatMap(root=>[root,root+'/',root+'/index.html']));
-export const isPrelaunchPage=(path,method)=>['GET','HEAD'].includes(method)&&prelaunchPages.has(path);
+// Purchase availability is independent of permanent billing and entitlement enforcement.
+export const checkoutEnabled=env=>env?.ORNA_CHECKOUT_ENABLED==='true';
 
 const isTime=value=>Number.isSafeInteger(value)&&value>=0;
 const statuses=new Set(['pending','active','past_due','canceled']);

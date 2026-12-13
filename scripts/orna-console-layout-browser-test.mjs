@@ -32,7 +32,7 @@ export async function testConsoleLayout(browser,url){
       }
       return route.fulfill({status:404,json:{}});
     });
-    const env={ORNA_COMMERCIALIZATION_ENABLED:'true',BETTER_AUTH_SECRET:'fixture-only-test-secret-at-least-32-bytes',AUTH_DB:{},ASSETS:{fetch:async request=>new Response(await readFile(new URL('../public'+new URL(request.url).pathname+'index.html',import.meta.url),'utf8'),{headers:{'Content-Type':'text/html'}})}};
+    const env={BETTER_AUTH_SECRET:'fixture-only-test-secret-at-least-32-bytes',AUTH_DB:{},ASSETS:{fetch:async request=>new Response(await readFile(new URL('../public'+new URL(request.url).pathname+'index.html',import.meta.url),'utf8'),{headers:{'Content-Type':'text/html'}})}};
     await page.route(url+'/console/orna/devices/',async route=>{
       const response=await worker.fetch(new Request('https://swordlab.dev/console/orna/devices/'),env,{});
       return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});

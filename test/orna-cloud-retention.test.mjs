@@ -25,7 +25,7 @@ async function fixture(fn){
 }
 const row=(db,id)=>db.prepare('SELECT * FROM orna_cloud_retention WHERE user_id=?').bind(id).first();
 async function gate(db,id,now){
-  const condition=cloudAccessCondition(id,now,true);
+  const condition=cloudAccessCondition(id,now);
   return Boolean((await db.prepare('SELECT ('+condition.sql+') AS allowed').bind(...condition.args).first()).allowed);
 }
 test('entitlement changes never create a deletion schedule; access is restored after any lapse',()=>fixture(async(db,now)=>{
@@ -68,7 +68,7 @@ test('legacy deadline and epoch remain untouched; no scheduled retention mutatio
   assert.equal((await cloudAccess(db,'legacy',now)).dataset_epoch,undefined);
   assert.equal(await gate(db,'legacy',now),true);
   const tasks=[];
-  await worker.scheduled({scheduledTime:now},{AUTH_DB:db,ORNA_CLOUD_ENTITLEMENTS_ENABLED:'true'},{waitUntil(task){tasks.push(task);}});
+  await worker.scheduled({scheduledTime:now},{AUTH_DB:db},{waitUntil(task){tasks.push(task);}});
   await Promise.all(tasks);
   assert.deepEqual(await row(db,'legacy'),before);
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM orna_expired_cloud_datasets").first()).n,1);
