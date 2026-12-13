@@ -46,9 +46,9 @@ test('Console exposes one metadata-only download, all four pages share navigatio
   const html=await read('public/console/orna/'+path);assert.match(html,/href="\/console\/orna\/data\/"/);
   assert.equal((html.match(/aria-current="page"/g)||[]).length,2);
  }
- const page=await read('public/console/orna/data/index.html');assert.match(page,/PDF files and cover images are not included\./);assert.match(page,/type="password"/);assert.doesNotMatch(page,/id="(?:import|restore)-/);
+ const page=await read('public/console/orna/data/index.html');assert.match(page,/PDF files are not included\./);assert.match(page,/type="password"/);assert.doesNotMatch(page,/id="(?:import|restore)-/);
  const {runInNewContext}=await import('node:vm');const context={};runInNewContext(await read('public/assets/site-i18n-catalog.js'),context);
- for(const locale of ['zh-CN','zh-TW','ja'])for(const key of ['Data Management','Download cloud data','PDF files and cover images are not included.','Your library changed during export. Please try again.'])assert.ok(context.SwordLabTranslations[locale][key],locale+': '+key);
+ for(const locale of ['zh-CN','zh-TW','ja'])for(const key of ['Data Management','Download cloud data','PDF files are not included.','Your library changed during export. Please try again.'])assert.ok(context.SwordLabTranslations[locale][key],locale+': '+key);
 });
 test('browser builds one portable JSON file from bounded pages; failures and cancellation never return a partial file',async()=>{
  const {collectCloudExport}=await import('../public/assets/orna-data-export.mjs');
