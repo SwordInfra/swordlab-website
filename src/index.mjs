@@ -1,3 +1,4 @@
+import {storageAuthPath,storageAuthorizationRequest} from './products/orna/storage-auth-api.mjs';
 import {ornaProductAccessAllowed,ornaActivationRequired} from './products/orna/membership.mjs';
 import {exportPath,allowExportAttempt,beginExport,exportPage} from './products/orna/cloud-export.mjs';
 import {clearPath,clearStatus,beginClear,clearBatch} from './products/orna/cloud-clear.mjs';
@@ -222,6 +223,9 @@ async function handle(request,env,ctx) {
   if(!accountAvailable)return error(503,'account_unavailable');
   // Do not trust arbitrary Host headers for auth links. Preview requires an explicitly configured origin.
   if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
+  if(storageAuthPath(path))return storageAuthorizationRequest(request,env,{
+    getSession:()=>createAuth(env,origin,ctx).api.getSession({headers:request.headers}),productAccess
+  });
   if(path.startsWith(admissionBase+'/')){
     const mode=await admissionMode(env);
     if(!mode)return error(404,'not_found');
