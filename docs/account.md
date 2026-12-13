@@ -27,84 +27,20 @@ Update the approved PNG at `public/assets/swordlab-email.png` through the
 normal website PR and deployment. Verify that the public logo returns HTTP
 200 and `image/png` without cookies before sending account mail.
 
-## Closed beta: invitation-only registration
+## Open account registration and product admission
 
-`ACCOUNT_INVITE_ONLY=true` requires a valid invitation on every new public
-email signup, including registration initiated by the browser extension.
-Existing accounts, login, password reset, verification and resending email are
-unchanged. The Worker validates Turnstile before atomically claiming an
-invitation; frontend validation is only a convenience. Codes contain 120 bits
-of randomness, are stored only as SHA-256 digests, and expire after 7 days by
-default (administrator may choose 1–30 days). Each code binds to one normalized
-email; retries for that same address are allowed before expiry/revocation so a
-failed registration or email delivery does not consume another invitation.
-Normal codes cannot be reused by different addresses. Administrators may also
-create a test invitation (`{"test":true}`) for CI: it has no expiry or usage
-limit and does not bind to an email. Test codes still require the normal
-Turnstile challenge, registration, and email verification. Store the code in
-a protected GitHub Actions secret such as `SWORDLAB_TEST_INVITE_CODE`; revoke
-it if exposed. Never distribute test codes to ordinary invitees. The admin
-page displays each code only at issuance; subsequent listing shows its type,
-status and (for ordinary codes) claim email, not the code.
+SwordLab registration is open. Email verification establishes account
+identity, not Orna membership or a Pro trial. Orna admission is controlled
+independently by `ORNA_ADMISSION_MODE` (`waitlist` or `open`).
+Manage Orna applications at the protected
+`/admin/account/waitlist/` page; approved users activate Orna using their
+verified account. Activation, not account registration or invitation approval,
+starts the eligible seven-day Pro trial.
 
-Use the existing Cloudflare Access-protected
-`/admin/account/invitations/` page to generate, copy and revoke codes. The
-admin API requires a verified Access JWT and same-origin POST for writes.
-Revoking an invitation does not revoke an existing account. The schema is
-additive; apply `0030_account_invitations.sql` and
-`0032_account_test_invitations.sql` to AUTH_DB before deploying the Worker.
-The latter adds only a test-type flag and preserves all existing invitations.
-During the approved closed beta, existing and newly invited verified users
-may use the normal production billing flow, not a separate testing checkout. Setting `ACCOUNT_INVITE_ONLY=false`
-restores open registration; this is an explicit release decision.
-
-## Early Access waitlist (superseded staged backend)
-
-The account-level waitlist design below is superseded by [#215](https://github.com/SwordInfra/swordlab-website/issues/215).
-Do not enable it in production. See the [Orna product membership architecture](orna-membership.md) for the replacement.
-
-
-Apply additive AUTH_DB migration `0038_account_waitlist.sql` before enabling
-the new mode. The existing production invitation-only configuration remains
-unchanged in this phase. **Do not set `ACCOUNT_REGISTRATION_MODE=waitlist`
-until the public and admin UI cutover is deployed and tested.** Unsetting this
-new variable restores the previous registration configuration without deleting
-waitlist records or existing accounts.
-
-In waitlist mode:
-
-- `POST /api/account/waitlist` accepts `{email,turnstileToken}` from the same
-  origin. Turnstile is verified server-side; 10 successful challenge attempts
-  per client IP per hour are allowed. Rate keys are derived using the auth
-  secret and expired counters are pruned hourly. Duplicate submissions and
-  existing accounts receive the same success response, without creating users
-  or starting trials.
-- `GET /admin/api/account/waitlist` supports `page`, `limit`, `search` and
-  `status`. The same Access JWT and origin protections as existing admin
-  APIs apply. `POST` accepts `{action:"add",email}` or
-  `{action:"add_and_approve",email}` (add and immediately invite), or
-  `{action:"approve"|"resend"|"revoke",ids:[...]}` (up to 20 IDs).
-  Results are per entry; failed deliveries can be retried. Resending rotates
-  the old link; links expire after seven days. The admin list never exposes
-  plaintext tokens. Revocation and resend reject in-flight signup claims.
-- Signup requires `waitlistToken` plus the matching normalized email; the
-  old invitation code is not accepted in this mode. A short atomic claim
-  prevents concurrent redemption. The claim is released after the auth
-  request; existing accounts cannot redeem again and may use the standard
-  verification resend or recovery flow. Email verification and the automatic
-  trial remain unchanged.
-- The approved invitation uses the shared account email template. The link
-  carries a secret token; the cutover UI must remove it from the address bar
-  and prevent referrer leakage, preserve it only for the current signup flow,
-  and never include it in telemetry or logs.
-
-The protected `/admin/account/waitlist/` page supports search, status filters,
-pagination, bulk approval, individual resend/revoke and direct email invitation.
-It remains inactive until the new mode is enabled.
-
-The remaining public UI, public launch/open mode configuration, old-code removal
-and CI workflow cutover are tracked in
-[#215](https://github.com/SwordInfra/swordlab-website/issues/215).
+The former invitation-code and account-level waitlist runtimes are retired.
+Their historical tables and migrations are retained. Existing accounts and
+subscriptions are preserved. See [Orna product membership](orna-membership.md)
+for the activation and deployment contracts.
 
 ## Profile settings
 
@@ -228,15 +164,11 @@ Production activation checklist:
 
 ### API-driven registration acceptance
 
-Normal CI runs `node --test test/account-invitations.test.mjs` against the
-real Worker and a disposable D1 database. It issues ordinary and reusable
-test invitations through the protected admin API, checks rejection and
-revocation, registers two independent accounts with the same test invitation,
-consumes the generated email verification links, signs in and checks the
-entitlement API for independent seven-day Pro trials. Replaying verification
-must neither extend the trial nor send another welcome email. Email delivery
-and Turnstile transport are simulated in this isolated test; no production
-account or secret is required.
+Normal CI exercises signup, verification, Waitlist approval, activation,
+trial issuance and replay against the real Worker and disposable D1 in
+`test/orna-product-admission.test.mjs`. Admin gifts and membership
+authorization are covered separately. Email and Turnstile transport are
+simulated in isolated tests; no production secret is required.
 
 After deployment, manually dispatch the **Production registration API
 acceptance** workflow from main:
@@ -252,10 +184,8 @@ initial-install denial, verifies public version discovery, and checks that
 the obsolete account waitlist is unavailable. The Siteverify provider
 contract uses public test credentials only against Siteverify itself.
 The workflow never accepts a dummy token on production or creates an
-account. Before the database cutover, run
-`node scripts/production-registration.mjs legacy` to check the staged
-deployment. After cutover the default expected mode is `waitlist`; an
-explicit `open` argument checks a later open-admission deployment.
+account. The expected mode defaults to `waitlist`; an explicit `open`
+argument checks a later open-admission deployment.
 
 Positive production registration and email delivery require a genuine
 Turnstile challenge and an operator-controlled mailbox. Never introduce a

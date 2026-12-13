@@ -16,13 +16,15 @@ const signIn='/account/?product=orna&billing=subscription'+(paymentLink?'&paymen
 // by our authenticated API may be passed to Checkout.open.
 history.replaceState(null,'',location.pathname);
 let view=null,checkout=null,accountId=null,busy=false,checkoutOpen=false,processing=false,confirmAction=null,sdkIdentity=null,sdkInit=null,checkoutMode=null,retainInit=null;
-const dialog=$('confirmation'),actions=[...document.querySelectorAll('[data-live-billing] button')];
+const dialog=$('confirmation'),planDialog=$('plan-dialog'),choices=[...planDialog.querySelectorAll('input[name=target_plan]')],actions=[...document.querySelectorAll('[data-live-billing] button')];
 const copy=(id,source,...args)=>setCopy($(id),source,...args);
 const visible=(id,value)=>{$(id).hidden=!value;};
 const date=value=>new Intl.DateTimeFormat(document.documentElement.lang||'en',{dateStyle:'medium'}).format(value);
 const money=value=>new Intl.NumberFormat(document.documentElement.lang||'en',{style:'currency',currency:'USD',currencyDisplay:'code'}).format(value/100);
+let recheckRequired=false;
 function message(source='',tone='',...args){copy('message',source,...args);$('message').dataset.tone=tone;}
-function syncDisabled(){for(const b of actions)b.disabled=busy||checkoutOpen||processing;$('confirm').disabled=busy;$('back').disabled=busy;}
+function showRecheck(){visible('sync',recheckRequired&&checkoutEnabled&&!!checkout?.initialize?.pwCustomer?.id);}
+function syncDisabled(){for(const b of actions)b.disabled=busy||checkoutOpen||processing;$('confirm').disabled=busy;$('back').disabled=busy;$('plan-next').disabled=busy||checkoutOpen||processing||!choices.some(c=>c.checked&&!c.disabled);}
 function failure(error){
   if(error?.code==='orna_activation_required'){const query=new URLSearchParams({continue:'subscription'});if(paymentLink)query.set('_ptxn',paymentLink);else if(preferredPlan)query.set('plan',preferredPlan);location.replace('/products/orna/activate/?'+query);return;}
   if(error?.status===401||error?.code==='session_changed'){location.replace(signIn);return;}
@@ -41,6 +43,7 @@ function failure(error){
     live_cancel_unavailable:'This subscription cannot be canceled right now. Use Manage billing or try again later.',
     live_change_unavailable:'This plan change is not available right now.',
   };
+  if(['live_mutation_pending','live_cancel_unresolved','live_resume_unresolved','live_change_unresolved','live_existing_subscription','live_management_unavailable','live_quote_changed','live_resume_unavailable','live_cancel_unavailable','live_change_unavailable'].includes(error?.code)||error?.status>=500){recheckRequired=true;showRecheck();}
   message(messages[error?.code]||'Unable to complete the request. Please refresh the status or try again.','error');
 }
 async function request(path,body){
@@ -74,26 +77,41 @@ async function refresh(){
   if(checkout.initialize?.pwCustomer?.id&&!checkoutOpen&&!paymentLink)void initializeSdk(checkout.initialize).catch(()=>{});
   return true;
 }
+function availableTargets(){
+  const sub=view?.subscription,pending=checkout?.checkout&&['creating','awaiting_payment'].includes(checkout.checkout.status),linked=!!checkout?.initialize?.pwCustomer?.id;
+  if(!checkoutEnabled||pending)return [];
+  if(sub?.active)return linked&&!sub.cancel_at_period_end?['free',...(sub.pending_plan==='plus'?[]:sub.plan==='pro'?['plus']:['pro'])]:[];
+  if((!sub||checkout?.can_resubscribe===true)&&(!linked||checkout?.can_resubscribe===true))return plans;
+  return [];
+}
 function render(){
   const sub=view.subscription,pending=checkout.checkout&&['creating','awaiting_payment'].includes(checkout.checkout.status)?checkout.checkout:null;
-  const active=sub?.active,linked=!!checkout.initialize?.pwCustomer?.id;
+  const active=sub?.active,linked=!!checkout.initialize?.pwCustomer?.id,trial=view.source==='trial',grant=view.source==='admin_grant';
   visible('details',true);visible('retry',false);
+  $('identity').dataset.plan=view.effective_plan;
   copy('plan','Orna {0}',planName(view.effective_plan));
-  if(view.source==='trial'){copy('price','7-day Pro trial');copy('period','Trial ends {0}',date(view.trial.ends_at));}
-  else if(view.source==='admin_grant'){copy('price','Complimentary access');copy('period','Access ends {0}',date(view.admin_grant.ends_at));}
-  else if(active){
-    copy('price','{0} / month',money((sub.plan==='pro'?1000:500)));
-    if(sub.cancel_at_period_end)copy('period','Cancels on {0}',date(sub.period_end_at));
-    else if(sub.pending_plan==='plus')copy('period','Renews as Plus on {0}',date(sub.pending_effective_at));
-    else copy('period','Next renewal: {0}',date(sub.period_end_at));
-  }else{
-    copy('price',view.effective_plan==='free'?'Free forever':'');
-    copy('period',sub?.status==='past_due'?'Payment overdue. Update your payment method.':sub?.status==='canceled'?'Subscription ended.':sub?'Subscription inactive.':'');
+  copy('plan-kind',trial?'7-day Pro trial':grant?'Complimentary access':active?'Monthly subscription':'Free forever');
+  copy('price',active?'{0} / month':'{0}',active?money(sub.plan==='pro'?1000:500):money(0));
+  copy('period-label',active?(sub.cancel_at_period_end?'Access ends':sub.pending_plan?'Plan changes on':'Next renewal'):trial?'Trial ends':grant?'Access ends':'Validity');
+  const period=active?(sub.cancel_at_period_end?sub.period_end_at:sub.pending_effective_at||sub.period_end_at):trial?view.trial.ends_at:grant?view.admin_grant.ends_at:null;
+  if(period!=null)copy('period','{0}',date(period));else copy('period','No expiry');
+  visible('trial-note',trial);visible('trial-badge',trial);
+  const status=active?(sub.cancel_at_period_end||sub.pending_plan?'Change scheduled':'Active'):grant?'Complimentary access':sub?.status==='past_due'?'Payment overdue':sub?.status==='canceled'?'Subscription ended':sub?'Subscription inactive':'';
+  copy('status',status);visible('status',!!status&&!trial);$('status').dataset.tone=active?(sub.cancel_at_period_end||sub.pending_plan?'scheduled':'active'):sub?.status==='past_due'?'scheduled':'neutral';
+  let accessNote='';
+  if(grant&&active){copy('access-note','Complimentary {0} access ends {1}. Your paid {2} subscription is billed separately.',planName(view.effective_plan),date(view.admin_grant.ends_at),planName(sub.plan));accessNote='grant';}
+  else if(!active&&sub?.status==='past_due'){copy('access-note','Payment overdue. Update your payment method.');accessNote='overdue';}
+  else if(!active&&sub){copy('access-note',sub.status==='canceled'?'Subscription ended.':'Subscription inactive.');accessNote='inactive';}
+  visible('access-note',!!accessNote);
+  visible('scheduled-note',!!(active&&(sub.cancel_at_period_end||sub.pending_plan)));
+  if(active&&sub.cancel_at_period_end){
+    const otherAccess=(view.admin_grant?.ends_at||0)>sub.period_end_at||(view.trial?.ends_at||0)>sub.period_end_at;
+    copy('scheduled-note',otherAccess?'Your paid access continues until {0}. Your subscription will not renew.':'Switches to Free on {0}. Your subscription will not renew.',date(sub.period_end_at));
   }
-  visible('trial-note',view.source==='trial');visible('trial-badge',view.source==='trial');
-  const canPurchase=checkoutEnabled&&!pending&&(!sub||checkout.can_resubscribe===true)&&(!linked||checkout.can_resubscribe===true);
-  visible('purchase',canPurchase);visible('plus',canPurchase);visible('pro',canPurchase);
-  if(preferredPlan&&canPurchase){$('plus').className=preferredPlan==='plus'?'primary':'secondary';$('pro').className=preferredPlan==='pro'?'primary':'secondary';}
+  else if(active&&sub.pending_plan)copy('scheduled-note','Renews as Plus on {0}',date(sub.pending_effective_at));
+  visible('change',availableTargets().length>0);
+  visible('keep',checkoutEnabled&&linked&&active&&!!sub.pending_plan&&!sub.cancel_at_period_end&&!pending);
+  visible('resume-subscription',checkoutEnabled&&linked&&active&&sub.cancel_at_period_end&&!pending);
   visible('pending',!!pending);
   if(pending){
     copy('pending-status',pending.status==='creating'?'Verifying order':'Awaiting payment');
@@ -102,12 +120,43 @@ function render(){
     visible('recover',true);copy('recover',pending.status==='creating'?'Recover checkout':'Refresh status');
     visible('abandon',pending.status==='awaiting_payment');
   }
-  visible('manage',checkoutEnabled&&linked&&!pending);visible('change',linked&&active&&!sub.cancel_at_period_end);
-  visible('cancel',linked&&active&&!sub.cancel_at_period_end);
-  visible('resume-subscription',linked&&active&&sub.cancel_at_period_end);
-  if(active)copy('change',sub.pending_plan==='plus'?'Keep Pro':sub.plan==='plus'?'Upgrade to Pro':'Downgrade to Plus');
+  visible('manage',checkoutEnabled&&linked&&!pending);
+  if(sub?.status==='past_due')recheckRequired=true;
+  showRecheck();syncDisabled();
+}
+function renderChoice(){
+  const selected=choices.find(c=>c.checked&&!c.disabled)?.value,sub=view?.subscription;
+  if(!selected)copy('choice-note','Choose your next plan.');
+  else if(!sub?.active)copy('choice-note','Your new subscription begins after payment is verified.');
+  else if(selected==='free')copy('choice-note','Your paid access continues until {0}. Your subscription will not renew.',date(sub.period_end_at));
+  else if(selected==='plus')copy('choice-note','Your Pro access continues until {0}. No charge today.',date(sub.period_end_at));
+  else copy('choice-note','Review the exact upgrade charge before confirming.');
   syncDisabled();
 }
+function choosePlan(){
+  if(busy||checkoutOpen||processing||planDialog.open||dialog.open)return;
+  const targets=availableTargets();if(!targets.length)return;
+  const sub=view.subscription,current=sub?.active?sub.plan:view.effective_plan;
+  const initial=targets.includes(preferredPlan)?preferredPlan:targets.length===1?targets[0]:null;
+  for(const c of choices){
+    c.disabled=!targets.includes(c.value);c.checked=c.value===initial;
+    const currentPlan=c.value===current;
+    copy(c.value+'-current',sub?.active||view.effective_plan==='free'?'Current plan':'Current access');
+    visible(c.value+'-current',currentPlan);
+  }
+  renderChoice();planDialog.showModal();
+}
+for(const c of choices)c.addEventListener('change',renderChoice);
+$('plan-back').onclick=()=>planDialog.close();
+$('change').onclick=choosePlan;
+$('plan-next').onclick=()=>{
+  const target=choices.find(c=>c.checked&&!c.disabled)?.value;
+  if(!target||!availableTargets().includes(target)||busy||checkoutOpen||processing)return;
+  planDialog.close();
+  if(!view.subscription?.active){void run(async()=>openCheckout(await api('checkout',{plan:target})));return;}
+  if(target==='free'){cancelToFree();return;}
+  void quoteChange(target);
+};
 async function run(fn,{refreshAfter=true}={}){
   if(busy||checkoutOpen||processing)return;
   busy=true;syncDisabled();message();
@@ -151,7 +200,7 @@ async function verifyPayment(){
       if(checkout.checkout?.status==='linked'&&view.source==='subscription'&&view.subscription?.active){message('Subscription active.');return;}
       if(attempt<7)await delay(2000);
     }
-    message('Payment verification is still pending. Refresh the status before paying again.');
+    recheckRequired=true;showRecheck();message('Payment verification is still pending. Refresh the status before paying again.');
   }catch(error){failure(error);}
   finally{processing=false;syncDisabled();}
 }
@@ -192,18 +241,17 @@ async function openCheckout(result){
   try{paddle.Checkout.open({transactionId:result.transaction_id,settings:{displayMode:'overlay',variant:'one-page',allowLogout:false,theme:document.documentElement.dataset.theme==='dark'?'dark':'light'}});}
   catch(error){checkoutOpen=false;syncDisabled();throw error;}
 }
-for(const plan of plans)$(plan).onclick=()=>void run(async()=>openCheckout(await api('checkout',{plan})));
 $('resume').onclick=()=>void run(async()=>openCheckout(await api('checkout',{plan:checkout.checkout.plan})));
 $('recover').onclick=()=>void run(async()=>{const result=await api('checkout/recover',{});if(result.result==='recovered'){message('Checkout recovered. Resume it to continue.');return;}await openCheckout(result);});
 $('abandon').onclick=()=>ask('Cancel unpaid checkout','Cancel this unpaid checkout? No paid subscription will be canceled.',[],async()=>{await api('checkout/abandon',{confirm:true});message('Unpaid checkout canceled.');});
-$('sync').onclick=()=>void run(async()=>{await api('subscription/sync',{});message('Subscription status refreshed.');});
-$('cancel').onclick=()=>ask('Cancel subscription','Your paid access continues until {0}. Your subscription will not renew.',[date(view.subscription.period_end_at)],async()=>{await api('subscription/cancel',{confirm:true});message('Cancellation scheduled.');});
+$('sync').onclick=()=>void run(async()=>{await api('subscription/sync',{});recheckRequired=false;showRecheck();message('Subscription status refreshed.');});
+function cancelToFree(){ask('Switch to Free','Your paid access continues until {0}. Your subscription will not renew.',[date(view.subscription.period_end_at)],async()=>{await api('subscription/cancel',{confirm:true});message('Cancellation scheduled.');});}
 $('resume-subscription').onclick=()=>ask('Resume subscription','Restore automatic renewal on {0}. No charge today.',[date(view.subscription.period_end_at)],async()=>{await api('subscription/resume',{confirm:true});message('Automatic renewal restored.');});
-$('portal').onclick=()=>void run(async()=>{const {url}=await api('subscription/portal',{});const target=new URL(url);if(target.origin!=='https://customer-portal.paddle.com'||target.username||target.password||!target.searchParams.get('token'))throw Error('invalid portal');location.assign(target.href);},{refreshAfter:false});
-$('change').onclick=()=>void (async()=>{
+$('portal').onclick=()=>void run(async()=>{const {url}=await api('subscription/portal',{});const target=new URL(url);if(target.origin!=='https://customer-portal.paddle.com'||target.username||target.password||!target.searchParams.get('token'))throw Error('invalid portal');try{sessionStorage.setItem('orna-billing-portal-return',accountId);}catch{}location.assign(target.href);},{refreshAfter:false});
+$('keep').onclick=()=>void quoteChange('pro');
+async function quoteChange(to){
   let quote;
   await run(async()=>{
-    const to=view.subscription.pending_plan==='plus'?'pro':view.subscription.plan==='plus'?'pro':'plus';
     const candidate=await api('subscription/preview',{to});
     if(!plans.includes(candidate.to)||candidate.to!==to||candidate.currency!=='USD'||!Number.isSafeInteger(candidate.amount_cents)||candidate.amount_cents<0||!['charge','none'].includes(candidate.action)||(candidate.action==='none'&&candidate.amount_cents!==0)||(to==='plus'&&!Number.isSafeInteger(candidate.effective_at)))throw Error('invalid quote');
     quote=candidate;
@@ -212,10 +260,15 @@ $('change').onclick=()=>void (async()=>{
   // Exact quote is sent back unchanged. Server re-previews before applying.
   const description=quote.to==='plus'?'Your Pro access continues until {0}. No charge today.':quote.action==='none'?'Keep Pro. No additional charge.':'You will be charged {0} today, then renew at the Pro price.';
   ask('Confirm plan change',description,[quote.to==='plus'?date(quote.effective_at):money(quote.amount_cents)],async()=>{await api('subscription/change',{quote,confirm:true});message('Plan change confirmed.');});
-})();
+}
 async function load(){if(busy)return;busy=true;syncDisabled();message('Loading subscription…');try{
     if(await refresh()){
       message();
+      let fromPortal=false;
+      try{fromPortal=sessionStorage.getItem('orna-billing-portal-return')===accountId;sessionStorage.removeItem('orna-billing-portal-return');}catch{}
+      if(fromPortal&&checkoutEnabled&&checkout.initialize?.pwCustomer?.id){
+        try{await api('subscription/sync',{});await refresh();}catch(error){failure(error);}
+      }
       if(checkoutEnabled&&paymentLink){
         const transaction_id=paymentLink;paymentLink=null;
         try{await openCheckout(await api('checkout/link',{transaction_id}));}catch(error){failure(error);}

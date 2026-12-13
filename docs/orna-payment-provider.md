@@ -488,10 +488,11 @@ and scheduled reconciliation continue regardless of the purchase flag.
   fixed Plus/Pro intent. Account sign-in returns there through a fixed
   first-party route. No transaction is created on page load or from a URL
   parameter; the customer explicitly selects a plan.
-- Console displays the current effective plan, billing/trial period, logical
-  storage, synced records and connected device-session counts from the
-  authenticated account. The usage endpoint is read-only and release-gated.
-  Usage display does not imply quota enforcement or device management.
+- The Subscription page separates the current effective plan and billing period
+  from the billing portal. Cloud and device usage remain on their dedicated
+  pages. Free uses neutral styling; paid and trial/granted Plus or Pro access
+  uses the gold membership icon. Paid charges are shown separately from
+  complimentary access when both exist.
 - Checkout passes only a server-owned transaction ID to Paddle.js in Live
   mode. An untrusted `_ptxn` query is removed before loading Paddle.js.
   A bound customer is passed as `pwCustomer` for Retain; the Checkout
@@ -499,7 +500,14 @@ and scheduled reconciliation continue regardless of the purchase flag.
   server-side verification; paid access comes from verified reconciliation.
 - Recovery and cancellation of unpaid checkout attempts use the owner-bound
   API. Plan changes display the current provider quote and require explicit
-  confirmation; cancellation is scheduled at the paid-period boundary.
+  confirmation. The Change plan selector offers Free, Plus and Pro where
+  available; switching to Free uses the existing period-end cancellation,
+  switching from Pro to Plus retains Pro through the paid period, and Undo
+  change uses the existing resume or Keep Pro flow. No mutation happens on
+  selection alone. The normal payment card has no refresh button: webhooks
+  and scheduled reconciliation keep the status current, a same-tab return
+  from the validated billing portal triggers one reconciliation, and a
+  recheck action is available for ambiguous or failed subscription updates.
   The Customer Portal URL is used only after validating the Live portal
   origin. New verified accounts automatically receive a seven-day Pro trial;
   it does not collect a card or automatically start a paid subscription.
@@ -554,8 +562,9 @@ renewing subscription returns its current state without another write.
 The mutation reservation is shared with cancellation and plan changes.
 An ambiguous result retains the lock; authoritative newer state with
 no scheduled change or terminal cancellation can recover it after the
-safety interval. The Console requires confirmation and exposes Resume
-subscription only for a currently active scheduled cancellation.
+safety interval. The Console requires confirmation and exposes Undo change
+only for a currently active scheduled cancellation (or the separate Keep Pro
+quote flow for a pending downgrade).
 
 ### Live financial adjustments (refund, credit, chargeback)
 

@@ -90,7 +90,7 @@ test('deployment flags select beta registration and canonical paid pricing witho
  assert.equal(response.status,200);
  const html=await response.text();
  const account=await worker.fetch(new Request(origin+'/api/account/config'),env,{});
- assert.equal((await account.json()).inviteRequired,vars.ACCOUNT_INVITE_ONLY==='true');
+ assert.equal(Object.hasOwn(await account.json(),'inviteRequired'),false);
  if(vars.ORNA_CHECKOUT_ENABLED==='true'&&vars.ORNA_COMMERCIALIZATION_ENABLED==='true'){
   assert.doesNotMatch(html,/coming soon/i);
   assert.match(html,/href="\/console\/orna\/subscription\/\?plan=plus">Get Plus<\/a>/);
@@ -122,4 +122,15 @@ test('published Pricing initializes public Retain without changing checkout or i
  for(const token of [undefined,'test_fixture','live_fixture" onload="x']){
   assert.doesNotMatch(await (await get('',{PADDLE_LIVE_CLIENT_TOKEN:token})).text(),/Paddle\.Initialize|live_fixture/);
  }
+});
+
+test('subscription page groups plan and billing details and offers a three-plan chooser without a normal refresh button',async()=>{
+ const html=liveBillingPage(subscription,await readFile(new URL('../public/console/orna/subscription/index.html',import.meta.url),'utf8'),{checkout:true});
+ assert.match(html,/<h2 class="subscription-section-title"[^>]*>Current plan<\/h2>/);
+ assert.match(html,/<h2 class="subscription-section-title"[^>]*>Billing and payment<\/h2>/);
+ assert.match(html,/<button id="billing-change"[^>]*>Change plan<\/button>/);
+ assert.match(html,/<dialog id="billing-plan-dialog"/);
+ for(const plan of ['free','plus','pro'])assert.match(html,new RegExp('name="target_plan" value="'+plan+'"'));
+ assert.match(html,/<button id="billing-sync"[^>]*hidden>Recheck status<\/button>/);
+ assert.doesNotMatch(html,/id="billing-cancel"|settings-description|settings-breadcrumb/);
 });
