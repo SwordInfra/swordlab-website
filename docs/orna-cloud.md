@@ -129,7 +129,7 @@ Other products own their separate settings modules, routes and tables.
 
 ### PDF storage preferences
 
-The Cloud Sync sidebar page contains separate Sync mode and PDF storage cards.
+The Cloud Sync sidebar page contains separate Cloud usage, Sync mode and PDF settings cards.
 Migration `0006_orna_pdf_storage.sql` adds two independent boolean preferences
 (default false for existing and new accounts). Off disables the controls but
 preserves their values; clients must require an active provider before acting
