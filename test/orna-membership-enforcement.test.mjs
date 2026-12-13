@@ -20,7 +20,7 @@ test('membership gate covers web, device credentials, stale codes and PDF ticket
    const sql=(await readFile(new URL('../migrations/auth/'+name,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
    for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
   }
-  const env={AUTH_DB:db,AUTH_ORIGIN:origin,ORNA_CRX_EXTENSION_ID:client,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),TURNSTILE_SECRET_KEY:'test',TURNSTILE_SITE_KEY:'test',EMAIL:{send:async m=>messages.push(m)},ORNA_COMMERCIALIZATION_ENABLED:'true',ORNA_CHECKOUT_ENABLED:'true',ORNA_ADMISSION_MODE:'waitlist',ORNA_STORAGE:{get(){assert.fail('unexpected R2 get');},head(){assert.fail('unexpected R2 head');},put(){assert.fail('unexpected R2 write');}}};
+  const env={AUTH_DB:db,AUTH_ORIGIN:origin,ORNA_CRX_EXTENSION_ID:client,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),TURNSTILE_SECRET_KEY:'test',TURNSTILE_SITE_KEY:'test',EMAIL:{send:async m=>messages.push(m)},ORNA_COMMERCIALIZATION_ENABLED:'true',ORNA_CHECKOUT_ENABLED:'true',ORNA_STORAGE:{get(){assert.fail('unexpected R2 get');},head(){assert.fail('unexpected R2 head');},put(){assert.fail('unexpected R2 write');}}};
   const team='https://membership-test.cloudflareaccess.com',aud='b'.repeat(64);
   env.ADMIN_ACCESS_TEAM_DOMAIN=team;env.ADMIN_ACCESS_AUD=aud;
   const {publicKey,privateKey}=await generateKeyPair('RS256');
@@ -55,6 +55,7 @@ test('membership gate covers web, device credentials, stale codes and PDF ticket
   assert.equal(beforeCutover.uncopied_legacy_applications,0);
   const cutover=(await readFile(new URL('../scripts/sql/orna-membership-cutover.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'').trim();
   await db.prepare(cutover).run();
+  env.ORNA_ADMISSION_MODE='waitlist';
   const afterCutover=await db.prepare(preflight).first();
   assert.equal(afterCutover.cutover_markers,1);
   assert.equal(afterCutover.memberships,beforeCutover.accounts);

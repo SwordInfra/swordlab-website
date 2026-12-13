@@ -10,14 +10,6 @@ const copy = {
     action:'Activate Orna',
     note:'Your invitation is valid for 7 days. If you did not join the waitlist, you can ignore this email.'
   },
-  invite: {
-    subject:'Your invitation to Orna',
-    eyebrow:'ORNA · EARLY ACCESS',
-    title:'You’re invited to Orna.',
-    description:'Thank you for joining our waitlist. Create your SwordLab account and enjoy 7 days of Orna Pro, free of charge.',
-    action:'Create account',
-    note:'Your invitation is valid for 7 days. If you did not join the waitlist, you can ignore this email.'
-  },
   verify: {
     subject:'Welcome to SwordLab — verify your email',
     eyebrow:'ONE ACCOUNT · SWORDLAB',

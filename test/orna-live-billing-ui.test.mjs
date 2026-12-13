@@ -90,7 +90,7 @@ test('deployment flags select beta registration and canonical paid pricing witho
  assert.equal(response.status,200);
  const html=await response.text();
  const account=await worker.fetch(new Request(origin+'/api/account/config'),env,{});
- assert.equal((await account.json()).inviteRequired,vars.ACCOUNT_INVITE_ONLY==='true');
+ assert.equal(Object.hasOwn(await account.json(),'inviteRequired'),false);
  if(vars.ORNA_CHECKOUT_ENABLED==='true'&&vars.ORNA_COMMERCIALIZATION_ENABLED==='true'){
   assert.doesNotMatch(html,/coming soon/i);
   assert.match(html,/href="\/console\/orna\/subscription\/\?plan=plus">Get Plus<\/a>/);
