@@ -80,3 +80,25 @@ The authenticated cloud-usage endpoint previously read cloud metrics plus device
 Run `node --test test/orna-cloud-usage-query.test.mjs` for SQLite-backed query-count and semantic regression tests, including grant precedence, expired/future grants, canceled/past-due subscriptions, and account isolation. Existing authenticated billing and membership tests cover server authorization.
 
 The Admin account-level `user.orna_storage_bytes` counter includes covers; the user cloud-usage metric excludes them and counts only published PDF originals. Do not substitute the Admin counter. Existing user-keyed indexes remain in use for the PDF sum and catalog record count. No migration is introduced. Actual production D1 rows-read, remote latency, and larger-volume measurements remain follow-up work; binding invocation counts are not a measured speedup in milliseconds.
+
+## Catalog record-count index (#267, follow-up)
+
+Migration `0044_orna_library_record_index.sql` adds a partial expression index for live records only, keyed by user ID, record kind and source. It excludes categories and tombstones, and SQLite maintains it in the same transaction as catalog changes. It benefits billing/cloud usage counts, the synchronized-record quota check and Admin source counts without introducing a second counter that could drift.
+
+Reproduce the isolated SQLite query-plan and timing measurements:
+
+```sh
+node --test test/orna-library-record-index.test.mjs test/orna-cloud-usage-query.test.mjs
+node scripts/benchmark-library-count.mjs
+```
+
+2026-12-13, Aliyun development host, Node 22, in-memory SQLite, 100 repetitions per query/condition; each target account has N live records and N tombstones plus a category, another account has N records. Live payloads include 512 bytes of extra text.
+
+| Live records | Total count P50 before / after (ms) | Source count P50 before / after (ms) |
+| ---: | ---: | ---: |
+| 0 | 0.004 / 0.004 | 0.004 / 0.003 |
+| 1000 | 1.137 / 0.535 | 1.382 / 0.263 |
+| 10000 | 13.179 / 9.719 | 15.249 / 5.046 |
+| 50000 | 63.882 / 57.628 | 74.598 / 30.356 |
+
+EXPLAIN QUERY PLAN selects the index in these fixtures; actual optimizer choices depend on statistics and data distribution. The count still scans matching index entries, so this is not O(1) and does not establish production D1 latency or billing rows-read. Index maintenance adds write/storage overhead; measure production read/write cost after deployment. No Worker/API changes, no PDF-size counter change. Apply the migration only after PR approval and required CI success; existing queries remain valid without the index.
