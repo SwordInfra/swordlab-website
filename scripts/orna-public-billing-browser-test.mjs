@@ -24,6 +24,18 @@ export async function testPublicBilling(browser,url){
       }
     }
     await page.goto(url+'/products/orna/pricing/');
+    for(const [locale,copy] of Object.entries({en:'Read local PDFs across devices','zh-CN':'本地 PDF 跨设备阅读','zh-TW':'本機 PDF 跨裝置閱讀',ja:'ローカル PDF を複数のデバイスで読める'})){
+      await page.evaluate(lang=>SwordLabI18n.setPreference(lang),locale);
+      const feature=page.locator('.billing-plan').nth(2).locator('li').last();
+      assert.equal(await feature.innerText(),copy);
+      for(const width of [1440,375,320]){
+        await page.setViewportSize({width,height:900});
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),locale+' pricing overflow '+width);
+        assert.ok(await feature.isVisible());
+      }
+    }
+    await page.evaluate(()=>SwordLabI18n.setPreference('en'));
+    await page.setViewportSize({width:1440,height:900});
     assert.deepEqual(await page.locator('.billing-price strong').allTextContents(),['$0','$5','$10']);
     assert.equal(await page.locator('.billing-cta:disabled').count(),2);
     assert.equal(await page.getByRole('link',{name:'Get started',exact:true}).getAttribute('href'),'/products/orna/download/');
