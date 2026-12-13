@@ -22,6 +22,7 @@ test('route matching is exact and connection list is authenticated, private and 
   assert.equal(storageAuthPath(base+'/callback/google_drive'),true);
   assert.equal(storageAuthPath(base+'/callback/evernote'),false);
   assert.equal(storageAuthPath(base+'/connections/extra'),false);
+  assert.equal(storageAuthPath(base+'/revoke'),true);
   const f=fixture();
   const response=await f.req('/connections');
   assert.equal(response.status,200);
@@ -81,7 +82,7 @@ test('Worker routes authenticate browser sessions and persist only the verified 
   const originalFetch=globalThis.fetch;
   try{
     const db=await mf.getD1Database('AUTH_DB');
-    for(const file of ['0001_auth','0002_extension','0004_orna_settings','0013_orna_billing','0014_orna_payment_reconciliation','0023_orna_paddle_live_management','0025_orna_admin_grants','0046_orna_storage_connections']){
+    for(const file of ['0001_auth','0002_extension','0004_orna_settings','0013_orna_billing','0014_orna_payment_reconciliation','0023_orna_paddle_live_management','0025_orna_admin_grants','0046_orna_storage_connections','0047_orna_storage_operation_lease']){
       const sql=(await readFile(new URL('../migrations/auth/'+file+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -138,5 +139,44 @@ test('Worker routes authenticate browser sessions and persist only the verified 
     assert.equal(stored.user_id,a.id);
     assert.doesNotMatch(stored.encrypted_refresh_token,/private-refresh/);
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_settings').first()).n,0,'authorization does not select a provider');
+    const connection=listed.connections[0];
+    const remove={provider:'google_drive',connection_id:connection.connection_id,expected_version:connection.version,confirm:true};
+    await check(await req(base+'/revoke',remove,b.cookie),409);
+    const priorFetch=globalThis.fetch;
+    let revoked=0;
+    globalThis.fetch=async(input,init)=>{
+      if(String(input?.url??input)==='https://oauth2.googleapis.com/revoke'){
+        revoked++;assert.equal(init.body.get('token'),'private-refresh');
+        return new Response(null,{status:200});
+      }
+      return priorFetch(input,init);
+    };
+    await db.prepare("DELETE FROM orna_subscriptions WHERE user_id=?").bind(a.id).run();
+    await check(await req(base+'/revoke',remove,a.cookie),200);
+    assert.equal(revoked,1);
+    const disconnected=await check(await req(base+'/connections',undefined,a.cookie),200);
+    assert.equal(disconnected.connections[0].status,'disconnected');
+    assert.equal((await db.prepare('SELECT encrypted_refresh_token FROM orna_storage_connections').first()).encrypted_refresh_token,null);
+    await check(await req(base+'/revoke',remove,a.cookie),409);
+    assert.equal(revoked,1);
+
   }finally{globalThis.fetch=originalFetch;await mf.dispose();}
+});
+
+test('revoke is explicitly confirmed, owner scoped, versioned, same origin and allowed after downgrade',async()=>{
+  const id='a'.repeat(43),calls=[];
+  const input={provider:'google_drive',connection_id:id,expected_version:2,confirm:true};
+  const f=fixture({entitled:async()=>false,revoke:async(db,e,ring,s,p,connection,version)=>{calls.push([s.user.id,p,connection,version]);return true;}});
+  assert.equal((await f.req('/revoke','POST',input)).status,200);
+  assert.deepEqual(calls,[['a','google_drive',id,2]]);
+  for(const bad of [{...input,confirm:false},{...input,expected_version:0},{...input,connection_id:'bad'},{...input,user_id:'b'}])assert.equal((await f.req('/revoke','POST',bad)).status,400);
+  assert.equal((await f.req('/revoke','POST',input,{origin:'https://evil.test'})).status,403);
+  assert.equal((await f.req('/revoke')).status,405);
+  assert.equal(calls.length,1);
+  const busy=fixture({revoke:async()=>{throw Error('storage_connection_busy');}});
+  assert.equal((await busy.req('/revoke','POST',input)).status,409);
+  const unavailable=fixture({revoke:async()=>{throw Error('private-provider-error');}});
+  const failure=await unavailable.req('/revoke','POST',input);
+  assert.equal(failure.status,503);
+  assert.deepEqual(await failure.json(),{error:'storage_auth_unavailable'});
 });

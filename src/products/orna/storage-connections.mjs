@@ -17,9 +17,10 @@ export async function beginStorageAuthorization(db,env,session,provider,now=Date
   const url=authorizationUrl(env,provider,attempt);
   const result=await db.prepare(`INSERT INTO orna_storage_oauth_attempts(user_id,provider,session_id,state_hash,verifier,expires_at)
     SELECT ?,?,?,?,?,? WHERE ${liveSession}
+    AND NOT EXISTS(SELECT 1 FROM orna_storage_connections WHERE user_id=? AND provider=? AND operation_until>?)
     ON CONFLICT(user_id,provider) DO UPDATE SET session_id=excluded.session_id,state_hash=excluded.state_hash,
       verifier=excluded.verifier,expires_at=excluded.expires_at,consumed=0`)
-    .bind(session.user.id,provider,session.session.id,attempt.stateHash,attempt.verifier,now+ttl,...sessionArgs(session,now)).run();
+    .bind(session.user.id,provider,session.session.id,attempt.stateHash,attempt.verifier,now+ttl,...sessionArgs(session,now),session.user.id,provider,now).run();
   if(result.meta.changes!==1)throw Error('storage_oauth_session_invalid');
   return url;
 }
@@ -46,12 +47,13 @@ export async function saveStorageConnection(db,keys,keyVersion,session,attempt,i
     db.prepare(`INSERT INTO orna_storage_connections(connection_id,user_id,provider,external_account_id,display_identity,status,encrypted_refresh_token,updated_at)
       SELECT ?,?,?,?,?,'connected',?,? WHERE ${liveSession}
       AND EXISTS(SELECT 1 FROM orna_storage_oauth_attempts WHERE user_id=? AND provider=? AND session_id=? AND state_hash=? AND consumed=1 AND expires_at>?)
-      AND NOT EXISTS(SELECT 1 FROM orna_storage_connections WHERE user_id=? AND provider=? AND status='connected' AND connection_id<>?)
+      AND NOT EXISTS(SELECT 1 FROM orna_storage_connections WHERE user_id=? AND provider=? AND status='connected' AND (connection_id<>? OR operation_until>?))
+      AND NOT EXISTS(SELECT 1 FROM orna_storage_connections WHERE provider=? AND external_account_id=? AND status='connected' AND user_id<>?)
       ON CONFLICT(connection_id) DO UPDATE SET display_identity=excluded.display_identity,status='connected',
       encrypted_refresh_token=excluded.encrypted_refresh_token,updated_at=MAX(orna_storage_connections.updated_at+1,excluded.updated_at),
-      version=orna_storage_connections.version+1`)
+      version=orna_storage_connections.version+1,operation_id=NULL,operation_until=NULL`)
       .bind(connectionId,userId,provider,externalAccountId,identity.displayIdentity,encrypted,now,...sessionArgs(session,now),
-      userId,provider,session.session.id,stateHash,now,userId,provider,connectionId),
+      userId,provider,session.session.id,stateHash,now,userId,provider,connectionId,now,provider,externalAccountId,userId),
     db.prepare('DELETE FROM orna_storage_oauth_attempts WHERE user_id=? AND provider=? AND session_id=? AND state_hash=? AND consumed=1')
       .bind(userId,provider,session.session.id,stateHash)
   ]);
@@ -67,11 +69,11 @@ export async function disconnectStorageConnection(db,userId,provider,connectionI
   if(!providerValid(provider)||!text(userId)||!tokenPattern.test(connectionId||''))return false;
   const [,removed]=await db.batch([
     db.prepare(`DELETE FROM orna_storage_oauth_attempts WHERE user_id=? AND provider=?
-      AND EXISTS(SELECT 1 FROM orna_storage_connections WHERE user_id=? AND provider=? AND connection_id=? AND status='connected')`)
-      .bind(userId,provider,userId,provider,connectionId),
+      AND EXISTS(SELECT 1 FROM orna_storage_connections WHERE user_id=? AND provider=? AND connection_id=? AND status='connected' AND (operation_until IS NULL OR operation_until<=?))`)
+      .bind(userId,provider,userId,provider,connectionId,now),
     db.prepare(`UPDATE orna_storage_connections SET status='disconnected',encrypted_refresh_token=NULL,
-      updated_at=MAX(updated_at+1,?),version=version+1 WHERE user_id=? AND provider=? AND connection_id=? AND status='connected'`)
-      .bind(now,userId,provider,connectionId)
+      updated_at=MAX(updated_at+1,?),version=version+1,operation_id=NULL,operation_until=NULL WHERE user_id=? AND provider=? AND connection_id=? AND status='connected' AND (operation_until IS NULL OR operation_until<=?)`)
+      .bind(now,userId,provider,connectionId,now)
   ]);
   return removed.meta.changes===1;
 }

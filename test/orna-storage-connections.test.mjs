@@ -16,7 +16,7 @@ async function setup(){
   sqlite.exec(await readFile(new URL('../migrations/auth/0001_auth.sql',import.meta.url),'utf8'));
   for(const u of ['a','b'])sqlite.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').run(u,u,u+'@example.test',now,now);
   for(const [sid,u] of [['sa','a'],['sa2','a'],['sb','b']])sqlite.prepare('INSERT INTO session(id,userId,token,expiresAt,createdAt,updatedAt) VALUES (?,?,?,?,?,?)').run(sid,u,sid,new Date(now+3600000).toISOString(),now,now);
-  sqlite.exec(await readFile(new URL('../migrations/auth/0046_orna_storage_connections.sql',import.meta.url),'utf8'));
+  for(const file of ['0046_orna_storage_connections','0047_orna_storage_operation_lease'])sqlite.exec(await readFile(new URL('../migrations/auth/'+file+'.sql',import.meta.url),'utf8'));
   const db={prepare(sql){return {bind(...args){const run=()=>({meta:{changes:Number(sqlite.prepare(sql).run(...args).changes)}});return {first:async()=>sqlite.prepare(sql).get(...args)??null,all:async()=>({results:sqlite.prepare(sql).all(...args)}),run:async()=>run(),execute:run};}};},async batch(stmts){sqlite.exec('BEGIN');try{const results=stmts.map(s=>s.execute());sqlite.exec('COMMIT');return results;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};
   return {sqlite,db};
 }
@@ -106,7 +106,7 @@ test('D1 migration and callback publication work against real Miniflare D1',asyn
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'storage-auth'},compatibilityDate:'2026-10-26'}));
   try{
     const db=await mf.getD1Database('AUTH_DB');
-    for(const file of ['0001_auth.sql','0046_orna_storage_connections.sql']){
+    for(const file of ['0001_auth.sql','0046_orna_storage_connections.sql','0047_orna_storage_operation_lease.sql']){
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
