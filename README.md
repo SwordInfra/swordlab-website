@@ -81,6 +81,7 @@ All changes must use a dedicated branch and a pull request targeting `main`. Nev
 - [Orna Cloud metadata export and portability](docs/orna-cloud-export.md)
 - [Orna Cloud explicit clear protocol](docs/orna-cloud-clear.md)
 - [Orna PDF storage API, provider boundary, private R2 and deployment](docs/orna-pdf-storage.md)
+- [Orna third-party PDF storage authorization and OAuth setup](docs/orna-storage-oauth.md)
 
 ## Orna installation (CRX3)
 
