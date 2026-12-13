@@ -83,8 +83,26 @@ test('membership gate covers web, device credentials, stale codes and PDF ticket
   assert.equal((await req(product+'/billing/v1/entitlements',undefined,{cookie:existing.cookie})).status,200);
   assert.equal((await req(product+'/devices',undefined,{cookie:existing.cookie})).status,200);
   await assertDenied(await req('/admin/orna/preview/paddle/status',undefined,{...web,'cf-access-jwt-assertion':jwt}),'sandbox account transaction');
-  // Paid state or complimentary grants alone are not membership.
-  await db.prepare("INSERT INTO orna_admin_grants(user_id,plan,started_at,ends_at,updated_by) VALUES (?,'pro',?,?,'operator')").bind(newcomer.id,now-1000,now+3600000).run();
+  // Exercise the real, Access-protected admin grant API after cutover.
+  const grantHeaders={'cf-access-jwt-assertion':jwt};
+  const grantPath=id=>'/admin/api/orna/users/'+id+'/entitlement';
+  const grantBody={plan:'pro',ends_at:now+3600000,reason:'post-cutover acceptance'};
+  assert.equal((await req(grantPath(existing.id),grantBody,{},'PUT')).status,403);
+  const gift=await req(grantPath(existing.id),grantBody,grantHeaders,'PUT');
+  assert.equal(gift.status,200,await gift.clone().text());
+  assert.equal((await gift.json()).entitlement.effective_plan,'pro');
+  const existingEntitlements=async()=>(await req(product+'/billing/v1/entitlements',undefined,{cookie:existing.cookie})).json();
+  assert.equal((await existingEntitlements()).effective_plan,'pro');
+  const removeGift=await req(grantPath(existing.id),{plan:'free',ends_at:null},grantHeaders,'PUT');
+  assert.equal(removeGift.status,200,await removeGift.clone().text());
+  assert.equal((await existingEntitlements()).effective_plan,'plus');
+  assert.equal((await db.prepare('SELECT plan FROM orna_subscriptions WHERE user_id=?').bind(existing.id).first()).plan,'plus');
+  // A grant may be staged for a verified account before Orna activation,
+  // but must not create membership or bypass admission.
+  const newcomerGift=await req(grantPath(newcomer.id),grantBody,grantHeaders,'PUT');
+  assert.equal(newcomerGift.status,200,await newcomerGift.clone().text());
+  assert.equal((await newcomerGift.json()).entitlement.effective_plan,'pro');
+  assert.equal(await db.prepare('SELECT user_id FROM orna_memberships WHERE user_id=?').bind(newcomer.id).first(),null);
   await assertDenied(await req(product+'/billing/v1/entitlements',undefined,web),'grant');
   await db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,updated_at) VALUES (?,'pro','active',?,?,?)").bind(newcomer.id,now-1000,now+3600000,now).run();
   await assertDenied(await req(product+'/billing/v1/entitlements',undefined,web),'paid without membership');

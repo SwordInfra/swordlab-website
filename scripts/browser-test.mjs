@@ -54,6 +54,7 @@ try {
       return route.fulfill({json:{user:users.find(u=>request.pathname.endsWith('/'+u.id))}});
     });
     await page.goto(url+'/admin/orna/');
+    assert.equal(await page.locator('a[href="/admin/account/invitations/"]').count(),0);
     assert.equal(await page.locator('html').getAttribute('lang'),'zh-CN');
     await page.getByText('共 26 位用户',{exact:true}).waitFor();
     assert.equal(await page.locator('#admin-rows tr').count(),25);

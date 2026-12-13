@@ -406,3 +406,19 @@ The final cleanup PR removes legacy runtime paths and stale configuration
 only after the cutover succeeds. Native transport qualification:
 https://github.com/SwordInfra/Orna/actions/runs/49059030417 (both Edge
 platform gates passed, no publication).
+
+
+### Post-cutover operator verification
+
+The existing Admin Orna user entitlement form continues to grant or revoke
+Plus/Pro with an expiration date. Grants are independent of product membership:
+granting a higher plan to an existing member changes effective entitlements,
+and removing the grant preserves any paid subscription. A gift to an account
+without membership does not bypass admission. The protected Orna waitlist
+screen remains responsible for approval and invitation delivery. Production
+admission mode is managed by the Worker configuration, not an Admin toggle.
+
+The post-cutover integration regression exercises the real protected Admin
+entitlement API and subsequent user entitlement checks against an isolated
+D1 database. The Admin navigation no longer links to the retired invitation
+code screen.
