@@ -312,9 +312,8 @@ try {
     assert.equal((await page.locator('#hero-title').innerText()).replace(/\s+/g,' ').trim(),'A simple yet powerful browser-native reader.');
     assert.equal(await page.locator('.hero-copy .product-brand span').innerText(),'Orna');
     assert.equal(await page.locator('.hero-copy .lede, .benefit-status').count(),0);
-    const evernote=page.locator('.provider-tile img[src="/assets/evernote.svg"]');
-    assert.equal(await evernote.count(),1);
-    assert.ok(await evernote.evaluate(img=>img.complete&&img.naturalWidth>0));
+    assert.equal(await page.locator(".provider-tile").filter({hasText:"Dropbox"}).count(),1);
+    assert.equal(await page.locator(".provider-tile").filter({hasText:"Evernote"}).count(),0);
     assert.equal(await page.locator('.provider-tile').first().locator('b').innerText(),'Orna Cloud');
     const providerFits=await page.locator('.visual-cloud').evaluate(el=>{const stack=el.querySelector('.provider-stack').getBoundingClientRect(), chip=el.querySelector('.visual-chip').getBoundingClientRect(), bounds=el.getBoundingClientRect();return stack.top>=bounds.top && stack.bottom<=chip.top && stack.left>=bounds.left && stack.right<=bounds.right;});
     assert.ok(providerFits,'Cloud options overlap at '+width);
@@ -542,7 +541,7 @@ try {
       await page.unroute('**/api/auth/get-session');
       await page.route('**/api/auth/get-session',route=>route.fulfill({json:signedIn?{user:{id:'reader',name:'Reader',email:'reader@example.test',emailVerified:true}}:null}));
       let freePlan=false;
-      const providers=[{mode:'off',available:true},{mode:'orna_cloud',available:true},{mode:'google_drive',available:false},{mode:'evernote',available:false}];
+      const providers=[{mode:'off',available:true},{mode:'orna_cloud',available:true}];
       await page.route('**/api/products/orna/settings',async route=>{
         if(!signedIn){await route.fulfill({status:401,json:{error:'sign_in_required'}});return;}
         if(route.request().method()==='POST'){
@@ -680,15 +679,15 @@ try {
       await page.waitForURL('**/console/orna/');
       await page.getByRole('heading',{name:'Cloud Sync'}).waitFor();
       assert.ok(await page.locator('input[value=off]').isChecked());
-      assert.ok(await page.locator('input[value=google_drive]').isDisabled());
-      assert.ok(await page.locator('input[value=evernote]').isDisabled());
+      assert.equal(await page.locator('input[value=google_drive]').count(),0);
+      assert.equal(await page.locator('input[value=evernote]').count(),0);
       freePlan=true;
       await page.reload();
       await page.locator('input[value=off]').waitFor({state:'visible'});
       assert.ok(await page.locator('input[value=off]').isChecked());
       assert.ok(await page.locator('input[value=orna_cloud]').isDisabled());
-      assert.ok(await page.locator('input[value=google_drive]').isDisabled());
-      assert.ok(await page.locator('input[value=evernote]').isDisabled());
+      assert.equal(await page.locator('input[value=google_drive]').count(),0);
+      assert.equal(await page.locator('input[value=evernote]').count(),0);
       await page.locator('input[value=orna_cloud]').evaluate(input=>{
         input.checked=true;input.dispatchEvent(new Event('change',{bubbles:true}));
       });

@@ -13,7 +13,8 @@ test('Orna documentation is public, linked from product pages only and has navig
     assert.match(doc,new RegExp('id="'+id+'"'));
   }
   assert.match(doc,/no account/i);
-  assert.match(doc,/Google Drive and Evernote.*planned/i);
+  assert.doesNotMatch(doc,/evernote/i);
+  assert.match(doc,/Google Drive and Dropbox.*PDF storage.*planned/i);
   assert.match(doc,/Cloud and local data are retained/i);
   assert.match(doc,/Orna can remember the current page/i);
   assert.doesNotMatch(doc,/\bChrome\b/i);

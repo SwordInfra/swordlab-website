@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {setCopy} from '../public/assets/site-copy.mjs';
 const read=path=>readFile(new URL('../public/'+path,import.meta.url),'utf8');
 const base={sync_mode:'off',sync_local_pdfs:false,store_online_pdfs:false,online_pdf_preference:'source'};
-const providers=['off','orna_cloud','google_drive','evernote'].map(mode=>({mode,available:['off','orna_cloud'].includes(mode)}));
+const providers=['off','orna_cloud'].map(mode=>({mode,available:['off','orna_cloud'].includes(mode)}));
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 async function setup({capabilities,usage,usageStatus=200,beforeSettings}={}){
   const radios=providers.map(({mode})=>({value:mode,checked:false}));
@@ -217,4 +217,10 @@ test('cloud usage request starts before settings response, without waiting for s
     await tick();startedBeforeSettings=reads.length===1;
   }});
   assert.equal(startedBeforeSettings,true);
+});
+
+test('reading synchronization offers only current supported modes',async()=>{
+  const html=await read('console/orna/index.html');
+  assert.deepEqual([...html.matchAll(/name="sync_mode" value="([^"]+)"/g)].map(match=>match[1]),['off','orna_cloud']);
+  assert.doesNotMatch(html,/evernote/i);
 });
