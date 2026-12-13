@@ -31,8 +31,10 @@ deletion. The partial index supports bounded pending-upload closure.
 The following routes require the verified owner web session; POST also
 requires same origin, bounded JSON, and no request-controlled owner ID.
 They are disabled unless `ORNA_CLOUD_CLEAR_ENABLED=true` is explicitly
-configured. Leave this off until CI, deployment/migration verification
-and separately authorized production acceptance.
+configured. Production enables it following #249 CI and verified 0042
+migration (2026-12-13). Keep previews resource-free. To suspend new
+clear requests, remove the variable or set it to false; any partial
+clear remains paused until the feature is available again.
 
 | Route | Request | Result |
 | --- | --- | --- |
@@ -89,3 +91,19 @@ password verification, feature gating, export invalidation, preserved
 consent and cursor, normal post-clear client upload, and safe replay.
 Browser-loop unit tests cover sequential batching, progress, error,
 retry and cancellation. No production deletion is executed by tests.
+
+
+## Production release verification
+
+The deployment smoke checks are read-only or intentionally rejected
+requests. Run after the production Worker is updated:
+
+```sh
+node scripts/production-cloud-clear-smoke.mjs
+```
+
+The smoke check confirms the Console page, unauthenticated status denial
+and origin validation. It does not send a password or an authorized
+clear request. Full functional acceptance must use an explicitly
+designated disposable account with synthetic records only; do not clear
+an existing reader account as a release test.

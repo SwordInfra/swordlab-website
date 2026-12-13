@@ -18,3 +18,8 @@ test('branch Preview configuration has no production resource bindings or secret
   // environment is provisioned. This does not validate dashboard overrides.
   assert.deepEqual(config.previews, {});
 });
+
+test('production explicitly enables owner-authorized Orna Cloud clearing', () => {
+  assert.equal(config.vars.ORNA_CLOUD_CLEAR_ENABLED, 'true');
+  assert.deepEqual(config.previews, {});
+});
