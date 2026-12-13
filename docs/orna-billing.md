@@ -15,6 +15,13 @@ access, signed webhooks and scheduled reconciliation remain available.
 Pricing displays temporarily unavailable purchases, not a prelaunch page.
 Account admission remains independent of billing.
 
+The Devices page separates quota from
+the active-session list, uses the same membership marks as Cloud Sync, and
+shows each session's browser, platform, IP address, sign-in time and relative
+last activity (exact time on hover). List removal controls use the brand color;
+only the final destructive confirmation is red. A removal signs the device
+out without deleting its local reading data.
+
 Paddle domain review can use these public legal pages:
 [Terms and Conditions](https://swordlab.dev/terms/),
 [Privacy Policy (English)](https://swordlab.dev/privacy/en/), and

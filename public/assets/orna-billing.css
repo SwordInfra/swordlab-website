@@ -73,27 +73,52 @@
 @media(max-width:600px) { .billing-actions > button { flex:1 1 100%; } .billing-dialog .billing-actions > button { flex:1 1 auto; } }
 
 /* Device management: use the existing Console tokens and secondary buttons. */
-.device-summary{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.device-summary>div{display:grid;gap:6px}
-.device-summary>div>span,.device-usage p,.device-meta,.device-note{font-size:13px;color:var(--muted)}
-.device-summary strong{font-size:32px;line-height:1.2;letter-spacing:-.04em;color:var(--accent);font-variant-numeric:tabular-nums}
+.device-card{padding:24px}
+.device-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+.device-card h2{font-size:16px;font-weight:650;line-height:1.4;margin:0}
+.device-usage-summary{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#device-count{font-size:32px;line-height:1.2;letter-spacing:-.04em;color:var(--ink);font-variant-numeric:tabular-nums}
+#device-count.quota-full{color:var(--quota-warning)}
+.device-limit{font-size:20px;font-weight:550;color:var(--muted);letter-spacing:0}
 .device-plan{border:1px solid var(--line-strong);background:var(--accent-soft);color:var(--accent);font-size:13px;font-weight:650;border-radius:8px;padding:5px 11px}
-.device-usage{margin:12px 0 20px}.device-usage p{margin:8px 0 0;text-align:right}
-.device-list{border-top:1px solid var(--line)}
-.device-row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:14px;padding:16px 0;border-bottom:1px solid var(--line)}
-.device-icon{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--accent-soft);color:var(--accent)}
+.device-usage{margin:12px 0 0}
+#device-capacity,.device-meta,.device-note{font-size:13px;color:var(--muted);margin:0}
+.device-list{margin-top:12px}
+.device-row{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(84px,auto) auto;align-items:center;gap:16px;padding:16px 0}
+.device-row+.device-row{border-top:1px solid var(--line)}
+.device-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:10px;background:var(--accent-soft);color:var(--accent);flex:none}
 .device-icon svg{width:23px;height:23px}
+.device-info,.device-active{min-width:0}
 .device-info h3{font-size:15px;margin:0 0 5px;color:var(--ink);overflow-wrap:anywhere}
 .device-info p{margin:3px 0;overflow-wrap:anywhere}
-.device-ip{font-size:13px;font-variant-numeric:tabular-nums;color:var(--ink)}
-.device-remove{min-height:36px;padding:6px 14px;border-radius:9px;white-space:nowrap}
-.device-remove:hover{transform:none;background:var(--accent-soft)}
-.device-confirm-remove{color:var(--error);border-color:var(--error-line)}
-.device-confirm-remove:hover{background:var(--error-soft);border-color:var(--error);transform:none}
-.device-note{margin:16px 0 0}.device-empty{font-size:14px;text-align:center;padding:20px 0;color:var(--muted)}
+.device-ip{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.device-login{font-size:12px;font-variant-numeric:tabular-nums}
+.device-active{text-align:right;display:grid;gap:4px}
+.device-active span{font-size:12px;color:var(--muted)}
+.device-active time{font-size:13px;color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.device-remove{min-height:36px;padding:6px 14px;border-radius:9px;white-space:nowrap;color:var(--accent);border-color:var(--accent);background:transparent}
+.device-remove:hover{transform:none;background:var(--accent-soft);border-color:var(--accent)}
+.device-remove:focus-visible,.device-confirm-remove:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.device-confirm-remove{color:#fff;background:#a9344d;border-color:#a9344d}
+.device-confirm-remove:hover{color:#fff;background:#8d2940;border-color:#8d2940;transform:none}
+.device-confirm-remove:focus-visible{outline-color:var(--error)}
+.device-dialog-summary{display:flex;align-items:center;gap:12px;padding:14px;background:var(--accent-soft);border-radius:10px;margin:16px 0;min-width:0}
+.device-dialog-summary>div{min-width:0;overflow-wrap:anywhere}
+.device-dialog-summary strong{font-size:14px;color:var(--ink)}
+.device-dialog-summary p{margin:4px 0 0;font-size:12px;color:var(--muted)}
+.device-note{margin:12px 0 0;line-height:1.6}
+.device-empty{font-size:14px;text-align:center;padding:20px 0;color:var(--muted)}
 #device-message:empty{display:none}
-@media(max-width:600px){.device-row{grid-template-columns:36px minmax(0,1fr);gap:10px}.device-icon{width:36px;height:36px}.device-remove{grid-column:2;justify-self:start}.device-summary strong{font-size:26px}}
-
+@media(max-width:760px){
+ .device-card{padding:14px}
+ .device-row{grid-template-columns:36px minmax(0,1fr) auto;gap:10px}
+ .device-icon{width:36px;height:36px}
+ .device-info{grid-column:2/4}
+ .device-active{grid-column:2;grid-row:2;text-align:left}
+ .device-remove{grid-column:3;grid-row:2;justify-self:end}
+ #device-count{font-size:26px}
+ .device-limit{font-size:18px}
+}
 /* Keep status separate from controls, using the production Console theme. */
 .orna-settings-main .settings-card h2:not(#billing-plan){color:var(--ink)}
 .orna-settings-main{--quota-warning:#e3b775}
@@ -119,8 +144,6 @@ html[data-theme="light"] .cloud-plan-badge:is([data-plan=plus],[data-plan=pro]){
 #billing-pending h2{color:var(--ink)}
 [data-live-billing] .billing-subscription-head{border:0;padding-bottom:0;margin-bottom:0}
 #billing-trial-note{margin:14px 0 0}
-.device-usage{margin-bottom:0}
-#device-list-title{margin-bottom:12px}
 @media(max-width:600px){.cloud-usage-grid{grid-template-columns:1fr;gap:12px}.cloud-stat+.cloud-stat{border-left:0;border-top:1px solid var(--line);padding:12px 0 0}#billing-pending{padding:12px}.entitlement-label{font-size:11px}}
 
 .billing-plan-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
