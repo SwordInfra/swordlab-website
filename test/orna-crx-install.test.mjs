@@ -17,14 +17,13 @@ test('only supported desktop Edge is eligible',()=>{
  assert.equal(detectCrxBrowser(ua),null);assert.equal(detectCrxBrowser(ua+' Edg/158.0.0.0'),'edge');
  for(const bad of [ua+' OPR/158',ua.replace('Macintosh','Windows NT'),ua.replace('Chrome/158.0.0.0','Version/18.0'),ua+' EdgA/158'])assert.equal(detectCrxBrowser(bad),null);
 });
-test('release endpoint requires cutover, pinned identity and complete artifacts',async()=>{
+test('release endpoint is always available with pinned identity and complete artifacts',async()=>{
  const paths=[];let missing=false,feed=xml;
- const env={...downloadEnv,ORNA_CRX_INSTALL_ENABLED:'true',ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{
+ const env={...downloadEnv,ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{
   get:async key=>({size:Buffer.byteLength(feed),body:feed,text:async()=>feed}),
   head:async key=>{paths.push(key);return missing&&key.includes('edge.mobileconfig')?null:downloadObject(key);}
  }};
  const req=new Request('https://swordlab.dev/api/products/orna/install/crx');
- assert.equal((await crxInstallRelease(req,{...env,ORNA_CRX_INSTALL_ENABLED:undefined})).status,404);
  assert.equal((await crxInstallRelease(req,{...env,ORNA_CRX_EXTENSION_ID:'bad'})).status,503);
  assert.equal((await crxInstallRelease(req,{...env,ORNA_DOWNLOADS_R2_SECRET_ACCESS_KEY:''})).status,503);
  const ok=await crxInstallRelease(req,env);assert.equal(ok.status,200);assert.deepEqual(await ok.json(),release);assert.equal(ok.headers.get('cache-control'),'no-store');
@@ -54,7 +53,7 @@ test('bounded verification waits for runtime, preserves version mismatch, aborts
 test('same-origin profile authorization signs only the selected browser object and never streams it',async()=>{
  const {default:site}=await import('../src/index.mjs');
  const seen=[];
- const env={...downloadEnv,ORNA_CRX_INSTALL_ENABLED:'true',ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{
+ const env={...downloadEnv,ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{
   get:async key=>{seen.push(key);assert.equal(key,'orna/crx/update.xml');return {size:Buffer.byteLength(xml),text:async()=>xml};},
   head:async key=>downloadObject(key)
  }};
@@ -72,5 +71,4 @@ test('same-origin profile authorization signs only the selected browser object a
  seen.length=0;
  for(const browser of ['chrome','safari'])assert.equal((await site.fetch(new Request(url+'/profile/'+browser),env)).status,404);
  assert.deepEqual(seen,[]);
- assert.equal((await site.fetch(new Request(url+'/profile/edge'),{...env,ORNA_CRX_INSTALL_ENABLED:'false'})).status,404);
 });

@@ -43,7 +43,6 @@
   "vars": {
     "AUTH_ORIGIN": "https://swordlab.dev",
     "ORNA_CRX_EXTENSION_ID": "hmbfclcffagnfncehlkdmfmiocdnkkge",
-    "ORNA_CRX_INSTALL_ENABLED": "true",
     "ORNA_ADMISSION_MODE": "waitlist",
     "ORNA_CHECKOUT_ENABLED": "true",
     "ORNA_PAYMENT_ALERT_EMAIL": "contact@swordlab.dev",

@@ -14,7 +14,7 @@ test('cloud clear requires verified web session, current password and explicit c
    const sql=(await readFile(new URL('../migrations/auth/'+file+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
    for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
   }
-  const origin='https://swordlab.dev',env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),EMAIL:{send:async()=>{}},ORNA_ADMISSION_MODE:'waitlist',ORNA_CLOUD_CLEAR_ENABLED:'true',ORNA_CRX_EXTENSION_ID:'a'.repeat(32)};
+  const origin='https://swordlab.dev',env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),EMAIL:{send:async()=>{}},ORNA_ADMISSION_MODE:'waitlist',ORNA_CRX_EXTENSION_ID:'a'.repeat(32)};
   const ctx={waitUntil:()=>{}},password='test-export-password-123';
   const headers={origin,'content-type':'application/json','cf-connecting-ip':'198.51.100.10'};
   const req=(path,body,extra={})=>worker.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{...headers,...extra},body:body===undefined?undefined:JSON.stringify(body)}),env,ctx);
@@ -31,7 +31,6 @@ test('cloud clear requires verified web session, current password and explicit c
   const get=(path,body,who=a,extra={})=>req(path,body,{cookie:who.cookie,'cf-connecting-ip':who['cf-connecting-ip'],...extra});
   const check=async(response,status)=>{assert.equal(response.status,status,await response.clone().text());return response.json();};
   await check(await req(clear,undefined),401);
-  env.ORNA_CLOUD_CLEAR_ENABLED='false';await check(await get(clear,undefined),404);env.ORNA_CLOUD_CLEAR_ENABLED='true';
   for(const who of [a,b]){
     await db.prepare("INSERT INTO orna_settings(user_id,sync_mode,updated_at) VALUES (?,'orna_cloud',100)").bind(who.id).run();
     await db.prepare('INSERT INTO orna_library_state(user_id,consent_version,consented_at,sequence) VALUES (?,1,1,500)').bind(who.id).run();

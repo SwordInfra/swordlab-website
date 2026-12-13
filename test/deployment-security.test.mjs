@@ -23,3 +23,9 @@ test('commercialization and cloud entitlements have no optional deployment switc
   for(const name of ['ORNA_COMMERCIALIZATION_ENABLED','ORNA_CLOUD_ENTITLEMENTS_ENABLED'])assert.equal(Object.hasOwn(config.vars,name),false);
   assert.equal(config.vars.ORNA_CHECKOUT_ENABLED,'true');
 });
+
+test('cloud clearing requires no release switch', () => {
+  assert.equal(Object.hasOwn(config.vars, 'ORNA_CLOUD_CLEAR_ENABLED'), false);
+  const worker=readFileSync(new URL('../src/index.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(worker, /ORNA_CLOUD_CLEAR_ENABLED/);
+});

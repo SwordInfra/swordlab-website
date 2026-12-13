@@ -421,3 +421,7 @@ admission mode is managed by the Worker configuration, not an Admin toggle.
 The post-cutover integration regression exercises the real protected Admin
 entitlement API and subsequent user entitlement checks against an isolated
 D1 database. The retired invitation-code screen and runtime have been removed.
+
+Installation is a permanent product capability with no deployment toggle.
+Initial installation remains subject to the membership boundary and
+artifact/signing validation; removal remains available without membership.
