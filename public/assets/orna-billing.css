@@ -99,9 +99,10 @@
 .orna-settings-main{--quota-warning:#e3b775}
 html[data-theme="light"] .orna-settings-main{--quota-warning:#92601b}
 .cloud-usage-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.cloud-plan-badge{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:#efc66f;background:rgba(223,169,65,.09);border-color:rgba(223,169,65,.28);font-size:12px;font-weight:650;padding:4px 10px;border-radius:7px}
-.cloud-plan-badge::before{content:"";display:block;flex:none;width:15px;height:15px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round' d='m3 7 5 4 4-7 4 7 5-4-2 11H5L3 7zm3 14h12'/%3E%3C/svg%3E") center/contain no-repeat}
-html[data-theme="light"] .cloud-plan-badge{color:#86590b;background:rgba(181,126,25,.09);border-color:rgba(181,126,25,.26)}
+.cloud-plan-badge{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:var(--muted);background:transparent;border-color:var(--line);font-size:12px;font-weight:650;padding:4px 10px;border-radius:7px}
+.cloud-plan-badge:is([data-plan=plus],[data-plan=pro]){color:#efc66f;background:rgba(223,169,65,.09);border-color:rgba(223,169,65,.28)}
+.cloud-plan-badge:is([data-plan=plus],[data-plan=pro])::before{content:"";display:block;flex:none;width:15px;height:15px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round' d='m3 7 5 4 4-7 4 7 5-4-2 11H5L3 7zm3 14h12'/%3E%3C/svg%3E") center/contain no-repeat}
+html[data-theme="light"] .cloud-plan-badge:is([data-plan=plus],[data-plan=pro]){color:#86590b;background:rgba(181,126,25,.09);border-color:rgba(181,126,25,.26)}
 #cloud-usage-description{margin-top:4px;margin-bottom:0}
 #cloud-usage-message{margin-top:10px}
 .cloud-usage-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin-top:16px}

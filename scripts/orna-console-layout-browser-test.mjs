@@ -28,9 +28,12 @@ export async function testConsoleLayout(browser,url){
       assert.equal(await page.locator('#sync-panel .settings-description,.sync-settings-divider').count(),0);
       assert.deepEqual(await page.locator('#sync-panel .settings-card h2').allTextContents(),['云端用量','同步模式','PDF 设置']);
       assert.equal(await page.locator('#cloud-plan').innerText(),'Orna '+expectedPlan);
+      assert.equal(await page.locator('#cloud-plan').getAttribute('data-plan'),expectedPlan.toLowerCase());
+      assert.equal(await page.locator('[aria-labelledby=pdf-storage-title] > .settings-hint').innerText(),'管理 PDF 文件的同步与存储方式。');
       assert.ok(await page.locator('#cloud-plan').evaluate(el=>{
         const style=getComputedStyle(el),mark=getComputedStyle(el,'::before');
-        return style.color===(document.documentElement.dataset.theme==='light'?'rgb(134, 89, 11)':'rgb(239, 198, 111)')&&mark.maskImage!=='none'&&mark.width==='15px';
+        if(el.dataset.plan==='free')return style.color===getComputedStyle(document.querySelector('#cloud-usage-description')).color&&mark.content==='none'&&mark.maskImage==='none';
+        return ['plus','pro'].includes(el.dataset.plan)&&style.color===(document.documentElement.dataset.theme==='light'?'rgb(134, 89, 11)':'rgb(239, 198, 111)')&&mark.maskImage!=='none'&&mark.width==='15px';
       }));
       assert.ok(await page.locator('#sync-options .sync-option').evaluateAll(rows=>rows.every(row=>{
         const input=row.querySelector('input'),copy=row.querySelector('span'),rect=row.getBoundingClientRect(),control=input.getBoundingClientRect();

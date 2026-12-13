@@ -154,6 +154,7 @@ test('Free shows retained values and unavailable meters, and keeps both locked P
   const capabilities={cloud_sync:false,local_pdf_storage:false};
   const ui=await setup({capabilities,usage:{effective_plan:'free',capabilities,limits:{storage_bytes:0,synced_records:0},storage_bytes:220000000,synced_records:8,retention:{state:'retained',deadline:Date.UTC(2027,1,4)}}});
   await tick();
+  assert.equal(ui.nodes['cloud-plan'].dataset.plan,'free');
   assert.equal(ui.nodes['cloud-entitlement'].hidden,false);
   assert.notEqual(ui.storageCard.hidden,true);
   assert.equal(ui.nodes['pdf-storage-options'].disabled,true);
@@ -185,6 +186,7 @@ test('Pro displays unlimited synchronized records without a quota bar',async()=>
   const capabilities={cloud_sync:true,local_pdf_storage:true};
   const ui=await setup({capabilities,usage:{effective_plan:'pro',capabilities,limits:{storage_bytes:100e9,synced_records:null},storage_bytes:2e9,synced_records:2486,retention:{state:'eligible'}}});
   await tick();
+  assert.equal(ui.nodes['cloud-plan'].dataset.plan,'pro');
   assert.equal(ui.nodes['cloud-usage-metrics'].hidden,false);
   assert.equal(ui.nodes['cloud-records'].hidden,true);
   assert.equal(ui.nodes['cloud-records-value'].textContent,'2,486');
