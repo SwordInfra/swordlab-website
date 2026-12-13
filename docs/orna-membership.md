@@ -367,3 +367,28 @@ final removal PR follows successful cutover.
    the old reusable test-invitation workflow dependency in a separate PR.
    Preserve historical database rows. Close #225 and #215 only after
    production acceptance and final cleanup are complete.
+
+### Native initial-download transport qualification
+
+The isolated native CI install page now uses the same first-party 307-to-R2
+transport as the member-only initial download. Its link resolves only the
+initial artifact recorded in that run's `orna/crx-ci/<nonce>/install.json`;
+it cannot sign a production release or caller-supplied key. The asset-origin
+fixture update feed and profile paths are unchanged. The existing production
+membership integration test separately proves the real install route requires
+membership; the native test does not bypass that route or authenticate a real
+customer.
+
+After this reviewed Worker change is deployed, dispatch the existing Orna
+release workflow in native-gate-only mode:
+
+```sh
+gh workflow run extension-release.yml --repo SwordInfra/Orna --ref main -f native_gate_only=true
+```
+
+Require both macOS Edge and Windows Edge gates to actually run and pass (not
+skip), including the native install, restart and five consecutive upgrades.
+This workflow does not publish a release or create any production accounts.
+Retain the run URL as release evidence. Positive production account signup,
+activation and install using a verified operator-controlled account remain
+part of the separate authorized cutover smoke test.
