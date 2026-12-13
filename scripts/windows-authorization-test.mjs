@@ -17,7 +17,7 @@ assert.equal(process.env.RUNNER_OS,'Windows');
 const id='a'.repeat(32),account='b'.repeat(32),version='0.0.58';
 const url='https://assets.swordlab.dev/orna/crx/releases/'+'c'.repeat(64)+'/Orna-'+version+'.crx';
 const xml='<?xml version="1.0" encoding="UTF-8"?><gupdate xmlns="http://www.google.com/update2/response" protocol="2.0"><app appid="'+id+'"><updatecheck codebase="'+url+'" version="'+version+'"/></app></gupdate>';
-const env={...downloadEnv,ORNA_DOWNLOADS_R2_ACCOUNT_ID:account,ORNA_CRX_INSTALL_ENABLED:'true',ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{get:async()=>({size:xml.length,text:async()=>xml}),head:async key=>downloadObject(key)}};
+const env={...downloadEnv,ORNA_DOWNLOADS_R2_ACCOUNT_ID:account,ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{get:async()=>({size:xml.length,text:async()=>xml}),head:async key=>downloadObject(key)}};
 const root='HKCU\\SOFTWARE\\Policies\\Microsoft\\Edge';
 const sources=root+'\\ExtensionInstallSources',allow=root+'\\ExtensionInstallAllowlist';
 const reg=(...args)=>spawnSync('reg.exe',args,{encoding:'utf8',timeout:10000});

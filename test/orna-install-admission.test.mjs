@@ -17,7 +17,7 @@ test('initial installation requires verified membership after durable cutover; n
    const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
    for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
   }
-  const env={...downloadEnv,AUTH_DB:db,AUTH_ORIGIN:origin,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),EMAIL:{send:async m=>messages.push(m)},TURNSTILE_SECRET_KEY:'test',TURNSTILE_SITE_KEY:'test',ORNA_CRX_INSTALL_ENABLED:'true',ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{
+  const env={...downloadEnv,AUTH_DB:db,AUTH_ORIGIN:origin,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),EMAIL:{send:async m=>messages.push(m)},TURNSTILE_SECRET_KEY:'test',TURNSTILE_SITE_KEY:'test',ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{
    get:async k=>{objects.push(k);return {size:xml.length,body:xml,text:async()=>xml};},head:async k=>{objects.push(k);return downloadObject(k);}
   }};
   const ctx={waitUntil:p=>tasks.push(p)};
