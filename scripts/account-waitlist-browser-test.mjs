@@ -33,6 +33,7 @@ export async function testWaitlistAdmin(browser,url){
     return route.fulfill({json:{results}});
    });
    await page.goto(url+'/admin/account/waitlist/');
+    assert.equal(await page.locator('a[href="/admin/account/invitations/"]').count(),0);
    await page.getByText('共 4 条申请',{exact:true}).waitFor();
    assert.equal(await page.locator('#waitlist-rows script').count(),0);
    assert.equal(await page.locator('#waitlist-rows tr').count(),4);
