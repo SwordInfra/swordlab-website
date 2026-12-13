@@ -5,7 +5,7 @@ const form=$('sync-form'), options=$('sync-options'), storage=$('pdf-storage-opt
 const dialog=$('sync-confirm');
 let current=null,loading=false,saving=false,uncertain=false,version=null,acceptedMode=null,pendingMode=null,disableVersion=null,stale=false;
 const path='/api/products/orna/settings';
-let availableModes=new Set(), cloudUsage=null,settingsCapabilities=null,usageGeneration=0;
+let availablePdfProviders=new Map(),availableModes=new Set(), cloudUsage=null,settingsCapabilities=null,usageGeneration=0;
 const validMode=mode=>['off','orna_cloud'].includes(mode);
 function signIn(){location.replace('/account/?product=orna');}
 let messageTimer=null;
@@ -16,9 +16,9 @@ function say(text,tone='info'){
     messageTimer=setTimeout(()=>{messageTimer=null;say('');},3000);
   }
 }
-const preferences=value=>({sync_mode:value.sync_mode,sync_local_pdfs:value.sync_local_pdfs,store_online_pdfs:value.store_online_pdfs,online_pdf_preference:value.online_pdf_preference||'source'});
+const preferences=value=>({sync_mode:value.sync_mode,sync_local_pdfs:value.sync_local_pdfs,store_online_pdfs:value.store_online_pdfs,online_pdf_preference:value.online_pdf_preference||'source',pdf_storage_provider:value.pdf_storage_provider||'orna_cloud'});
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-function selection(){return preferences({sync_mode:form.elements.sync_mode.value,sync_local_pdfs:form.elements.sync_local_pdfs.checked,store_online_pdfs:form.elements.store_online_pdfs.checked,online_pdf_preference:form.elements.online_pdf_preference.value});}
+function selection(){return preferences({sync_mode:form.elements.sync_mode.value,sync_local_pdfs:form.elements.sync_local_pdfs.checked,store_online_pdfs:form.elements.store_online_pdfs.checked,online_pdf_preference:form.elements.online_pdf_preference.value,pdf_storage_provider:form.elements.pdf_storage_provider.value});}
 function refresh(){
   const off=selection().sync_mode==='off';
   options.disabled=loading||saving||uncertain||!current;storage.disabled=loading||stale||!current||off;
@@ -29,6 +29,7 @@ function refresh(){
   $('online-pdf-entitlement').hidden=!onlineLocked;
   form.elements.sync_local_pdfs.disabled=localLocked;
   form.elements.store_online_pdfs.disabled=onlineLocked;
+  form.elements.pdf_storage_provider.disabled=loading||saving||uncertain||stale||off||!current;
   $('cloud-entitlement').hidden=restricted?.cloud_sync!==false;
   $('online-pdf-preference').hidden=off||!selection().store_online_pdfs;
   setCopy($('pdf-privacy'),off?'Enable cloud sync to use PDF storage.':'Saved source URLs, including local PDF paths, are private catalog metadata. PDF files are uploaded only with your consent.');
@@ -37,13 +38,27 @@ async function request(body){
   const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
   if(response.status===401){signIn();return null;}
   if(response.status===403&&(await response.clone().json().catch(()=>null))?.error==='orna_activation_required'){location.replace('/products/orna/activate/');return null;}
-  if(!response.ok){const error=Error('Settings unavailable');error.status=response.status;throw error;}
+  if(!response.ok){const error=Error('Settings unavailable');error.status=response.status;error.code=(await response.json().catch(()=>null))?.error;throw error;}
   const value=await response.json();
-  if(!['source','cloud',undefined].includes(value.online_pdf_preference)||!validMode(value.sync_mode)||typeof value.sync_local_pdfs!=='boolean'||typeof value.store_online_pdfs!=='boolean')throw Error('Unsupported settings');
+  if(!['orna_cloud','google_drive','dropbox',undefined].includes(value.pdf_storage_provider)||!['source','cloud',undefined].includes(value.online_pdf_preference)||!validMode(value.sync_mode)||typeof value.sync_local_pdfs!=='boolean'||typeof value.store_online_pdfs!=='boolean')throw Error('Unsupported settings');
   return value;
+}
+function renderProviders(value){
+  const list=value.pdf_storage_providers??[{provider:'orna_cloud',available:true}];
+  availablePdfProviders=new Map(list.map(p=>[p.provider,p.available===true]));
+  for(const option of form.elements.pdf_storage_provider.options){
+    const available=availablePdfProviders.get(option.value)===true;
+    option.disabled=!available;
+    if(option.value!=='orna_cloud'){
+      const name=option.value==='google_drive'?'Google Drive':'Dropbox';
+      const implemented=list.find(p=>p.provider===option.value)?.implemented??available;
+      setCopy(option,available?name:implemented?name+' — Pro exclusive':name+' — Coming soon');
+    }
+  }
 }
 function render(value){
   settingsCapabilities=value.capabilities??null;
+  renderProviders(value);
   current=preferences(value);version=value.updated_at;acceptedMode=current.sync_mode;disableVersion=null;
   availableModes=new Set(value.providers?.filter(p=>p.available).map(p=>p.mode)||[]);
   for(const input of form.querySelectorAll('input[type=radio]')){
@@ -53,6 +68,8 @@ function render(value){
   form.elements.sync_local_pdfs.checked=current.sync_local_pdfs;
   form.elements.store_online_pdfs.checked=current.store_online_pdfs;
   form.elements.online_pdf_preference.value=current.online_pdf_preference;
+  form.elements.pdf_storage_provider.value=current.pdf_storage_provider;
+  $('pdf-provider-authorization').hidden=true;
   $('sync-panel').hidden=false;
 }
 const usagePath='/api/products/orna/billing/v1/cloud-usage';
@@ -144,7 +161,9 @@ async function autosave(){
     // Never render a stale response over newer local selections.
     while(uncertain||!equal(current,selection())){
       const selected=selection();
-      const body=selected.sync_mode==='off'?{...selected,confirm_disable:true,expected_updated_at:disableVersion}:{...selected,expected_updated_at:version};
+      const {pdf_storage_provider:provider,...rest}=selected;
+      const providerChange=selected.sync_mode!=='off'&&provider!==current.pdf_storage_provider;
+      const body=selected.sync_mode==='off'?{...rest,confirm_disable:true,expected_updated_at:disableVersion}:{...rest,...(providerChange?{pdf_storage_provider:provider}:{}),expected_updated_at:version};
       const value=await request(body);
       if(!value)return;
       const confirmed=preferences(value);
@@ -155,6 +174,14 @@ async function autosave(){
   }catch(error){
     // A lost response may have committed. Retry the latest full snapshot even
     // if it matches the last confirmed state.
+    if(['pdf_provider_authorization_required','pdf_provider_unavailable','pdf_provider_busy','pdf_storage_not_entitled'].includes(error.code)){
+      form.elements.pdf_storage_provider.value=current.pdf_storage_provider;
+      $('pdf-provider-authorization').hidden=error.code!=='pdf_provider_authorization_required';
+      uncertain=false;stale=false;
+      retry.hidden=equal(current,selection());
+      say(error.code==='pdf_provider_authorization_required'?'':error.code==='pdf_storage_not_entitled'?'Connecting storage accounts requires Orna Pro.':'PDF storage is temporarily unavailable. Please retry.','error');
+      return;
+    }
     uncertain=true;stale=error.status===409||error.status===403;say(stale?'Settings changed. Reload and confirm the change again.':'Unable to save settings. Please retry.','error');retry.hidden=false;
   }finally{saving=false;refresh();}
 }
@@ -187,6 +214,14 @@ form.onchange=()=>{
     setMode(acceptedMode);refresh();
     if(!loading&&!saving&&!uncertain&&validMode(mode)&&availableModes.has(mode))confirmMode(mode);
     return;
+  }
+  const provider=selection().pdf_storage_provider;
+  if(provider!==current?.pdf_storage_provider){
+    $('pdf-provider-authorization').hidden=true;
+    if(!availablePdfProviders.get(provider)||loading||saving||uncertain||stale||mode==='off'){
+      form.elements.pdf_storage_provider.value=current?.pdf_storage_provider||'orna_cloud';
+      refresh();return;
+    }
   }
   refresh();void autosave();
 };

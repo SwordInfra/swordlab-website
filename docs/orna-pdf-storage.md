@@ -4,9 +4,18 @@ The authenticated, consented catalog record and corresponding per-account storag
 
 ## Provider boundary
 
-The current PDF byte transport is implemented by `src/products/orna/r2-pdf-provider.mjs`. It owns R2 stat, ranged read, write, removal, multipart start/resume and signed part/read URLs. The service layer in `pdf-storage.mjs` continues to own account/catalog consent, plan/quota checks, upload session authorization, journal/GC, generation and settings CAS. R2 clients retain direct upload/download and existing URL/session contracts. Cover storage remains independent. No third-party backend or new setting is exposed by this refactor; existing R2 keys and D1 schema are unchanged.
+The current PDF byte transport is implemented by `src/products/orna/r2-pdf-provider.mjs`. It owns R2 stat, ranged read, write, removal, multipart start/resume and signed part/read URLs. The service layer in `pdf-storage.mjs` continues to own account/catalog consent, plan/quota checks, upload session authorization, journal/GC, generation and settings CAS. R2 clients retain direct upload/download and existing URL/session contracts. Cover storage remains independent. No third-party backend is enabled. Existing R2 keys, object journal and quota triggers are unchanged.
 
-Follow [multi-provider PDF storage Epic #272](https://github.com/SwordInfra/swordlab-website/issues/272) and [architecture refactor #274](https://github.com/SwordInfra/swordlab-website/issues/274) for independent PDF provider settings and external locators. External object IDs must not enter the R2 garbage collector.
+### Independent provider preference and per-file location
+
+Migration `0045_orna_pdf_provider_settings.sql` adds `orna_settings.pdf_storage_provider` (default `orna_cloud`) and the read-only `orna_pdf_locations` view. It requires no existing-file copy or pointer backfill. Apply it before deploying the new Worker, after confirming the current production schema and aggregate R2 pointer counts. Verify the preference default, location count and current R2 read/upload paths before release. Do not reset sync consent or existing preferences.
+
+- `sync_mode` continues to govern metadata synchronization; its only implemented values are `off` and `orna_cloud`. PDF upload consent remains controlled by the independent online/local flags. The provider field is a default for future uploads, not the location of existing files.
+- The settings response now exposes `pdf_storage_provider` and `pdf_storage_providers`. Only R2 is writable in this stage. An explicit provider selection uses the existing versioned settings write; unknown/unimplemented providers are rejected and omitted fields preserve the saved value. Disabling sync retains the preference. No third-party option is enabled in the UI.
+- The per-file locator contract is `(user_id, record_key, provider, connection_id, object_id, filename, size_bytes)`. Existing R2 rows are projected with provider `orna_cloud`, a null connection and the unchanged object key. Future external provider tasks must bind locators to an immutable account-scoped connection identity and enforce one authoritative locator per record transactionally. Do not add external IDs to the R2 journal or quota tables. The current view contains R2 only; the external locator schema is introduced with the connection and provider implementations.
+- Existing R2 files remain readable and renameable regardless of the default. New R2 uploads and completion are denied if the selected default is not R2; existing signed URLs are not a grant to publish a stale pointer. No implicit fallback, transfer or deletion. Explicit foreground migration is tracked by #281.
+
+Follow [multi-provider PDF storage Epic #272](https://github.com/SwordInfra/swordlab-website/issues/272) and [architecture refactor #274](https://github.com/SwordInfra/swordlab-website/issues/274). External object IDs must not enter the R2 garbage collector.
 
 ## API
 - GET /api/orna/v1/pdf/:key: stored or missing; checks the authoritative catalog, and reconciles pending renames.

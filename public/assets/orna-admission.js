@@ -57,7 +57,7 @@ async function activated(fresh=false){
  const intent=new URLSearchParams(location.search);const q=new URLSearchParams();
  if(['plus','pro'].includes(intent.get('plan')))q.set('plan',intent.get('plan'));
  if(/^txn_[A-Za-z0-9_]{1,96}$/.test(intent.get('_ptxn')||''))q.set('_ptxn',intent.get('_ptxn'));
- $('admission-manage').href=intent.get('continue')==='devices'?'/console/orna/devices/':intent.get('continue')==='subscription'?'/console/orna/subscription/'+(q.size?'?'+q:''):'/console/orna/';
+ $('admission-manage').href=intent.get('continue')==='authorizations'?'/console/orna/authorizations/':intent.get('continue')==='devices'?'/console/orna/devices/':intent.get('continue')==='subscription'?'/console/orna/subscription/'+(q.size?'?'+q:''):'/console/orna/';
  render('activated','Welcome to Orna',fresh?'Orna is activated.':'Your Orna product is ready.');icon('check');actions('install','manage');
  if(fresh){try{const rights=await api('/api/products/orna/billing/v1/entitlements');if(rights.trial?.status==='active')setCopy($('admission-description'),'Orna is activated. Your 7-day Pro trial has started.');}catch{/* Activation already succeeded. */}}
 }
