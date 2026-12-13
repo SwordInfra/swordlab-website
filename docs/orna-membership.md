@@ -319,3 +319,51 @@ Release the compatible extension before the membership cutover. Older
 plugins still have native automatic updates; their manual metadata check
 may fail after cutover until updated. New clients may fall back to the
 legacy metadata endpoint only on 404 during staged deployment.
+
+## Coordinated cutover preparation (#225)
+
+The production account-invitation configuration remains unchanged until the
+owner authorizes the cutover. The reviewed Worker now checks the same durable
+membership marker for registration policy: before it, legacy signup stays
+gated; after it, SwordLab registration no longer requires a code even if the
+old configuration remains present. Both legacy approval APIs and the old
+invitation page stop serving after cutover. Normal account verification and
+Turnstile checks remain mandatory. Registration alone cannot grant a product
+membership or a trial after the marker. The old invitation code paths and
+historical tables are retained during this reversible deployment stage; the
+final removal PR follows successful cutover.
+
+### Release checklist
+
+1. Confirm the reviewed Worker and extension 1.0.90 (or later) have shipped.
+   Check the public version endpoint, then test macOS and Windows Edge initial
+   installation and native updates using approved test accounts. The native
+   update payload is still a shared artifact; owner must accept this limitation.
+2. Confirm Cloudflare account authorization permits read-only D1 inspection.
+   Record a database recovery bookmark and verify its recovery window; never
+   restore a pre-cutover database into a running post-cutover Worker.
+3. List production migrations by complete filename, including both 0040
+   migrations and 0041. Apply reviewed outstanding migrations in order.
+   Do not apply the separate cutover SQL automatically. Run
+   `scripts/sql/orna-cutover-preflight.sql` against the migrated database.
+   Expect zero markers, zero memberships and zero uncopied legacy applications,
+   and all nine named triggers. Record aggregate counts of accounts, trials,
+   registrations, and subscriptions. A mismatch or missing table blocks rollout.
+4. Deploy the reviewed release with `ORNA_ADMISSION_MODE=waitlist` after the
+   foundation schema is present, retaining the legacy invite configuration
+   until cutover. Verify existing access, old signup behavior, and the
+   still-inactive admission API. Do not deploy an older Worker afterwards.
+5. With explicit owner authorization, execute the separate, irreversible
+   `scripts/sql/orna-membership-cutover.sql` once. Its single statement
+   grandfathers existing users and switches the trial trigger and product
+   boundary atomically. Never delete the marker or reset trials on rollback.
+6. Verify anonymous account config, product admission config, install denial,
+   version discovery, and genuine signup/email verification with a dedicated
+   operator-controlled mailbox. Confirm no new trial before activation,
+   pending/approved separation, exactly-once trial on activation and repeat
+   activation, and existing account access. Use real Turnstile; never add a
+   production bypass or send mail to a customer as an acceptance test.
+7. After acceptance, remove obsolete invitation runtime/UI/configuration and
+   the old reusable test-invitation workflow dependency in a separate PR.
+   Preserve historical database rows. Close #225 and #215 only after
+   production acceptance and final cleanup are complete.

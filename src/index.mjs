@@ -117,6 +117,10 @@ function ambiguousProtectedPath(path){
 async function handle(request,env,ctx) {
   const url=new URL(request.url),path=url.pathname,origin=url.origin;
   const productAccess=userId=>ornaProductAccessAllowed(env,userId);
+  const legacyRegistration=async()=>{
+    const legacy=waitlistEnabled(env)?'waitlist':inviteRequired(env)?'invitation':'open';
+    return legacy==='open'||!await productAccess(null)?'open':legacy;
+  };
   // Asset-origin requests must never enter the website/auth/admin router.
   if(url.hostname==='assets.swordlab.dev')return brandAssets.fetch(request,env);
   if(ambiguousProtectedPath(path)||path==='/api')return error(404,'not_found');
@@ -156,7 +160,7 @@ async function handle(request,env,ctx) {
       }catch(e){return e.message==='invalid_waitlist'?error(400,'invalid_request'):error(503,'waitlist_unavailable');}
     }
     if(path==='/admin/api/account/waitlist'){
-      if(!waitlistEnabled(env))return error(404,'not_found');
+      if(await legacyRegistration()!=='waitlist')return error(404,'not_found');
       try{
         if(request.method==='GET')return json(await listWaitlist(env.AUTH_DB,{limit:Number(url.searchParams.get('limit')??50),page:Number(url.searchParams.get('page')??1),search:url.searchParams.get('search')??'',status:url.searchParams.get('status')??'all'}));
         if(request.method!=='POST')return error(405,'method_not_allowed');
@@ -175,7 +179,7 @@ async function handle(request,env,ctx) {
       }catch(e){return e.message==='invalid_waitlist'?error(400,'invalid_request'):error(503,'waitlist_unavailable');}
     }
     if(path==='/admin/api/account/invitations'){
-      if(waitlistEnabled(env))return error(404,'not_found');
+      if(!await productAccess(null)||waitlistEnabled(env))return error(404,'not_found');
       try{
         if(request.method==='GET')return json(await listInvitations(env.AUTH_DB,Number(url.searchParams.get('limit')??50),Number(url.searchParams.get('page')??1)));
         if(request.method!=='POST')return error(405,'method_not_allowed');
@@ -187,6 +191,7 @@ async function handle(request,env,ctx) {
         return error(400,'invalid_request');
       }catch(e){return e.message==='invalid_invitation'?error(400,'invalid_request'):error(503,'invitations_unavailable');}
     }
+    if((path==='/admin/account/invitations'||path.startsWith('/admin/account/invitations/'))&&!await productAccess(null))return error(404,'not_found');
     if(path==='/admin/api'||path.startsWith('/admin/api/'))return adminRequest(request,env.AUTH_DB,actor);
     if(path.startsWith(paddleSandboxBase)){
       const session=env.BETTER_AUTH_SECRET?.length>=32?await createAuth(env,origin,ctx).api.getSession({headers:request.headers}):null;
@@ -234,7 +239,10 @@ async function handle(request,env,ctx) {
   // paths before touching account or storage bindings.
   if(path.startsWith('/api/products/orna/install/')||path.startsWith('/api/products/orna/download/'))return error(404,'not_found');
   const accountAvailable=!!(env.AUTH_DB&&env.BETTER_AUTH_SECRET?.length>=32);
-  if(path==='/api/account/config')return json({accountAvailable,registrationAvailable:!!(accountAvailable&&env.EMAIL?.send&&env.TURNSTILE_SECRET_KEY&&env.TURNSTILE_SITE_KEY),turnstileSiteKey:env.TURNSTILE_SITE_KEY||null,inviteRequired:!waitlistEnabled(env)&&inviteRequired(env),...(waitlistEnabled(env)?{registrationMode:'waitlist'}:{})});
+  if(path==='/api/account/config'){
+    const legacy=accountAvailable?await legacyRegistration():'open';
+    return json({accountAvailable,registrationAvailable:!!(accountAvailable&&env.EMAIL?.send&&env.TURNSTILE_SECRET_KEY&&env.TURNSTILE_SITE_KEY),turnstileSiteKey:env.TURNSTILE_SITE_KEY||null,inviteRequired:legacy==='invitation',...(legacy==='waitlist'?{registrationMode:'waitlist'}:{})});
+  }
   if(!accountAvailable)return error(503,'account_unavailable');
   // Do not trust arbitrary Host headers for auth links. Preview requires an explicitly configured origin.
   if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
@@ -280,7 +288,7 @@ async function handle(request,env,ctx) {
     return result?json(result):activationDenied();
   }
   if(path==='/api/account/waitlist'){
-    if(!waitlistEnabled(env))return error(404,'not_found');
+    if(await legacyRegistration()!=='waitlist')return error(404,'not_found');
     if(request.method!=='POST')return error(405,'method_not_allowed');
     if(request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     if(!env.TURNSTILE_SECRET_KEY||!env.TURNSTILE_SITE_KEY)return error(503,'registration_unavailable');
@@ -322,11 +330,12 @@ async function handle(request,env,ctx) {
         if(typeof body.name!=='string'||body.name.trim().length<2||body.name.trim().length>64||typeof body.password!=='string'||body.password.length<12||body.password.length>128)return error(400,'invalid_request');
         const failure=await human(body.turnstileToken,env,request);
         if(failure)return error(failure.status,failure.code);
-        if(waitlistEnabled(env)){
+        const legacy=await legacyRegistration();
+        if(legacy==='waitlist'){
           waitlistClaim=await claimWaitlist(env.AUTH_DB,body.waitlistToken,body.email);
           if(!waitlistClaim)return error(403,'waitlist_required');
           body.email=waitlistClaim.email;
-        }else if(inviteRequired(env)&&!await claimInvitation(env.AUTH_DB,body.inviteCode,body.email))return error(403,'invitation_required');
+        }else if(legacy==='invitation'&&!await claimInvitation(env.AUTH_DB,body.inviteCode,body.email))return error(403,'invitation_required');
         body={name:body.name.trim(),email:body.email,password:body.password,callbackURL:verificationCallback};
       }else{
         body=endpoint==='send-verification-email'?{email:body.email,callbackURL:verificationCallback}:{email:body.email,redirectTo:origin+'/account/'};
