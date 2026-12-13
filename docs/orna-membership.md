@@ -392,3 +392,17 @@ This workflow does not publish a release or create any production accounts.
 Retain the run URL as release evidence. Positive production account signup,
 activation and install using a verified operator-controlled account remain
 part of the separate authorized cutover smoke test.
+
+
+### Production configuration and acceptance
+
+Set `ORNA_ADMISSION_MODE=waitlist` in the reviewed Worker configuration,
+while retaining `ACCOUNT_INVITE_ONLY=true` until the cutover marker exists.
+The configuration alone does not activate product admission. Before the
+marker, the secretless production probe must pass with the explicit
+`legacy` argument; afterwards the default `waitlist` probe must pass.
+The production workflow no longer reads a reusable invitation secret.
+The final cleanup PR removes legacy runtime paths and stale configuration
+only after the cutover succeeds. Native transport qualification:
+https://github.com/SwordInfra/Orna/actions/runs/49059030417 (both Edge
+platform gates passed, no publication).

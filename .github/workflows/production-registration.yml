@@ -19,6 +19,4 @@ jobs:
         with:
           node-version: '22'
       - name: Check production registration security and Siteverify
-        env:
-          SWORDLAB_TEST_INVITE_CODE: ${{ secrets.SWORDLAB_TEST_INVITE_CODE }}
         run: node scripts/production-registration.mjs

@@ -85,7 +85,7 @@ test('purchase gate is explicit opt-in even if all Paddle configuration is ready
 
 test('deployment flags select beta registration and canonical paid pricing without Coming soon',async()=>{
  const {vars}=JSON.parse(await readFile(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
- const env={...config,...vars,AUTH_DB:{prepare(sql){assert.match(sql,/sqlite_master/);return {all:async()=>({results:[]})};}},ASSETS:assets};
+ const env={...config,...vars,AUTH_DB:{prepare(sql){assert.match(sql,/orna_membership_cutover/);return {bind:()=>({first:async()=>({enforced:0,member:0})})};}},ASSETS:assets};
  const response=await worker.fetch(new Request(origin+pricing),env,{});
  assert.equal(response.status,200);
  const html=await response.text();
