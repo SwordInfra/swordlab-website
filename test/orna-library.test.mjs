@@ -27,6 +27,7 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
       await db.prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();
       await db.prepare('INSERT INTO session (id,expiresAt,token,createdAt,updatedAt,userId) VALUES (?,?,?,?,?,?)').bind(user,expires,user,expires,expires,user).run();
       await seedDevice(db,user.repeat(43),'a'.repeat(32),user,now+3600000);
+      await db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES (?,'pro','active',?,?,0,?)").bind(user,now-1000,now+3600000,now).run();
     }
     const req=(op,body,user='a')=>worker.fetch(new Request('https://swordlab.dev/api/orna/v1/library/'+op,{method:'POST',headers:{'content-type':'application/json',...(user?{authorization:'Bearer '+user.repeat(43)}:{})},body:JSON.stringify(body)}),env,{});
     const read=async(op,body,user='a')=>{const r=await req(op,body,user);assert.equal(r.status,200,await r.clone().text());return r.json();};
@@ -131,14 +132,14 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
     const large=Array.from({length:20},(_,i)=>mutation({...record('https://example.test/'+i+'/'+'a'.repeat(4000)+'.pdf'),title:'x'.repeat(1000)}));
     assert.ok(JSON.stringify({changes:large}).length>16384);
     assert.ok((await read('push',{changes:large})).results.every(r=>r.status==='applied'));
-    // Fill quota with tombstones; existing records remain writable.
+    // Historical tombstones do not consume active-record slots.
     const seq=(await db.prepare("SELECT sequence FROM orna_library_state WHERE user_id='a'").first()).sequence;
     const count=(await db.prepare("SELECT COUNT(*) AS n FROM orna_library WHERE user_id='a'").first()).n;
     await db.prepare(`WITH RECURSIVE nums(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM nums WHERE n<?)
       INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at)
       SELECT 'a',printf('%043d',n),NULL,1,?+n,?,? FROM nums`).bind(5000-count,seq,crypto.randomUUID(),now).run();
     await db.prepare("UPDATE orna_library_state SET sequence=? WHERE user_id='a'").bind(seq+5000-count).run();
-    assert.equal((await read('push',{changes:[mutation(category())]})).results[0].status,'quota');
+    assert.equal((await read('push',{changes:[mutation(category())]})).results[0].status,'applied');
     assert.equal((await read('push',{changes:[mutation({...cat,name:'Still writable'},'a',1)]})).results[0].status,'applied');
     // Disabling does not erase data and blocks all library operations.
     await db.prepare("UPDATE orna_settings SET sync_mode='off' WHERE user_id='a'").run();
@@ -161,7 +162,7 @@ test('commercial Plus active record quota is atomic and excludes categories/tomb
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
     const now=Date.now(),expires=new Date(now+3600000).toISOString();
-    const env={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:'a'.repeat(32),BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),ORNA_COMMERCIALIZATION_ENABLED:'true'};
+    const env={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:'a'.repeat(32),BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()};
     for(const user of ['a','b']){
       await db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();
       await db.prepare('INSERT INTO session(id,expiresAt,token,createdAt,updatedAt,userId) VALUES (?,?,?,?,?,?)').bind(user,expires,user,expires,expires,user).run();
@@ -203,9 +204,9 @@ test('commercial Plus active record quota is atomic and excludes categories/tomb
     assert.equal((await push([revived]))[0].status,'applied');
     assert.equal(await count(),1000);
     const over=mutation(record('https://example.test/over.pdf'));
-    env.ORNA_COMMERCIALIZATION_ENABLED='false';
-    assert.equal((await push([over]))[0].status,'applied','disabled gate preserves legacy behavior');
-    env.ORNA_COMMERCIALIZATION_ENABLED='true';
+    await db.prepare("UPDATE orna_subscriptions SET plan='pro' WHERE user_id='a'").run();
+    assert.equal((await push([over]))[0].status,'applied','Pro has no record limit');
+    await db.prepare("UPDATE orna_subscriptions SET plan='plus' WHERE user_id='a'").run();
     assert.equal((await push([mutation({...over.payload,title:'Still editable'},'a',1)]))[0].status,'applied','downgraded over-quota records remain editable');
     await db.prepare("UPDATE orna_subscriptions SET pending_downgrade_at=? WHERE user_id='a'").bind(now+1800000).run();
     assert.equal((await push([mutation(record('https://example.test/pending.pdf'))]))[0].status,'applied','scheduled downgrade retains Pro until effective time');
@@ -251,11 +252,6 @@ test('commercial Plus active record quota is atomic and excludes categories/tomb
       const response=await worker.fetch(new Request('https://swordlab.dev/api/orna/v1/progress/push',{method:'POST',headers:{authorization:'Bearer '+user.repeat(43),'content-type':'application/json'},body:JSON.stringify({changes:[change]})}),env,{});
       assert.equal(response.status,200,await response.clone().text());return (await response.json()).results[0];
     };
-    // Turning both release gates off preserves the legacy hard caps.
-    env.ORNA_COMMERCIALIZATION_ENABLED='false';
-    assert.equal((await push([proNew]))[0].status,'quota');
-    assert.equal((await progress('a','p'.repeat(43))).status,'quota');
-    env.ORNA_CLOUD_ENTITLEMENTS_ENABLED='true';
     assert.equal((await push([proNew]))[0].status,'applied');
     assert.equal((await push([plusNew],'b'))[0].status,'applied');
     assert.ok(await count()>5000);

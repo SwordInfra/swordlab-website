@@ -24,6 +24,7 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
       await db.prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();
       await db.prepare('INSERT INTO session (id,expiresAt,token,createdAt,updatedAt,userId) VALUES (?,?,?,?,?,?)').bind(user,expires,user,expires,expires,user).run();
       await seedDevice(db,user.repeat(43),'a'.repeat(32),user,now+3600000);
+      await db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES (?,'pro','active',?,?,0,?)").bind(user,now-1000,now+3600000,now).run();
       await db.prepare(`INSERT INTO orna_settings(user_id,sync_mode,updated_at,${flag}) VALUES (?,'orna_cloud',?,1)`).bind(user,now).run();
     }
     const p={kind:'record',source,url:local?'file:///private/example.pdf':'https://example.test/a.pdf',local_id:local?crypto.randomUUID():null,content_hash:null,title:'我的 PDF',category_id:null,reading_status:'reading',created_at:100};
@@ -65,10 +66,15 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     assert.equal((await control('upload-start',{},'b')).status,403);
     const start=await control('upload-start');
     assert.equal(start.status,200);
-    const {session,partSize,maxBytes}=await start.json();
+    const {partSize,maxBytes}=await start.clone().json();
+    let {session}=await start.json();
     assert.equal(partSize,8*1024*1024);assert.equal(maxBytes,1024**3);
     assert.equal((await control('upload-part',{session,partNumber:129,size:1})).status,400);
     assert.equal((await control('upload-part',{session,partNumber:128,size:partSize})).status,200);
+    // The production upload manifest must match the completed parts. Abort the
+    // boundary-check upload and use a fresh session for the one-part PDF.
+    await control('upload-abort',{session});
+    session=(await (await control('upload-start')).json()).session;
     assert.equal((await control('upload-complete',{session,parts:[],size:1024**3+1})).status,400);
     assert.equal((await control('upload-part',{session,partNumber:1,size:partSize+1})).status,400);
     assert.equal((await control('upload-part',{session,partNumber:1,size:pdf.length},'b')).status,403);
@@ -172,7 +178,6 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     assert.deepEqual(await usage(),retainedUsage);
 
     // Two authenticated devices, including a pre-issued native reader ticket.
-    // The rollout gate protects existing cloud users before commercialization.
     const deviceToken='d'.repeat(43);
     await seedDevice(db,deviceToken,'a'.repeat(32),'a',now+3600000);
     const deviceOpen=await request(path+'/open','POST',undefined,'d');
@@ -180,9 +185,8 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     const deviceUrl=(await deviceOpen.json()).url;
     const lostAt=Date.now()-86400000;
     assert.equal(await (await request(path+'/content')).text(),pdf);
-    env.ORNA_COMMERCIALIZATION_ENABLED='false';
-    env.ORNA_CLOUD_ENTITLEMENTS_ENABLED='true';
-    assert.equal((await request('billing/entitlements')).status,404,'public billing remains closed');
+    await db.prepare('DELETE FROM orna_subscriptions').run();
+    assert.equal((await request('billing/entitlements')).status,200,'billing remains available to Free users');
     const denied=async()=>{
       for(const who of ['a','d']){
         assert.equal((await request(path+'/content','GET',undefined,who)).status,409);

@@ -18,3 +18,8 @@ test('branch Preview configuration has no production resource bindings or secret
   // environment is provisioned. This does not validate dashboard overrides.
   assert.deepEqual(config.previews, {});
 });
+
+test('commercialization and cloud entitlements have no optional deployment switches',()=>{
+  for(const name of ['ORNA_COMMERCIALIZATION_ENABLED','ORNA_CLOUD_ENTITLEMENTS_ENABLED'])assert.equal(Object.hasOwn(config.vars,name),false);
+  assert.equal(config.vars.ORNA_CHECKOUT_ENABLED,'true');
+});

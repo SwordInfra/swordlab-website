@@ -37,10 +37,6 @@ test('legacy trial endpoints never activate trials and preserve existing trial a
     assert.equal(status.eligible,false);
     assert.equal(status.trial.status,'not_started');
     assert.equal(await row('a'),null);
-    assert.equal((await request(plugin)).status,404);
-    assert.equal((await request(plugin,'a','POST',{confirm:true})).status,404);
-    assert.equal(await row('a'),null);
-    env.ORNA_COMMERCIALIZATION_ENABLED='true';
     assert.equal((await request(plugin,null)).status,401);
     assert.equal((await request(plugin,'d')).status,401);
     assert.equal((await request(web,'a')).status,401);
@@ -99,7 +95,6 @@ test('legacy trial endpoints never activate trials and preserve existing trial a
     assert.equal(await row('d'),null);
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_subscriptions').first()).n,4);
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM orna_trials').first()).n,3);
-    env.ORNA_COMMERCIALIZATION_ENABLED='false';
-    assert.equal((await request(plugin,'b','POST',{confirm:true})).status,404);
+
   }finally{await mf.dispose();}
 });

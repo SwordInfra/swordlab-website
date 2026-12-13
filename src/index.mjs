@@ -17,7 +17,7 @@ import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
 import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
-import {commercializationEnabled,checkoutEnabled,cloudEntitlementsEnabled,isCommercialRoute,isPrelaunchPage,getEntitlements,getTrialStatus} from './products/orna/billing.mjs';
+import {checkoutEnabled,getEntitlements,getTrialStatus} from './products/orna/billing.mjs';
 import {cloudAccess} from './products/orna/cloud-retention.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice, admitExtension } from './shared/auth/extension.mjs';
@@ -44,30 +44,29 @@ async function readBody(request,maxBytes=16384) {
   return value;
 }
 async function settingsRequest(request,env,userId,requireVersion=false){
-  const commercial=cloudEntitlementsEnabled(env);
-  const entitlement=commercial?(await getEntitlements(env.AUTH_DB,userId)).entitlements:null;
+  const entitlement=(await getEntitlements(env.AUTH_DB,userId)).entitlements;
   const capabilities=entitlement?.capabilities;
-  const access=commercial?await cloudAccess(env.AUTH_DB,userId):null;
-  const allowed=commercial&&capabilities.cloud_sync&&access.allowed;
+  const access=await cloudAccess(env.AUTH_DB,userId);
+  const allowed=capabilities.cloud_sync&&access.allowed;
   const canStart=allowed;
-  const view=(settings,current=access)=>commercial?{...settings,
+  const view=(settings,current=access)=>({...settings,
     providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||capabilities.cloud_sync&&current.allowed)})),
     sync_mode:current.allowed?settings.sync_mode:'off',
     store_online_pdfs:current.allowed&&settings.store_online_pdfs&&capabilities.online_pdf_storage,
     sync_local_pdfs:current.allowed&&settings.sync_local_pdfs&&capabilities.local_pdf_storage,
     ...(!requireVersion?{capabilities}:{entitlement_limits:{synced_records:entitlement.limits.synced_records,storage_bytes:entitlement.limits.storage_bytes}}),
-    local_pdf_progress_sync:current.allowed&&settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync}:settings;
+    local_pdf_progress_sync:current.allowed&&settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync});
   if(request.method==='GET')return json(view(await getSettings(env.AUTH_DB,userId)));
   let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
   if(!(requireVersion?validVersionedSettings(input):validSettings(input)))return error(400,'invalid_sync_mode');
-  if(commercial&&input.sync_mode==='orna_cloud'&&!canStart)
+  if(input.sync_mode==='orna_cloud'&&!canStart)
     return error(403,'cloud_sync_not_entitled');
-  if(commercial&&input.sync_mode==='orna_cloud'&&input.sync_local_pdfs===true&&!capabilities.local_pdf_storage)
+  if(input.sync_mode==='orna_cloud'&&input.sync_local_pdfs===true&&!capabilities.local_pdf_storage)
     return error(403,'pdf_storage_not_entitled');
   let saved;
-  try{saved=await setSettings(env.AUTH_DB,userId,input,Date.now(),commercial);}
+  try{saved=await setSettings(env.AUTH_DB,userId,input,Date.now());}
   catch(e){if(e.message?.includes('clear_in_progress'))return error(409,'clear_in_progress');throw e;}
-  return saved?json(view(saved,commercial?await cloudAccess(env.AUTH_DB,userId):null)):error(409,'sync_mode_confirmation_required');
+  return saved?json(view(saved,await cloudAccess(env.AUTH_DB,userId))):error(409,'sync_mode_confirmation_required');
 }
 // A successful browser challenge is not sufficient: fail closed on any
 // verification error and retain only safe diagnostic categories (no tokens/IPs).
@@ -125,8 +124,6 @@ async function handle(request,env,ctx) {
   // Asset-origin requests must never enter the website/auth/admin router.
   if(url.hostname==='assets.swordlab.dev')return brandAssets.fetch(request,env);
   if(ambiguousProtectedPath(path)||path==='/api')return error(404,'not_found');
-  // Only exact, read-only prelaunch UI routes may be public while billing is off.
-  if(!commercializationEnabled(env)&&isCommercialRoute(path)&&!isPrelaunchPage(path,request.method))return error(404,'not_found');
   // Deny purchase, transaction recovery and payment mutations before any
   // database or Paddle access. Webhook and scheduled reconciliation remain independent.
   if(!checkoutEnabled(env)&&(path===liveCheckoutPath||path.startsWith(liveCheckoutPath+'/')||
@@ -255,8 +252,7 @@ async function handle(request,env,ctx) {
     const result=await activateOrnaAdmission(env.AUTH_DB,user.id,mode,input.token);
     return result?json(result):activationDenied();
   }
-  // Anonymous, read-only feature discovery for fresh installs. The commercial
-  // route gate above denies discovery before launch, without any account lookup.
+  // Existing clients discover the permanent billing API without account lookup.
   if(path==='/api/products/orna/billing/v1/config')return request.method==='GET'?json({enabled:true}):error(405,'method_not_allowed');
   if(path.startsWith('/api/auth/')){
     const endpoint=path.slice('/api/auth/'.length);
@@ -534,7 +530,7 @@ async function handle(request,env,ctx) {
   const metadataPath=/^\/api\/orna\/v1\/pdf-metadata\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(metadataPath){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
-    try{if(user&&cloudEntitlementsEnabled(env)&&!await cloudRequestAllowed(env.AUTH_DB,user.id))return error(409,'sync_mode_inactive');
+    try{if(user&&!await cloudRequestAllowed(env.AUTH_DB,user.id))return error(409,'sync_mode_inactive');
       return await metadataRequest(env,request,user,metadataPath[1],metadataPath[2]);}catch{return error(503,'pdf_metadata_unavailable');}
   }
   const pdfPath=/^\/api\/orna\/v1\/pdf\/([^/]+)(?:\/([^/]+))?$/.exec(path);
@@ -550,11 +546,11 @@ async function handle(request,env,ctx) {
     if(!user)return error(401,'sign_in_required');
     let input;try{input=await readBody(request,op==='push'?192*1024:16384);}catch{return error(400,'invalid_request');}
     try{
-      if(cloudEntitlementsEnabled(env)&&!await cloudRequestAllowed(env.AUTH_DB,user.id))return error(409,'sync_mode_inactive');
-      const response=await libraryRequest(env.AUTH_DB,user.id,op,input,Date.now(),cloudEntitlementsEnabled(env));
+      if(!await cloudRequestAllowed(env.AUTH_DB,user.id))return error(409,'sync_mode_inactive');
+      const response=await libraryRequest(env.AUTH_DB,user.id,op,input,Date.now());
       if(op==='push'&&response.ok&&env.ORNA_STORAGE){
         const {results}=await response.clone().json();
-        await onPdfLibraryMutation(env.AUTH_DB,env.ORNA_STORAGE,user.id,results,cloudEntitlementsEnabled(env)).catch(()=>{});
+        await onPdfLibraryMutation(env.AUTH_DB,env.ORNA_STORAGE,user.id,results).catch(()=>{});
         if(results.some(r=>r.record?.payload===null))await collectCoverGarbage(env.AUTH_DB,env.ORNA_STORAGE,user.id).catch(()=>{});
       }
       return response;
@@ -567,8 +563,8 @@ async function handle(request,env,ctx) {
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
     if(!user)return error(401,'sign_in_required');
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-    try{if(cloudEntitlementsEnabled(env)&&!await cloudRequestAllowed(env.AUTH_DB,user.id))return error(409,'sync_mode_inactive');
-      return await progressRequest(env.AUTH_DB,user.id,op,input,Date.now(),cloudEntitlementsEnabled(env));}catch{return error(503,'progress_unavailable');}
+    try{if(!await cloudRequestAllowed(env.AUTH_DB,user.id))return error(409,'sync_mode_inactive');
+      return await progressRequest(env.AUTH_DB,user.id,op,input,Date.now());}catch{return error(503,'progress_unavailable');}
   }
   if(path==='/api/orna/v1/account/logout'&&request.method==='POST'){
     let input;try{input=await readBody(request);}catch{if(!bearer(request))return error(400,'invalid_request');}

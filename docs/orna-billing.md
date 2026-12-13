@@ -3,42 +3,17 @@
 Master: SwordInfra/Orna#198. Implementation: #97. The domain is Orna-specific;
 SwordLab account identity and Orna cloud settings remain independent.
 
-## Commercialization release gate
+## Permanent entitlements and purchase availability
 
-The rollout uses independent, fail-closed deployment flags:
-
-- `ORNA_COMMERCIALIZATION_ENABLED=true`: canonical customer entitlement and
-  subscription UI, usage, and automatic no-card trials.
-- `ORNA_CHECKOUT_ENABLED=true`: paid subscription purchase and interactive
-  provider management. Requires commercialization and valid live credentials.
-
-Concurrent online device enforcement and device management are permanent,
-independent of either release flag.
-
-The owner-approved closed-beta release enables both commercialization and
-paid checkout after invitation-only signup is deployed and verified.
-Existing accounts are grandfathered; newly registered accounts need an
-invitation. Pricing renders the normal Get Plus / Get Pro links without
-Coming soon. See [closed-beta signup](account.md#closed-beta-invitation-only-registration).
-The real Console shows Free/Plus/Pro, complimentary grants, trial status and
-usage even without Paddle credentials. New verified registrations receive an automatic trial with no
-automatic charge. Admin grants remain available through the existing protected
-user management interface; the obsolete preview navigation is removed.
-
-Checkout and interactive payment management routes return 404 before accessing
-D1 or Paddle when the purchase gate is off. Direct service calls are gated
-too. Previously issued provider links are not invalidated by these flags;
-signed webhooks and scheduled reconciliation remain independent. Closed-beta paid activation is explicitly approved, but requires #179 deployed
-and verified and #148 least-privilege Live runtime credential confirmed.
-#200 remains the general-availability acceptance milestone. Rollback sets
-ORNA_CHECKOUT_ENABLED=false; signup remains invitation-only.
-
-When commercialization is off, billing APIs and non-allowlisted commercial
-routes return 404. Exact static informational Pricing, Subscription and Devices
-HTML remains available. Cloud entitlement enforcement also has its independent
-flag `ORNA_CLOUD_ENTITLEMENTS_ENABLED`. Disabling checkout does not disable
-cloud access checks or erase existing records. Roll back the application if an admission regression occurs; disabling either
-commercial switch does not bypass device limits.
+Billing, plan resolution, automatic trials, cloud entitlement enforcement,
+device limits and subscription management are permanent product capabilities.
+There is no deployment switch that can bypass cloud access or quotas.
+`ORNA_CHECKOUT_ENABLED=true` plus valid Live credentials enables purchase
+and interactive provider-management requests. When checkout is paused,
+billing and cloud entitlement reads, Admin grants, existing subscription
+access, signed webhooks and scheduled reconciliation remain available.
+Pricing displays temporarily unavailable purchases, not a prelaunch page.
+Account admission remains independent of billing.
 
 Paddle domain review can use these public legal pages:
 [Terms and Conditions](https://swordlab.dev/terms/),
@@ -123,7 +98,7 @@ device registration or fingerprint is retained.
 
 ### Free cloud access enforcement (phase 4)
 
-When either cloud entitlement enforcement or commercialization is enabled, an account without an active paid
+An account without an active paid
 period, trial or complimentary grant cannot enable or use Orna Cloud.
 Both web and extension settings endpoints expose effective Off and false
 storage/progress flags for Free, with only Off available, without rewriting stored preferences.
@@ -163,9 +138,7 @@ backfill is performed. See [PDF storage protocol](orna-pdf-storage.md)
 for reservation and error details.
 
 Apply additive schema migration 0028 before deploying the Worker. This
-does not alter existing catalog data or usage counters. With both cloud
-enforcement and commercialization disabled, legacy upload behavior is
-unchanged.
+does not alter existing catalog data or usage counters. Enforcement is permanent.
 
 ## D1 migration 0013
 
@@ -226,7 +199,7 @@ administrator grants retain their precedence.
   but never create or extend a trial. A missing trial returns 409; a present
   trial returns its original snapshot. Status includes `eligible: false` and
   an explanatory reason (automatic_trial_only, trial_used, subscription_exists,
-  or account_ineligible). Routes remain unavailable while commercialization is off.
+  or account_ineligible). These routes are always available to authorized accounts.
 
 Expiry uses the server clock and the exact end timestamp. With no other active
 entitlement the account returns to Free, without deleting cloud data.
@@ -302,7 +275,7 @@ retired tables after schema contraction, or one that rotates or expires librarie
 
 ### Extension billing discovery
 
-`GET /api/products/orna/billing/v1/config` returns `{enabled:true}` only when the commercial release gate and account service are available. It is anonymous, read-only, no-store and never exposes provider configuration, account data or credentials. Before launch it returns 404. The extension must fail closed on unavailable or unexpected responses and preserve its local reading flow.
+`GET /api/products/orna/billing/v1/config` returns `{enabled:true}` without a deployment flag. It is anonymous, read-only, no-store and never exposes provider configuration, account data or credentials. The extension must fail closed on unavailable or unexpected responses and preserve its local reading flow.
 
 ## Canonical Subscription Console acceptance
 

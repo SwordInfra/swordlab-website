@@ -47,7 +47,7 @@ test('new verified registrations get one automatic trial; preexisting and subscr
       assert.equal(journal.eligible_until,ended);
       assert.equal((await getEntitlements(db,id)).effective_plan,'pro');
       assert.equal((await cloudAccess(db,id,started)).allowed,true);
-      const gate=cloudAccessCondition(id,started,true);
+      const gate=cloudAccessCondition(id,started);
       assert.equal(Boolean((await db.prepare('SELECT ('+gate.sql+') AS allowed').bind(...gate.args).first()).allowed),true);
     }
     await verify('new');

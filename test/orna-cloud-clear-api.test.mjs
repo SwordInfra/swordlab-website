@@ -14,7 +14,7 @@ test('cloud clear requires verified web session, current password and explicit c
    const sql=(await readFile(new URL('../migrations/auth/'+file+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
    for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
   }
-  const origin='https://swordlab.dev',env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),EMAIL:{send:async()=>{}},ORNA_COMMERCIALIZATION_ENABLED:'true',ORNA_CLOUD_ENTITLEMENTS_ENABLED:'true',ORNA_ADMISSION_MODE:'waitlist',ORNA_CLOUD_CLEAR_ENABLED:'true',ORNA_CRX_EXTENSION_ID:'a'.repeat(32)};
+  const origin='https://swordlab.dev',env={AUTH_DB:db,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),EMAIL:{send:async()=>{}},ORNA_ADMISSION_MODE:'waitlist',ORNA_CLOUD_CLEAR_ENABLED:'true',ORNA_CRX_EXTENSION_ID:'a'.repeat(32)};
   const ctx={waitUntil:()=>{}},password='test-export-password-123';
   const headers={origin,'content-type':'application/json','cf-connecting-ip':'198.51.100.10'};
   const req=(path,body,extra={})=>worker.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{...headers,...extra},body:body===undefined?undefined:JSON.stringify(body)}),env,ctx);
@@ -57,15 +57,17 @@ test('cloud clear requires verified web session, current password and explicit c
   assert.equal((await check(await get(clear,undefined),200)).clearing,true);
   assert.equal((await db.prepare("SELECT sync_mode FROM orna_settings WHERE user_id=?").bind(a.id).first()).sync_mode,'off');
   const {setSettings}=await import('../src/products/orna/settings.mjs');
-  await assert.rejects(setSettings(db,a.id,{sync_mode:'orna_cloud'},Date.now(),false),/clear_in_progress/);
+  const now=Date.now();
+  await db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES (?,'pro','active',?,?,0,?)").bind(a.id,now-1000,now+3600000,now).run();
+  await assert.rejects(setSettings(db,a.id,{sync_mode:'orna_cloud'},Date.now()),/clear_in_progress/);
   const done=await check(await get(batch,{token:started.token}),200);
   assert.equal(done.clearing,false);assert.deepEqual(done.remaining,{catalog:0,progress:0,uploads:0});
   assert.equal((await db.prepare('SELECT sequence FROM orna_library_state WHERE user_id=?').bind(a.id).first()).sequence,500);
   assert.equal((await db.prepare('SELECT COUNT(*) n FROM orna_progress WHERE user_id=?').bind(b.id).first()).n,1);
   // No extension change or re-consent: the ordinary cursor still works, and
   // a formerly offline device may upload new data after normal re-enable.
-  env.ORNA_CLOUD_ENTITLEMENTS_ENABLED='false';env.ORNA_COMMERCIALIZATION_ENABLED='false';delete env.ORNA_ADMISSION_MODE;
-  assert.ok(await setSettings(db,a.id,{sync_mode:'orna_cloud'},Date.now(),false));
+  delete env.ORNA_ADMISSION_MODE;
+  assert.ok(await setSettings(db,a.id,{sync_mode:'orna_cloud'},Date.now()));
   await seedDevice(db,'a'.repeat(43),env.ORNA_CRX_EXTENSION_ID,a.id,Date.now()+3600000);
   const plugin=(path,body)=>req('/api/orna/v1/'+path,body,{authorization:'Bearer '+'a'.repeat(43)});
   assert.equal((await check(await plugin('library/list',{after:500}),200)).next_cursor,500);
