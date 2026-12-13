@@ -67,10 +67,10 @@ function show(next){
   challengeToken='';mode=next;message('');
   const signup=mode==='signup',reset=mode==='reset',forgot=mode==='forgot',verify=mode==='verify';
   setCopy($('account-title'),{login:'Sign in',signup:'Sign up',reset:'Choose a new password',forgot:'Reset your password',verify:'Check your inbox'}[mode]);
-  setCopy($('account-intro'),{login:'Your account for SwordLab products.',signup:'One account for all SwordLab products.',reset:'Choose a secure new password.',forgot:'Enter your account email to reset your password.',verify:''}[mode]);
-  $('account-kicker').hidden=signup;
+  setCopy($('account-intro'),{login:'Your account for SwordLab products.',signup:'One account for all SwordLab products.',reset:'',forgot:'Enter your account email to reset your password.',verify:''}[mode]);
+  $('account-kicker').hidden=true;
   setCopy($('account-privacy-copy'),signup?'Private by design. Your data stays yours.':'Private by design. Your reading records stay yours.');
-  $('account-intro').hidden=verify;
+  $('account-intro').hidden=verify||reset;
   $('name-label').hidden=!signup;fields.name.required=signup;fields.name.disabled=!signup;
   $('invite-label').hidden=!needsInvitation();invite.required=needsInvitation();invite.disabled=!needsInvitation();
   if(!needsInvitation())invite.value='';
@@ -114,10 +114,10 @@ function profile(user){
   $('profile-settings').hidden=hasAuthorization;
   document.querySelector('.account-identity').hidden=!hasAuthorization;
   document.body.classList.toggle('account-consent',hasAuthorization);
-  $('account-kicker').hidden=false;
+  $('account-kicker').hidden=true;
   setCopy($('account-privacy-copy'),'Private by design. Your reading records stay yours.');
   $('authorize-activation').hidden=true;$('authorize').hidden=false;
-  message('');setCopy($('account-title'),hasAuthorization?'Your account':'Profile');$('account-intro').hidden=false;setCopy($('account-intro'),hasAuthorization?'Continue with SwordLab in Orna.':'Manage your personal information.');
+  message('');setCopy($('account-title'),hasAuthorization?'Your account':'Profile');$('account-intro').hidden=true;setCopy($('account-intro'),'');
   $('account-profile').textContent=user.name+' · '+user.email;
   if(!hasAuthorization)profileEditor.render(user);
   form.hidden=true;$('account-links').hidden=true;$('verification-panel').hidden=true;$('signed-in').hidden=false;$('authorize-panel').hidden=!hasAuthorization;
