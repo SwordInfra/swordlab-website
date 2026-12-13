@@ -45,16 +45,16 @@
       <section class="settings-card data-management-card" aria-labelledby="data-export-title">
         <div class="data-management-row">
           <div class="data-management-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 15v5h14v-5"/></svg></div>
-          <div class="data-management-copy"><h2 id="data-export-title">Download cloud data</h2><p>Download your reading records, categories and progress as JSON.</p><p>PDF files and cover images are not included.</p></div>
+          <div class="data-management-copy"><h2 id="data-export-title">Download cloud data</h2><p>Download your reading records, categories and progress as JSON.</p><p>PDF files are not included.</p></div>
           <button id="data-download" class="primary" type="button">Download</button>
         </div>
         <p id="data-message" class="settings-hint data-message" role="status" aria-live="polite" hidden></p>
       </section>
       <section id="clear-card" class="settings-card data-management-card" aria-labelledby="clear-title" hidden>
         <div class="data-management-row">
-          <div class="data-management-icon clear-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/></svg></div>
-          <div class="data-management-copy"><h2 id="clear-title">Clear cloud data</h2><p>Remove reading records, progress, PDFs and covers stored in Orna Cloud. Local data is not deleted.</p></div>
-          <button id="clear-action" class="secondary clear-danger" type="button">Clear</button>
+          <div class="data-management-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/></svg></div>
+          <div class="data-management-copy"><h2 id="clear-title">Clear cloud data</h2><p>Remove reading data and PDF files stored in Orna Cloud. Local data is not deleted.</p></div>
+          <button id="clear-action" class="primary" type="button">Clear</button>
         </div>
         <div id="clear-progress" class="clear-progress" hidden>
           <div class="clear-progress-header"><span id="clear-phase">Clearing cloud data…</span><strong id="clear-percent"></strong></div>
