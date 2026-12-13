@@ -46,3 +46,10 @@ test('data management uses filled brand entry actions and red only for destructi
  const css=await read('public/assets/account.css');
  assert.match(css,/\.clear-danger\.secondary\{[^}]*color:#fff[^}]*background:/);
 });
+
+test('data management action dimensions are fixed across locales and narrow layouts',async()=>{
+ const css=await readFile(new URL('../public/assets/account.css',import.meta.url),'utf8');
+ assert.match(css,/\.data-management-row\{[^}]*display:grid[^}]*grid-template-columns:42px minmax\(0,1fr\) 152px/);
+ assert.match(css,/\.data-management-row button\{[^}]*width:152px[^}]*height:50px/);
+ assert.match(css,/\.data-management-row button\{[^}]*justify-self:end/);
+});

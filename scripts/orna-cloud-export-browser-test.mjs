@@ -29,6 +29,24 @@ export async function testCloudExport(browser,url){
    assert.equal(await page.locator('.settings-nav-item[aria-current="page"]').innerText(),title);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await page.locator('#clear-action').waitFor();
+   const checkActionDimensions=async()=>{
+    for(const width of [1440,1024,375,320]){
+     await page.setViewportSize({width,height:900});
+     const dimensions=await page.evaluate(()=>{
+      const read=id=>{const el=document.getElementById(id),r=el.getBoundingClientRect();return {width:r.width,height:r.height,right:r.right,scrollWidth:el.scrollWidth,clientWidth:el.clientWidth,scrollHeight:el.scrollHeight,clientHeight:el.clientHeight};};
+      return {clear:read('clear-action'),download:read('data-download'),overflow:document.documentElement.scrollWidth>innerWidth};
+     });
+     assert.equal(dimensions.clear.width,dimensions.download.width,locale+' '+width);
+     assert.equal(dimensions.clear.height,50);
+     assert.equal(dimensions.download.height,50);
+     assert.equal(dimensions.clear.right,dimensions.download.right);
+     assert.ok(!dimensions.overflow);
+     for(const button of [dimensions.clear,dimensions.download]){assert.ok(button.scrollWidth<=button.clientWidth);assert.ok(button.scrollHeight<=button.clientHeight);}
+     if(width>=1024)assert.equal(dimensions.clear.width,152);
+    }
+    await page.setViewportSize({width:locale==='en-US'?1440:375,height:900});
+   };
+   await checkActionDimensions();
    const style=await page.evaluate(()=>{
     const read=id=>{const el=document.getElementById(id),css=getComputedStyle(el);return {background:css.backgroundColor,color:css.color,border:css.borderColor};};
     return {clear:read('clear-action'),download:read('data-download')};
@@ -40,7 +58,8 @@ export async function testCloudExport(browser,url){
    assert.doesNotMatch(await page.locator('main').innerText(),/\b(?:cover|covers|thumbnails?)\b|封面|表紙/i);
    await page.locator('#clear-action').click();
    await page.locator('#clear-verify').waitFor();
-   assert.equal(await page.locator('#clear-submit').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(169, 52, 77)');
+   await page.mouse.move(0,0);
+   await page.waitForFunction(()=>getComputedStyle(document.getElementById('clear-submit')).backgroundColor==='rgb(169, 52, 77)');
    await page.locator('#clear-cancel').click();
    await page.locator('#clear-verify').waitFor({state:'hidden'});
    await page.locator('#data-download').click();await page.locator('#data-password').fill('export-password-fixture');
@@ -59,6 +78,7 @@ export async function testCloudExport(browser,url){
    await page.locator('#clear-progress').waitFor();
    assert.ok(await page.locator('#data-download').isDisabled());
    assert.equal(await page.locator('#clear-percent').innerText(),'0%');
+   await checkActionDimensions();
    assert.equal(await page.locator('#clear-action').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(117, 65, 187)');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    if(locale==='en-US')await page.screenshot({path:'artifacts/orna-cloud-clear-paused-'+theme+'.png',fullPage:true});
