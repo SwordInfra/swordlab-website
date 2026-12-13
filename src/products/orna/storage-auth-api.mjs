@@ -1,5 +1,5 @@
 import {revokeStorageAccess} from './storage-token-lifecycle.mjs';
-import {storageOAuthConfig} from './storage-oauth.mjs';
+import {storageOAuthConfig,storageKeyring} from './storage-oauth.mjs';
 import {beginStorageAuthorization,consumeStorageAuthorization,completeStorageAuthorization,listStorageConnections} from './storage-connections.mjs';
 import {getEntitlements} from './billing.mjs';
 import {ornaActivationRequired} from './membership.mjs';
@@ -14,20 +14,6 @@ export const storageAuthPath=path=>path===base+'/connections'||path===base+'/aut
 const redirect=(provider,result)=>new Response(null,{status:303,headers:{...headers,Location:'/console/orna/authorizations/?storage_auth='+result+'&provider='+provider}});
 const validSession=session=>Boolean(session?.user?.emailVerified&&session.user.id&&session.session?.id);
 
-function keyring(env){
-  try{
-    const raw=env.ORNA_STORAGE_KEYRING,version=env.ORNA_STORAGE_KEY_VERSION;
-    if(typeof raw!=='string'||raw.length>16384||!/^v[1-9][0-9]{0,5}$/.test(version||''))return null;
-    const keys=JSON.parse(raw);
-    if(!keys||Array.isArray(keys)||typeof keys!=='object'||!Object.hasOwn(keys,version))return null;
-    for(const [v,k] of Object.entries(keys)){
-      if(!/^v[1-9][0-9]{0,5}$/.test(v)||typeof k!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(k))return null;
-      const bytes=atob(k.replace(/-/g,'+').replace(/_/g,'/'));
-      if(bytes.length!==32||btoa(bytes).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')!==k)return null;
-    }
-    return {keys,version};
-  }catch{return null;}
-}
 function configured(env,provider,ring){
   if(!ring)return false;
   try{storageOAuthConfig(env,provider);return true;}catch{return false;}
@@ -63,7 +49,7 @@ export async function storageAuthorizationRequest(request,env,{
     const session=await getSession();
     if(!validSession(session))return callback?redirect(provider,'sign_in_required'):error(401,'sign_in_required');
     if(!await productAccess(session.user.id))return callback?redirect(provider,'failed'):json(ornaActivationRequired,403);
-    const ring=keyring(env);
+    const ring=storageKeyring(env);
     if(path===base+'/connections')return json({
       can_authorize:await entitled(session.user.id),
       providers:providers.map(p=>({provider:p,configured:configured(env,p,ring)})),

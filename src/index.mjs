@@ -1,3 +1,4 @@
+import {preparePdfProviderSelection} from './products/orna/pdf-provider-selection.mjs';
 import {storageAuthPath,storageAuthorizationRequest} from './products/orna/storage-auth-api.mjs';
 import {ornaProductAccessAllowed,ornaActivationRequired} from './products/orna/membership.mjs';
 import {exportPath,allowExportAttempt,beginExport,exportPage} from './products/orna/cloud-export.mjs';
@@ -56,7 +57,7 @@ async function settingsRequest(request,env,userId,requireVersion=false){
   const canStart=allowed;
   const view=(settings,current=access)=>({...settings,...reader,reader_entitled_until:readerUntil,
     providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||capabilities.cloud_sync&&current.allowed)})),
-    pdf_storage_providers:settings.pdf_storage_providers.map(provider=>({...provider,available:provider.available&&capabilities.cloud_sync&&current.allowed})),
+    pdf_storage_providers:settings.pdf_storage_providers.map(provider=>({...provider,implemented:provider.available,available:provider.available&&capabilities.cloud_sync&&current.allowed&&(provider.provider==='orna_cloud'||billing.effective_plan==='pro')})),
     sync_mode:current.allowed?settings.sync_mode:'off',
     store_online_pdfs:current.allowed&&settings.store_online_pdfs&&capabilities.online_pdf_storage,
     sync_local_pdfs:current.allowed&&settings.sync_local_pdfs&&capabilities.local_pdf_storage,
@@ -76,9 +77,16 @@ async function settingsRequest(request,env,userId,requireVersion=false){
     return error(403,'cloud_sync_not_entitled');
   if(input.sync_mode==='orna_cloud'&&input.sync_local_pdfs===true&&!capabilities.local_pdf_storage)
     return error(403,'pdf_storage_not_entitled');
-  let saved;
-  try{saved=await setSettings(env.AUTH_DB,userId,input,Date.now());}
-  catch(e){if(e.message?.includes('clear_in_progress'))return error(409,'clear_in_progress');throw e;}
+  let saved,proof=null;
+  try{
+    if(input.pdf_storage_provider)proof=await preparePdfProviderSelection(env.AUTH_DB,env,userId,input.pdf_storage_provider,billing.effective_plan);
+    saved=await setSettings(env.AUTH_DB,userId,input,Date.now(),proof);
+  }catch(e){
+    if(e.message?.includes('clear_in_progress'))return error(409,'clear_in_progress');
+    if(e.message==='pdf_storage_not_entitled')return error(403,e.message);
+    if(['pdf_provider_authorization_required','pdf_provider_unavailable','pdf_provider_busy'].includes(e.message))return error(409,e.message);
+    throw e;
+  }
   return saved?json(view(saved,await cloudAccess(env.AUTH_DB,userId))):error(409,'sync_mode_confirmation_required');
 }
 // A successful browser challenge is not sufficient: fail closed on any
