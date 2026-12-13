@@ -67,3 +67,13 @@ test('Reader uses its own navigation label, not the reading-status translation',
   for(const name of ['阅读器','閱讀器','リーダー'])assert.ok(catalog.includes('"Reader": "'+name+'"'));
   for(const name of ['阅读中','閱讀中','読書中'])assert.ok(catalog.includes('"Reading": "'+name+'"'));
 });
+
+test('Reader uses the shared locked entitlement hint and a distinct brand-color info control',async()=>{
+  const html=await read('public/console/orna/reading/index.html');
+  assert.match(html,/<span id="reader-entitlement" class="entitlement-hint" hidden><svg[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span>Plus \/ Pro exclusive<\/span><\/span>/);
+  assert.match(html,/id="reader-info"[^>]*><svg width="20" height="20"[^>]*stroke-width="2"/);
+  const css=await read('public/assets/account.css');
+  assert.match(css,/\.reader-info\{[^}]*width:28px[^}]*height:28px[^}]*color:var\(--accent\)/);
+  const js=await read('public/assets/orna-reader-settings.js');
+  assert.match(js,/entitlement\.hidden=eligible!==false/);
+});

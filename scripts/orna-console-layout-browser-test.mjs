@@ -257,6 +257,7 @@ export async function testConsoleLayout(browser,url){
     await page.setViewportSize({width:1440,height:900});
     await page.goto(url+'/console/orna/reading/');
     await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
+    assert.equal(await page.locator('#reader-entitlement').isVisible(),false);
     for(const [locale,title] of [['en','Reader'],['zh-CN','阅读器'],['zh-TW','閱讀器'],['ja','リーダー']]){
       await page.evaluate(value=>SwordLabI18n.setPreference(value),locale);
       await page.waitForFunction(value=>document.querySelector('h1').textContent.trim()===value,title);
@@ -269,6 +270,13 @@ export async function testConsoleLayout(browser,url){
         await page.setViewportSize({width,height:900});
         const card=page.locator('.settings-card'),info=page.locator('#reader-info'),hint=page.locator('#reader-hint');
         const before=await card.boundingBox();
+        const iconStyle=await info.evaluate(el=>{
+          const icon=el.querySelector('svg'),style=getComputedStyle(el),rgb=value=>value.match(/[0-9.]+/g).slice(0,3).map(Number);
+          const lum=values=>values.map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+          const a=lum(rgb(style.color)),b=lum(rgb(getComputedStyle(el.closest('.settings-card')).backgroundColor));
+          return {width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height,icon:icon.getBoundingClientRect().width,contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+        });
+        assert.ok(iconStyle.width>=28&&iconStyle.height>=28&&iconStyle.icon>=20&&iconStyle.contrast>=3,JSON.stringify(iconStyle));
         await info.click();
         await page.waitForFunction(()=>document.getElementById('reader-info').getAttribute('aria-expanded')==='true');
         assert.ok(await hint.isVisible());
@@ -286,6 +294,16 @@ export async function testConsoleLayout(browser,url){
     await page.locator('#reader-enabled').check();
     await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
     assert.equal(readerEnabled,true);
+    assert.equal(await page.locator('#reader-entitlement').isVisible(),false);
+    plan='pro';
+    await page.reload();
+    await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
+    assert.equal(await page.locator('#reader-entitlement').isVisible(),false);
+    plan='free';
+    await page.reload();
+    await page.locator('#reader-entitlement').waitFor({state:'visible'});
+    assert.ok(await page.locator('#reader-enabled').isDisabled());
+    assert.ok(await page.locator('#reader-entitlement svg').isVisible());
     assert.deepEqual(errors,[]);
   }finally{await page.close();}
 }
