@@ -11,7 +11,7 @@ const key=n=>String(n).padStart(43,'0');
 async function fixture(){
   const db=new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys=ON');
-  for(const name of ['0001_auth','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0011_orna_pdf_metadata','0017_orna_progress_operation_time','0019_orna_library_field_times','0028_orna_pdf_upload_reservations','0041_orna_cloud_export','0042_orna_cloud_reset'])db.exec(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8'));
+  for(const name of ['0001_auth','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0045_orna_pdf_provider_settings','0011_orna_pdf_metadata','0017_orna_progress_operation_time','0019_orna_library_field_times','0028_orna_pdf_upload_reservations','0041_orna_cloud_export','0042_orna_cloud_reset'])db.exec(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8'));
   for(const id of ['a','b','empty']){
     db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,1,1)').run(id,id,id+'@test.invalid');
     if(id!=='empty'){
@@ -164,7 +164,7 @@ test('Miniflare D1 executes the additive migration and transactional clear engin
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'clear-engine'},compatibilityDate:'2026-11-28'}));
   try{
     const db=await mf.getD1Database('AUTH_DB');
-    for(const name of ['0001_auth','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0011_orna_pdf_metadata','0017_orna_progress_operation_time','0019_orna_library_field_times','0028_orna_pdf_upload_reservations','0041_orna_cloud_export','0042_orna_cloud_reset']){
+    for(const name of ['0001_auth','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0045_orna_pdf_provider_settings','0011_orna_pdf_metadata','0017_orna_progress_operation_time','0019_orna_library_field_times','0028_orna_pdf_upload_reservations','0041_orna_cloud_export','0042_orna_cloud_reset']){
       const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }

@@ -14,7 +14,7 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},r2Buckets:['ORNA_STORAGE'],compatibilityDate:'2026-10-26'}));
   try{
     const db=await mf.getD1Database('AUTH_DB'),bucket=await mf.getR2Bucket('ORNA_STORAGE');
-    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0043_orna_reader_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0021_orna_cloud_retention','0034_orna_cloud_datasets','0035_orna_retention_deadline','0023_orna_paddle_live_management','0025_orna_admin_grants','0028_orna_pdf_upload_reservations','0029_orna_online_leases']){
+    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0043_orna_reader_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0045_orna_pdf_provider_settings','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0021_orna_cloud_retention','0034_orna_cloud_datasets','0035_orna_retention_deadline','0023_orna_paddle_live_management','0025_orna_admin_grants','0028_orna_pdf_upload_reservations','0029_orna_online_leases']){
       const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -40,6 +40,15 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     assert.equal((await put(pdf,'b')).status,403);
     assert.equal((await put('not PDF')).status,400);
     assert.deepEqual(await (await request(path)).json(),{status:'missing'});
+    // A non-R2 preference cannot fall back to R2 for a missing PDF.
+    await db.prepare("UPDATE orna_settings SET pdf_storage_provider='dropbox' WHERE user_id='a'").run();
+    const unavailable=await request(path+'/upload-start','POST','{}','a',{'content-type':'application/json'});
+    assert.equal(unavailable.status,409);
+    assert.equal((await unavailable.json()).error,'pdf_provider_unavailable');
+    assert.equal((await put(pdf)).status,409);
+    assert.equal((await bucket.list({prefix:'a/'})).objects.length,0);
+    await db.prepare("UPDATE orna_settings SET pdf_storage_provider='orna_cloud' WHERE user_id='a'").run();
+
     await db.prepare(`UPDATE orna_settings SET ${flag}=0 WHERE user_id='a'`).run();
     const meta=(body,who='a')=>request('pdf-metadata/'+key,'POST',JSON.stringify(body),who,{'content-type':'application/json'});
     const jpeg=Buffer.from([255,216,255,224,0,4,255,217]);
@@ -98,6 +107,13 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     assert.deepEqual(await usage(),{storage_bytes:Buffer.byteLength(pdf)});
     assert.equal((await control('upload-abort',{session})).status,200);
     assert.equal(await (await request(path+'/content')).text(),pdf);
+    // Changing the default never relocates an existing R2 PDF.
+    await db.prepare("UPDATE orna_settings SET pdf_storage_provider='google_drive' WHERE user_id='a'").run();
+    assert.equal(await (await request(path+'/content')).text(),pdf);
+    assert.deepEqual(await (await request(path)).json(),{status:'stored'});
+    assert.equal((await db.prepare("SELECT provider FROM orna_pdf_locations WHERE user_id='a' AND record_key=?").bind(key).first()).provider,'orna_cloud');
+    await db.prepare("UPDATE orna_settings SET pdf_storage_provider='orna_cloud' WHERE user_id='a'").run();
+
 
     assert.deepEqual(await (await put(pdf)).json(),{status:'stored'});
     assert.deepEqual(await (await put(pdf)).json(),{status:'stored'});
