@@ -123,3 +123,14 @@ test('published Pricing initializes public Retain without changing checkout or i
   assert.doesNotMatch(await (await get('',{PADDLE_LIVE_CLIENT_TOKEN:token})).text(),/Paddle\.Initialize|live_fixture/);
  }
 });
+
+test('subscription page groups plan and billing details and offers a three-plan chooser without a normal refresh button',async()=>{
+ const html=liveBillingPage(subscription,await readFile(new URL('../public/console/orna/subscription/index.html',import.meta.url),'utf8'),{checkout:true});
+ assert.match(html,/<h2 class="subscription-section-title"[^>]*>Current plan<\/h2>/);
+ assert.match(html,/<h2 class="subscription-section-title"[^>]*>Billing and payment<\/h2>/);
+ assert.match(html,/<button id="billing-change"[^>]*>Change plan<\/button>/);
+ assert.match(html,/<dialog id="billing-plan-dialog"/);
+ for(const plan of ['free','plus','pro'])assert.match(html,new RegExp('name="target_plan" value="'+plan+'"'));
+ assert.match(html,/<button id="billing-sync"[^>]*hidden>Recheck status<\/button>/);
+ assert.doesNotMatch(html,/id="billing-cancel"|settings-description|settings-breadcrumb/);
+});
