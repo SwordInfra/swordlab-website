@@ -16,33 +16,76 @@ async function request(body){
   if(!res.ok){const e=Error('Device request failed');e.status=res.status;throw e;}
   return res.json();
 }
+// Platform is known, but the actual computer form factor is not.
+function deviceIcon(platform){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  for(const [key,value] of Object.entries({viewBox:'0 0 24 24','aria-hidden':'true',fill:'none',stroke:'currentColor','stroke-width':'1.6','stroke-linecap':'round','stroke-linejoin':'round'}))svg.setAttribute(key,value);
+  const rect=document.createElementNS(svg.namespaceURI,'rect');
+  for(const [key,value] of Object.entries({x:'3',y:'3',width:'18',height:'13',rx:'2'}))rect.setAttribute(key,value);
+  const stand=document.createElementNS(svg.namespaceURI,'path');
+  stand.setAttribute('d',platform==='mac'?'M3 19h18l1 2H2z':'M12 16v4m-5 0h10');svg.append(rect,stand);return svg;
+}
+function updateTimes(){
+  const now=Date.now();
+  for(const el of list.querySelectorAll('time[data-timestamp]')){
+    const timestamp=Number(el.dataset.timestamp),absolute=date(timestamp);
+    el.title=absolute;
+    if(el.dataset.relative==='true'){
+      const seconds=Math.max(0,Math.floor((now-timestamp)/1000));
+      if(seconds<60)el.textContent=globalThis.SwordLabI18n?.t('Just now')||'Just now';
+      else{
+        const [unit,divisor]=seconds<3600?['minute',60]:seconds<86400?['hour',3600]:['day',86400];
+        el.textContent=new Intl.RelativeTimeFormat(locale(),{numeric:'always'}).format(-Math.floor(seconds/divisor),unit);
+      }
+      el.setAttribute('aria-label',absolute);
+    }else el.textContent=absolute;
+  }
+}
+function timeElement(timestamp,relative=false){
+  const el=element('time');
+  if(Number.isFinite(timestamp)&&Number.isFinite(new Date(timestamp).getTime())){
+    el.dateTime=new Date(timestamp).toISOString();el.dataset.timestamp=String(timestamp);el.dataset.relative=String(relative);
+  }else el.textContent='—';
+  return el;
+}
 function render(data){
   current=data;
   $('device-content').hidden=false;
-  setCopy($('device-count'),'{0} / {1}',data.online,data.limit);
-  $('device-plan').textContent={free:'Free',plus:'Plus',pro:'Pro'}[data.plan]||'';
-  $('device-progress').classList.toggle('quota-full',data.online>=data.limit);$('device-capacity').classList.toggle('quota-full',data.online>=data.limit);
+  $('device-online').textContent=String(data.online);
+  $('device-limit').textContent='/ '+data.limit;
+  $('device-plan').dataset.plan=data.plan;
+  $('device-plan').textContent={free:'Orna Free',plus:'Orna Plus',pro:'Orna Pro'}[data.plan]||'';
+  const full=data.online>=data.limit;
+  for(const id of ['device-progress','device-capacity','device-count'])$(id).classList.toggle('quota-full',full);
   $('device-progress').max=data.limit;$('device-progress').value=Math.min(data.online,data.limit);
-  if(data.online>=data.limit)setCopy($('device-capacity'),data.online>data.limit?'Above device limit':'Device limit reached');
+  if(full)setCopy($('device-capacity'),data.online>data.limit?'Above device limit':'Device limit reached');
   else setCopy($('device-capacity'),'{0} available slots',data.limit-data.online);
+  $('device-limit-note').hidden=!full;
+  if(full)setCopy($('device-limit-note'),data.online===data.limit?'Remove a device to sign in on another device.':'Remove enough devices to free a slot before signing in on another device.');
   list.replaceChildren();
   if(!data.devices.length){list.append(element('p','device-empty','No online devices'));return;}
   for(const device of data.devices){
     const row=element('article','device-row'),symbol=element('span','device-icon');
-    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
-    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.6');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');
-    const rect=document.createElementNS(svg.namespaceURI,'rect');rect.setAttribute('x','3');rect.setAttribute('y','3');rect.setAttribute('width','18');rect.setAttribute('height','13');rect.setAttribute('rx','2');
-    const stand=document.createElementNS(svg.namespaceURI,'path');stand.setAttribute('d',device.platform==='mac'?'M3 19h18l1 2H2z':'M12 16v4m-5 0h10');svg.append(rect,stand);symbol.append(svg);
+    symbol.append(deviceIcon(device.platform));
     const info=element('div','device-info'),heading=element('h3');
     setCopy(heading,'{0} · {1}',names[device.browser]||'Browser',systems[device.platform]||'Unknown');
     const ip=element('p','device-ip');setCopy(ip,'IP: {0}',device.ip||'—');
-    const login=element('p','device-meta'),active=element('p','device-meta');
-    setCopy(login,'Signed in: {0}',date(device.created_at));setCopy(active,'Last active: {0}',date(device.last_active_at));
-    info.append(heading,ip,login,active);
+    const login=element('p','device-meta device-login');
+    login.append(element('span',null,'Sign-in time'),document.createTextNode(' · '),timeElement(device.created_at));
+    const active=element('div','device-active');
+    active.append(element('span',null,'Last active'),timeElement(device.last_active_at,true));
+    info.append(heading,ip,login);
     const remove=element('button','secondary device-remove','Remove');remove.type='button';remove.disabled=busy;
-    remove.onclick=()=>{selected=device;setCopy($('device-dialog-name'),'{0} · {1} · {2}',names[device.browser]||'Browser',systems[device.platform]||'Unknown',device.ip||'—');dialog.showModal();$('device-cancel').focus();};
-    row.append(symbol,info,remove);list.append(row);
+    remove.onclick=()=>{
+      selected=device;
+      $('device-dialog-icon').replaceChildren(deviceIcon(device.platform));
+      setCopy($('device-dialog-name'),'{0} · {1}',names[device.browser]||'Browser',systems[device.platform]||'Unknown');
+      setCopy($('device-dialog-ip'),'IP: {0}',device.ip||'—');
+      dialog.showModal();$('device-cancel').focus();
+    };
+    row.append(symbol,info,active,remove);list.append(row);
   }
+  updateTimes();
 }
 async function load(){
   if(busy)return;busy=true;$('device-retry').hidden=true;
@@ -61,6 +104,7 @@ $('device-confirm').onclick=async()=>{
   finally{busy=false;$('device-confirm').disabled=false;$('device-cancel').disabled=false;}
   await load();
 };
+new MutationObserver(updateTimes).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
 await load();
 setInterval(()=>{if(!document.hidden&&!dialog.open)void load();},15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!dialog.open)void load();});

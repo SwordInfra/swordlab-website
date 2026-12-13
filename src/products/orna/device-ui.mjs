@@ -4,17 +4,19 @@ const panel=`<section class="billing-subscription" aria-label="Devices" data-onl
   <p id="device-message" role="status" aria-live="polite">Loading devices…</p>
   <button class="secondary" id="device-retry" type="button" hidden>Retry</button>
   <div id="device-content" hidden>
-    <section class="settings-card"><div class="device-summary"><div><span>Online devices</span><strong id="device-count"></strong></div><span class="device-plan" id="device-plan"></span></div>
-    <div class="billing-usage device-usage"><progress id="device-progress" aria-label="Online devices" max="1" value="0"></progress><p id="device-capacity"></p></div>
+    <section class="settings-card device-card" aria-labelledby="device-usage-title">
+      <div class="device-summary"><h2 id="device-usage-title">Device usage</h2><span id="device-plan" class="device-plan cloud-plan-badge"></span></div>
+      <div class="device-usage-summary"><strong id="device-count"><span id="device-online"></span> <span class="device-limit" id="device-limit"></span></strong><p id="device-capacity"></p></div>
+      <div class="billing-usage device-usage"><progress id="device-progress" aria-label="Online devices" max="1" value="0"></progress></div>
+      <p id="device-limit-note" class="device-note" hidden></p>
     </section>
-    <section class="settings-card" aria-labelledby="device-list-title"><h2 id="device-list-title">My devices</h2><div id="device-list" class="device-list"></div>
-    <p class="device-note">Removing a device signs it out without deleting its local reading data.</p></section>
+    <section class="settings-card device-card" aria-labelledby="device-list-title"><h2 id="device-list-title">Device list</h2><div id="device-list" class="device-list"></div></section>
   </div>
 </section>
 <dialog id="device-dialog" class="billing-dialog" aria-labelledby="device-dialog-title">
   <h2 id="device-dialog-title">Remove device?</h2>
-  <p id="device-dialog-name"></p><p>Removing a device signs it out without deleting its local reading data.</p>
-  <div class="billing-actions"><button class="secondary" id="device-cancel" type="button">Cancel</button><button class="secondary device-confirm-remove" id="device-confirm" type="button">Remove</button></div>
+  <div id="device-dialog-summary" class="device-dialog-summary"><span id="device-dialog-icon" class="device-icon"></span><div><strong id="device-dialog-name"></strong><p id="device-dialog-ip"></p></div></div><p>Removing a device signs it out without deleting its local reading data.</p>
+  <div class="billing-actions"><button class="secondary" id="device-cancel" type="button">Cancel</button><button class="secondary device-confirm-remove" id="device-confirm" type="button">Remove device</button></div>
 </dialog>`;
 export async function deviceManagementAsset(request,env){
   const url=new URL(request.url);

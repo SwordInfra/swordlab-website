@@ -19,3 +19,18 @@ test('device console is enabled independently from checkout and uses existing se
  assert.match(js,/device\.ip/);
  assert.doesNotMatch(js,/\.innerHTML\s*=/);
 });
+
+test('device overview and removal dialog have distinct visual roles and no duplicated warning',async()=>{
+ const on=await worker.fetch(new Request('https://swordlab.dev'+path),{ASSETS:assets,AUTH_DB:{},BETTER_AUTH_SECRET:'s'.repeat(48)}, {});
+ const html=await on.text();
+ assert.match(html,/<h2 id="device-usage-title">Device usage<\/h2>/);
+ assert.match(html,/id="device-plan" class="device-plan cloud-plan-badge"/);
+ assert.match(html,/id="device-dialog-summary"/);
+ assert.equal((html.match(/Removing a device signs it out without deleting its local reading data\./g)||[]).length,1);
+ const css=await readFile(new URL('../public/assets/orna-billing.css',import.meta.url),'utf8');
+ assert.match(css,/\.device-remove\{[^}]*color:var\(--accent\)/);
+ assert.match(css,/\.device-confirm-remove\{[^}]*background:/);
+ const js=await readFile(new URL('../public/assets/orna-devices.js',import.meta.url),'utf8');
+ assert.match(js,/Intl\.RelativeTimeFormat/);
+ assert.match(js,/device-active/);
+});

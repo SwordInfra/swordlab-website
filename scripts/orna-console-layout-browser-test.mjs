@@ -6,6 +6,11 @@ export async function testConsoleLayout(browser,url){
   const page=await browser.newPage({locale:'zh-CN',viewport:{width:1440,height:900}});
   let plan='plus',usageFailure=false,full=false,retained=true,above=false,onlineEnabled=false;
   const errors=[];
+  let deviceFixture=null;
+  const removed=[];
+  const now=Date.now();
+  const sampleDevices=Array.from({length:10},(_,i)=>({id:'device-'+i,browser:'edge',platform:i%2?'windows':'mac',ip:i===1?'2001:db8:1234:5678:abcd:ef01:2345:6789':'192.0.2.'+(10+i),created_at:now-(i+1)*86400000,last_active_at:now-i*65000}));
+
   const capabilities=()=>({cloud_sync:plan!=='free',local_pdf_storage:plan==='pro',online_pdf_storage:plan!=='free'});
   const usage=()=>({effective_plan:plan,storage_bytes:plan==='free'?(retained?220000000:0):above?23e9:full?20e9:3.6e9,synced_records:plan==='free'?(retained?8:0):above?1200:full?1000:128,
     limits:{storage_bytes:plan==='free'?0:plan==='plus'?20e9:100e9,synced_records:plan==='free'?0:plan==='plus'?1000:null},
@@ -17,7 +22,14 @@ export async function testConsoleLayout(browser,url){
       if(path==='/api/auth/get-session')return route.fulfill({json:{user:{id:'reader',name:'Reader',emailVerified:true}}});
       if(path.endsWith('/billing/v1/cloud-usage'))return route.fulfill(usageFailure?{status:503,json:{}}:{json:usage()});
       if(path.endsWith('/orna/settings'))return route.fulfill({json:{sync_mode:plan==='free'?'off':'orna_cloud',sync_local_pdfs:false,store_online_pdfs:onlineEnabled,online_pdf_preference:'source',updated_at:100,capabilities:capabilities(),providers:[{mode:'off',available:true},{mode:'orna_cloud',available:plan!=='free'}]}});
-      if(path.endsWith('/orna/devices'))return route.fulfill({json:{plan,online:above?5:3,limit:3,devices:[]}});
+      if(path.endsWith('/orna/devices')){
+        if(route.request().method()==='POST'){
+          const {device_id}=route.request().postDataJSON();removed.push(device_id);
+          deviceFixture.devices=deviceFixture.devices.filter(d=>d.id!==device_id);deviceFixture.online=deviceFixture.devices.length;
+          return route.fulfill({json:{ok:true}});
+        }
+        return route.fulfill({json:deviceFixture??{plan,online:above?5:3,limit:3,devices:[]}});
+      }
       return route.fulfill({status:404,json:{}});
     });
     const env={ORNA_COMMERCIALIZATION_ENABLED:'true',BETTER_AUTH_SECRET:'fixture-only-test-secret-at-least-32-bytes',AUTH_DB:{},ASSETS:{fetch:async request=>new Response(await readFile(new URL('../public'+new URL(request.url).pathname+'index.html',import.meta.url),'utf8'),{headers:{'Content-Type':'text/html'}})}};
@@ -178,6 +190,59 @@ export async function testConsoleLayout(browser,url){
     assert.deepEqual(await page.locator('#device-progress').evaluate(el=>({max:el.max,value:el.value})),{max:3,value:3});
     assert.match(await page.locator('#device-count').innerText(),/5 \/ 3/);
     assert.equal(await page.locator('#device-capacity').innerText(),await page.evaluate(()=>SwordLabI18n.t('Above device limit')));
+    assert.ok(await page.locator('#device-limit-note').isVisible());
+    assert.match(await page.locator('#device-limit-note').innerText(),/足够/);
+    for(const device of sampleDevices)device.last_active_at=Date.now()-Number(device.id.split('-')[1])*65000;
+    for(const [fixturePlan,limit,count] of [['pro',10,2],['plus',3,3],['free',1,1],['pro',10,0]]){
+      deviceFixture={plan:fixturePlan,limit,online:count,devices:sampleDevices.slice(0,count)};
+      await page.reload();await page.locator('#device-content').waitFor();
+      assert.equal(await page.locator('#device-plan').innerText(),'Orna '+fixturePlan[0].toUpperCase()+fixturePlan.slice(1));
+      assert.equal(await page.locator('#device-plan').getAttribute('data-plan'),fixturePlan);
+      assert.equal(await page.locator('#device-limit-note').isVisible(),count>=limit);
+      assert.equal(await page.locator('.device-row').count(),count);
+      for(const theme of ['dark','light']){
+        await page.emulateMedia({colorScheme:theme});
+        await page.waitForFunction(value=>document.documentElement.dataset.theme===value,theme);
+        for(const width of [1440,375,320]){
+          await page.setViewportSize({width,height:900});
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'devices overflow '+fixturePlan+' '+theme+' '+width);
+          assert.ok(await page.locator('#device-plan').evaluate((el,plan)=>(getComputedStyle(el,'::before').content!=='none')===(plan!=='free'),fixturePlan));
+          if(count){
+            await page.waitForFunction(()=>{
+              const buttons=[...document.querySelectorAll('.device-remove')],accent=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+              const probe=document.createElement('span');probe.style.color=accent;document.body.append(probe);const expected=getComputedStyle(probe).color;probe.remove();
+              return buttons.every(b=>getComputedStyle(b).color===expected&&getComputedStyle(b).borderColor===expected&&Math.abs(b.getBoundingClientRect().right-buttons[0].getBoundingClientRect().right)<1);
+            });
+            assert.ok(await page.locator('.device-active time').first().getAttribute('title'));
+            assert.ok(await page.locator('.device-login time').first().getAttribute('datetime'));
+            if(width===1440&&fixturePlan==='pro')await page.screenshot({path:'artifacts/orna-devices-'+theme+'.png',fullPage:true});
+          }
+        }
+      }
+      if(count===0)assert.ok(await page.locator('.device-empty').isVisible());
+    }
+    sampleDevices[0].last_active_at=Date.now();
+    deviceFixture={plan:'pro',limit:10,online:2,devices:sampleDevices.slice(0,2)};
+    await page.setViewportSize({width:1440,height:900});
+    await page.reload();await page.locator('.device-remove').first().waitFor();
+    for(const locale of ['en','zh-CN','zh-TW','ja']){
+      await page.evaluate(value=>SwordLabI18n.setPreference(value),locale);
+      assert.equal(await page.locator('#device-usage-title').innerText(),await page.evaluate(()=>SwordLabI18n.t('Device usage')));
+      assert.equal(await page.locator('.device-active span').first().innerText(),await page.evaluate(()=>SwordLabI18n.t('Last active')));
+      assert.equal(await page.locator('.device-active time').first().innerText(),await page.evaluate(()=>SwordLabI18n.t('Just now')));
+    }
+    await page.evaluate(()=>SwordLabI18n.setPreference('zh-CN'));
+    await page.locator('.device-remove').first().click();await page.locator('#device-dialog[open]').waitFor();
+    assert.equal(await page.locator('#device-dialog-name').innerText(),'Microsoft Edge · macOS');
+    assert.equal(await page.locator('#device-dialog-ip').innerText(),await page.evaluate(()=>SwordLabI18n.t('IP: {0}','192.0.2.10')));
+    assert.equal(await page.locator('#device-confirm').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(169, 52, 77)');
+    assert.equal(await page.locator('#device-dialog').getByText(await page.evaluate(()=>SwordLabI18n.t('Removing a device signs it out without deleting its local reading data.')),{exact:true}).count(),1);
+    assert.equal(await page.locator('#device-list').getByText(await page.evaluate(()=>SwordLabI18n.t('Removing a device signs it out without deleting its local reading data.')),{exact:true}).count(),0);
+    await page.screenshot({path:'artifacts/orna-device-remove-dialog.png',fullPage:true});
+    await page.locator('#device-cancel').click();assert.equal(removed.length,0);
+    await page.locator('.device-remove').first().click();
+    await page.locator('#device-confirm').click();await page.waitForFunction(()=>document.querySelectorAll('.device-row').length===1);
+    assert.deepEqual(removed,['device-0']);assert.match(await page.locator('#device-count').innerText(),/1 \/ 10/);
     assert.deepEqual(errors,[]);
   }finally{await page.close();}
 }
