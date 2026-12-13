@@ -71,3 +71,19 @@ unknown historical size), `part_size_changed` (restart with a new upload
 session), `upload_reservation_required` (restart/re-sign missing parts),
 `upload_expired` (closed or expired candidate). Reading and metadata
 synchronization remain available within the account's plan.
+
+## Google Drive transport (first implementation slice, #277)
+
+The server-only `google-drive-pdf-provider.mjs` adapter implements the Drive v3 byte transfer primitives. It uses the existing `drive.file` OAuth grant, an owner-scoped connection marker, and a caller-supplied access-token/version fence. No new public HTTP route or provider selection is enabled by this slice.
+
+- Allocate stable Drive IDs using `files.generateIds` and persist the intended ID before creating a visible Orna folder or PDF. Folder create conflicts are resolved by fetching the same ID and verifying its application-private connection/kind markers. Do not select arbitrary same-name folders or allocate a replacement ID following an ambiguous response.
+- Initiate a resumable upload with the intended file ID, folder ID and PDF size. The caller must persist the returned session URL privately (never pass it through the client API or logs). Only the fixed Google HTTPS upload endpoint is accepted; no redirect is followed. Each request transfers at most 8 MiB, with nonfinal chunks in 256 KiB multiples. The maximum file size remains 1 GiB.
+- Resume by querying the actual acknowledged offset with an empty PUT. HTTP 308 is incomplete; use its Range header rather than assuming the previous chunk was fully written. An expired session is distinct from a missing file. After ambiguous completion or expiry, inspect the original pre-generated ID before attempting another upload. A 409 create conflict is surfaced for reconciliation rather than creating a duplicate.
+- Validate the returned object's ID, connection marker, PDF MIME, size and version. Publication requires comparing the actual Drive SHA-256 with an independently verified source hash. If the checksum is absent, publication fails closed until the service implements a bounded verification fallback.
+- The adapter reads validated byte ranges using `files.get?alt=media`, with a metadata/version preflight, strict 206/Content-Range/length checks, no content encoding, bounded streaming and actual byte-count validation. The service still needs to pin a content revision or handle concurrent external modifications before end-to-end reader activation.
+- OAuth invalidity, quota exhaustion, permission denial, missing files, invalid ranges, rate limits and transient failures are separate sanitized errors. Access tokens are checked against the connection version immediately before and after each request. The service must independently fence the final D1 publication, entitlement, record generation and selected provider. A request already accepted may finish; no background transfer is started.
+- Explicit deletion is intentionally not implemented in this slice: third-party source-disposal policy remains subject to owner approval. Ordinary Orna record deletion, cloud clearing or account deletion must never invoke external deletion by default.
+
+Remaining #277 work: durable external locator and folder/session checkpoints; account-scoped adapter wiring; authenticated upload and streaming endpoints; independently computed source digest; retry and atomic publication; R2 quota isolation; real dedicated Google account acceptance and app registration. The provider remains disabled in the implementation registry.
+
+Official references: [Drive upload and resumable sessions](https://developers.google.com/workspace/drive/api/guides/manage-uploads), [Drive partial downloads](https://developers.google.com/workspace/drive/api/guides/manage-downloads), [Drive file metadata](https://developers.google.com/workspace/drive/api/reference/rest/v3/files).
