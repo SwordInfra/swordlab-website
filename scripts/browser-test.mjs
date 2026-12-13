@@ -1,3 +1,4 @@
+import {testAuthorizationManagement} from './orna-authorization-browser-test.mjs';
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
@@ -781,6 +782,7 @@ try {
   await testLiveBilling(browser,url);
   await testBillingStateMatrix(browser,url);
   await testConsoleLayout(browser,url);
+  await testAuthorizationManagement(browser,url);
   await testCloudExport(browser,url);
   await testCrxWizard(browser,url);
   await testCrxAdmission(browser,url);
