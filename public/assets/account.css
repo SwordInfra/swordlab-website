@@ -68,9 +68,18 @@
 .settings-card{background:var(--surface);border:1px solid var(--line-strong);border-radius:12px;padding:22px;margin-bottom:18px}
 .settings-card h2{font-size:16px;margin:0 0 4px}
 .settings-hint{font-size:12px;color:var(--muted);margin:0 0 14px}
+#sync-panel>h1{margin-bottom:24px}
 .sync-panel fieldset{border:0;padding:0;margin:0;display:grid;grid-template-columns:minmax(0,1fr);gap:9px;min-width:0}
-.sync-panel .sync-option{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--line-strong);border-radius:8px;cursor:pointer;min-width:0}
-.sync-option:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+#sync-options{gap:4px}
+.sync-panel .sync-option{display:grid;grid-template-columns:26px minmax(0,1fr) auto 16px;grid-template-areas:"icon copy status control";align-items:center;column-gap:12px;row-gap:4px;padding:12px;border:0;border-radius:8px;cursor:pointer;min-width:0;transition:background .15s}
+.sync-option>img,.sync-option>svg{grid-area:icon}
+.sync-option>span:first-of-type{grid-area:copy;min-width:0;overflow-wrap:anywhere}
+.sync-option>.entitlement-label,.sync-option>.sync-planned{grid-area:status}
+.sync-option>input{grid-area:control}
+.sync-option:not(:has(input:disabled)):hover{background:var(--accent-soft)}
+.sync-option:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+.sync-option.planned input{visibility:hidden}
+.sync-option:has(input:checked){background:var(--accent-soft)}
 .sync-panel .sync-option input{width:16px;height:16px;margin:0;accent-color:var(--accent);flex:none}
 .sync-option img,.sync-option svg{flex:none}
 .sync-option strong,.sync-option small,.pdf-setting strong,.pdf-setting small{display:block}
@@ -94,7 +103,7 @@
 .settings-privacy svg{color:var(--accent);flex:none}
 #sync-message{font-size:13px;color:var(--muted)}
 #sync-retry{margin-top:12px}
-@media(max-width:600px){.orna-settings-layout{grid-template-columns:132px minmax(0,1fr);width:calc(100% - 24px)}.orna-settings-sidebar{padding:24px 9px 24px 0}.orna-settings-main{padding:24px 0 48px 12px}.orna-settings-heading{gap:7px}.orna-settings-heading img{width:30px;height:30px}.orna-settings-heading strong{font-size:16px}.orna-settings-heading small{font-size:10px}.settings-nav-item{font-size:12px;gap:6px;padding:9px 6px}.settings-nav-item svg,.settings-nav-item img{width:15px;height:15px}.settings-card{padding:12px}.sync-panel h1{font-size:25px}.sync-panel .sync-option{gap:7px;padding:9px;flex-wrap:wrap}.sync-option img,.sync-option svg{width:20px;height:20px}.sync-planned{margin-left:24px}.pdf-setting-icon{display:none}.pdf-setting{gap:8px}.pdf-setting strong{font-size:13px}}
+@media(max-width:600px){.orna-settings-layout{grid-template-columns:132px minmax(0,1fr);width:calc(100% - 24px)}.orna-settings-sidebar{padding:24px 9px 24px 0}.orna-settings-main{padding:24px 0 48px 12px}.orna-settings-heading{gap:7px}.orna-settings-heading img{width:30px;height:30px}.orna-settings-heading strong{font-size:16px}.orna-settings-heading small{font-size:10px}.settings-nav-item{font-size:12px;gap:6px;padding:9px 6px}.settings-nav-item svg,.settings-nav-item img{width:15px;height:15px}.settings-card{padding:12px}.sync-panel h1{font-size:25px}.sync-panel .sync-option{grid-template-columns:20px minmax(0,1fr) 16px;grid-template-areas:"icon copy control" ". status control";column-gap:7px;row-gap:3px;padding:9px}.sync-option:not(:has(.sync-planned,.entitlement-label:not([hidden]))){grid-template-areas:"icon copy control"}.sync-option>.entitlement-label,.sync-option>.sync-planned{justify-self:start;margin-left:0;white-space:normal;max-width:100%;overflow-wrap:anywhere}.sync-option img,.sync-option svg{width:20px;height:20px}.sync-planned{margin-left:0;text-align:left}.pdf-setting-icon{display:none}.pdf-setting{gap:8px}.pdf-setting strong{font-size:13px}}
 @media(max-width:360px){.orna-settings-layout{grid-template-columns:105px minmax(0,1fr)}.orna-settings-heading img{display:none}.settings-nav-item{font-size:11px}.settings-nav-item svg,.settings-nav-item img{display:none}.settings-card{padding:10px}}
 
 

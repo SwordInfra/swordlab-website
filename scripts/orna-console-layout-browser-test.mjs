@@ -24,6 +24,21 @@ export async function testConsoleLayout(browser,url){
       const response=await worker.fetch(new Request('https://swordlab.dev/console/orna/devices/'),env,{});
       return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
     });
+    const checkSyncLayout=async(expectedPlan)=>{
+      assert.equal(await page.locator('#sync-panel .settings-description,.sync-settings-divider').count(),0);
+      assert.deepEqual(await page.locator('#sync-panel .settings-card h2').allTextContents(),['云端用量','同步模式','PDF 设置']);
+      assert.equal(await page.locator('#cloud-plan').innerText(),'Orna '+expectedPlan);
+      assert.ok(await page.locator('#cloud-plan').evaluate(el=>{
+        const style=getComputedStyle(el),mark=getComputedStyle(el,'::before');
+        return style.color===(document.documentElement.dataset.theme==='light'?'rgb(134, 89, 11)':'rgb(239, 198, 111)')&&mark.maskImage!=='none'&&mark.width==='15px';
+      }));
+      assert.ok(await page.locator('#sync-options .sync-option').evaluateAll(rows=>rows.every(row=>{
+        const input=row.querySelector('input'),copy=row.querySelector('span'),rect=row.getBoundingClientRect(),control=input.getBoundingClientRect();
+        return getComputedStyle(row).borderTopWidth==='0px'&&control.left>=copy.getBoundingClientRect().right-1&&control.right<=rect.right+1&&(!input.checked||getComputedStyle(row).backgroundColor!=='rgba(0, 0, 0, 0)');
+      })));
+      assert.equal(await page.locator('#sync-options input:checked').count(),1);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    };
     for(const theme of ['dark','light']){
       await page.emulateMedia({colorScheme:theme});
       for(const width of [1440,375]){
@@ -31,6 +46,7 @@ export async function testConsoleLayout(browser,url){
         plan='plus';full=false;
         await page.goto(url+'/console/orna/');
         await page.locator('#cloud-usage-metrics').waitFor();
+        await checkSyncLayout('Plus');
         assert.equal(await page.locator('#cloud-usage-title').innerText(),'云端用量');
         assert.equal(await page.locator('#local-pdf-entitlement').innerText(),'Pro 专享');
         assert.ok(await page.locator('#local-pdf-entitlement').isVisible());
@@ -63,12 +79,19 @@ export async function testConsoleLayout(browser,url){
     assert.ok(await page.locator('input[name=sync_local_pdfs]').isEnabled());
     assert.ok(await page.locator('input[name=store_online_pdfs]').isEnabled());
     assert.equal(await page.locator('#online-pdf-entitlement').isVisible(),false);
+    for(const theme of ['dark','light']){
+      await page.emulateMedia({colorScheme:theme});
+      await page.reload();await page.locator('#cloud-usage-metrics').waitFor();
+      await checkSyncLayout('Pro');
+      await page.screenshot({path:'artifacts/orna-cloud-pro-'+theme+'.png',fullPage:true});
+    }
     plan='free';
     for(const theme of ['dark','light']){
       await page.emulateMedia({colorScheme:theme});
       for(const width of [1440,375,320]){
         await page.setViewportSize({width,height:900});
         await page.reload();await page.locator('#cloud-retained').waitFor();
+        await checkSyncLayout('Free');
         assert.ok(await page.locator('#cloud-usage-metrics').isVisible());
         assert.ok(await page.locator('#cloud-entitlement').isVisible());
         assert.ok(await page.locator('#cloud-retained-note').isVisible());
