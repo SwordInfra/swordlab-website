@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {runInNewContext} from 'node:vm';
 
 const read=path=>readFile(new URL('../public/'+path,import.meta.url),'utf8');
 test('public pricing defaults to unavailable purchases; install and console are permanent features',async()=>{
   const html=await read('products/orna/pricing/index.html');
-  for(const value of ['Free','$0','Plus','$5','Pro','$10','20 GB','100 GB','1,000','1 online device','3 online devices','10 online devices','Local PDF cloud storage'])assert.ok(html.includes(value),value);
+  for(const value of ['Free','$0','Plus','$5','Pro','$10','20 GB','100 GB','1,000','1 online device','3 online devices','10 online devices','Read local PDFs across devices'])assert.ok(html.includes(value),value);
   assert.match(html,/Library and PDF progress sync/);
   assert.doesNotMatch(html,/Local PDF progress sync|Library and online PDF progress sync/);
   assert.equal((html.match(/<button[^>]*disabled[^>]*>Temporarily unavailable<\/button>/g)||[]).length,2);
@@ -72,4 +73,18 @@ test('all Orna console destinations share aligned decorative navigation icons',a
       assert.match(svg,/stroke="#8050C4" stroke-width="2"/);
     }
   }
+});
+
+test('Pro highlights cross-device local PDF reading as a distinct benefit in every locale',async()=>{
+ const html=await read('products/orna/pricing/index.html');
+ const cards=[...html.matchAll(/<article class="billing-plan[^"]*">([\s\S]*?)<\/article>/g)].map(m=>m[1]);
+ assert.equal(cards.length,3);
+ for(const card of cards.slice(0,2))assert.doesNotMatch(card,/Read local PDFs across devices/);
+ assert.match(cards[2],/<li>Read local PDFs across devices<\/li>/);
+ assert.doesNotMatch(html,/Local PDF cloud storage/);
+ const context={};runInNewContext(await read('assets/site-i18n-catalog.js'),context);
+ for(const [locale,copy] of Object.entries({'zh-CN':'本地 PDF 跨设备阅读','zh-TW':'本機 PDF 跨裝置閱讀',ja:'ローカル PDF を複数のデバイスで読める'})){
+  assert.equal(context.SwordLabTranslations[locale]['Read local PDFs across devices'],copy);
+  assert.ok(!Object.hasOwn(context.SwordLabTranslations[locale],'Local PDF cloud storage'));
+ }
 });
