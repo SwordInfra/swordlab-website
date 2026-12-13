@@ -14,7 +14,7 @@ export async function testProductConsole(browser,url){
       try{
         page.on('pageerror',error=>errors.push(error.message));
         await page.route('**/api/auth/get-session',route=>route.fulfill({json:{user:{id:'reader',name:'Reader',email:'reader@example.test',emailVerified:true}}}));
-        await page.route('**/api/products/orna/admission/v1/config',route=>route.fulfill({status:404,json:{}}));
+        await page.route('**/api/products/orna/admission/v1/status',route=>route.fulfill({status:404,json:{}}));
         await page.route('**/api/products/orna/retain/v1/initialize',route=>route.fulfill({json:{initialize:null}}));
         for(const width of [1440,375,320]){
           await page.setViewportSize({width,height:900});
