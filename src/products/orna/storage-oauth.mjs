@@ -73,25 +73,43 @@ async function aesKey(keys,version,usage){
   if(raw.length!==32)throw Error('invalid_key');
   return crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,[usage]);
 }
+async function seal(keys,version,associatedData,token){
+  if(typeof token!=='string'||!token.length||encoder.encode(token).length>8192)throw Error('invalid_token');
+  const key=await aesKey(keys,version,'encrypt'),iv=random(12);
+  const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:associatedData,tagLength:128},key,encoder.encode(token));
+  return [version,base64url(iv),base64url(new Uint8Array(encrypted))].join('.');
+}
+async function unseal(keys,associatedData,envelope){
+  if(typeof envelope!=='string'||envelope.length>11000)throw Error('invalid_envelope');
+  const parts=envelope.split('.');
+  if(parts.length!==3)throw Error('invalid_envelope');
+  const [version,nonce,ciphertext]=parts;
+  const iv=decode(nonce,16),bytes=decode(ciphertext,10944);
+  if(iv.length!==12||bytes.length<17||bytes.length>8208)throw Error('invalid_envelope');
+  const key=await aesKey(keys,version,'decrypt');
+  return decoder.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:associatedData(version),tagLength:128},key,bytes));
+}
 export async function encryptRefreshToken(keys,version,binding,token){
-  try{
-    if(typeof token!=='string'||!token.length||encoder.encode(token).length>8192)throw Error('invalid_token');
-    const key=await aesKey(keys,version,'encrypt'),iv=random(12);
-    const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(binding,version),tagLength:128},key,encoder.encode(token));
-    return [version,base64url(iv),base64url(new Uint8Array(encrypted))].join('.');
-  }catch{throw Error('storage_credential_invalid');}
+  try{return await seal(keys,version,aad(binding,version),token);}
+  catch{throw Error('storage_credential_invalid');}
 }
 export async function decryptRefreshToken(keys,binding,envelope){
-  try{
-    if(typeof envelope!=='string'||envelope.length>11000)throw Error('invalid_envelope');
-    const parts=envelope.split('.');
-    if(parts.length!==3)throw Error('invalid_envelope');
-    const [version,nonce,ciphertext]=parts;
-    const iv=decode(nonce,16),bytes=decode(ciphertext,10944);
-    if(iv.length!==12||bytes.length<17||bytes.length>8208)throw Error('invalid_envelope');
-    const key=await aesKey(keys,version,'decrypt');
-    return decoder.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:aad(binding,version),tagLength:128},key,bytes));
-  }catch{throw Error('storage_credential_invalid');}
+  try{return await unseal(keys,version=>aad(binding,version),envelope);}
+  catch{throw Error('storage_credential_invalid');}
+}
+function uploadAad(binding,version){
+  const {userId,provider,connectionId,recordKey,uploadId}=binding??{};
+  if(!validProvider(provider)||typeof userId!=='string'||!userId.length||userId.length>1024||
+    !validRandom(connectionId)||!validRandom(recordKey)||typeof uploadId!=='string'||! /^[a-f0-9-]{36}$/.test(uploadId))throw Error('invalid_binding');
+  return encoder.encode(JSON.stringify(['orna-storage-upload-session-v1',version,userId,provider,connectionId,recordKey,uploadId]));
+}
+export async function encryptUploadSession(keys,version,binding,session){
+  try{return await seal(keys,version,uploadAad(binding,version),session);}
+  catch{throw Error('storage_session_invalid');}
+}
+export async function decryptUploadSession(keys,binding,envelope){
+  try{return await unseal(keys,version=>uploadAad(binding,version),envelope);}
+  catch{throw Error('storage_session_invalid');}
 }
 
 export function storageKeyring(env){
