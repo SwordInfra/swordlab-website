@@ -163,7 +163,7 @@ test('Drive service reserves durable target, reconciles remote offsets and publi
  try{
   const ring={keys:{v1:Buffer.alloc(32,9).toString('base64url')},version:'v1'};
   const calls=[];let offset=0,complete=false;
-  const file={id:'drive-file',version:'3',size:base.size,sha256:checksum};
+  const file={id:'drive-file',version:'3',revisionId:'revision-1',size:base.size,sha256:checksum};
   const adapter={allocateId:async()=>calls.includes('folder')?'drive-file':'folder-1',ensureFolder:async()=>{calls.push('folder');},startUpload:async()=>{calls.push('start');return {session:'private-session'};},queryUpload:async()=>complete?{status:'complete',file}:{status:'incomplete',offset},uploadChunk:async(s,start,bytes)=>{calls.push('chunk');assert.equal(start,offset);offset+=bytes.length;complete=offset===base.size;return complete?{status:'complete',file}:{status:'incomplete',offset};},stat:async()=>{throw Error('drive_object_missing');}};
   const service=createDriveUploadService({db,ring,adapter,clock:()=>now});
   const input={...base,targetKey:undefined};
@@ -224,7 +224,7 @@ test('expired Drive session reconciles existing target and never publishes a che
  try{
   const ring={keys:{v1:Buffer.alloc(32,9).toString('base64url')},version:'v1'};
   let folder=false,expired=false,exists=false,starts=0,chunks=0;
-  const file={id:'drive-file',version:'3',size:base.size,sha256:'b'.repeat(64)};
+  const file={id:'drive-file',version:'3',revisionId:'revision-1',size:base.size,sha256:'b'.repeat(64)};
   const adapter={allocateId:async()=>folder?'drive-file':'folder-1',ensureFolder:async()=>{folder=true;},
     stat:async()=>{if(exists)return file;throw Error('drive_object_missing');},
     startUpload:async()=>({session:'session-'+(++starts)}),
@@ -256,7 +256,7 @@ test('authenticated external upload HTTP contract bounds input and never accepts
   let remote=0,folder=false,offset=0;
   const data=new TextEncoder().encode('%PDF-1.7\nhello\n%%EOF');
   const hash=Buffer.from(await crypto.subtle.digest('SHA-256',data)).toString('hex');
-  const adapter={allocateId:async()=>{remote++;return folder?'drive-file':'folder-1';},ensureFolder:async()=>{folder=true;},stat:async()=>{throw Error('drive_object_missing');},startUpload:async()=>({session:'secret-session'}),uploadChunk:async(s,start,bytes)=>{remote++;offset+=bytes.length;return {status:'complete',file:{id:'drive-file',version:'3',size:offset,sha256:hash}};}};
+  const adapter={allocateId:async()=>{remote++;return folder?'drive-file':'folder-1';},ensureFolder:async()=>{folder=true;},stat:async()=>{throw Error('drive_object_missing');},startUpload:async()=>({session:'secret-session'}),uploadChunk:async(s,start,bytes)=>{remote++;offset+=bytes.length;return {status:'complete',file:{id:'drive-file',version:'3',revisionId:'revision-1',size:offset,sha256:hash}};}};
   const deps={registry:[{provider:'google_drive',available:true}],access:async()=>({accessToken:'secret-token',version:1,provider:'google_drive',expiresAt:now+3600000}),adapter:()=>adapter,clock:()=>now};
   const begin={upload_id:attempt,size_bytes:data.length,sha256:hash};
   const req=(op,body,headers={},user={id:'owner'},overrides={})=>externalPdfUploadRequest(config,new Request('https://swordlab.dev/api/orna/v1/pdf/'+record+'/'+op,{method:'POST',headers,body}),record,op,user,token,{...deps,...overrides});
@@ -291,5 +291,69 @@ test('external upload publication is atomically fenced by the authenticated devi
   sqlite.prepare('DELETE FROM orna_device_session WHERE id=?').run(device);
   assert.equal(await publishExternalPdf(db,b,{objectId:b.targetKey,version:'1',size:b.size,checksum:b.checksum},now),false);
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM orna_external_pdf_locations').get().n,0);
+ }finally{sqlite.close();}
+});
+
+test('external reader is bound to actual locator and immutable revision, not default storage',async()=>{
+ const {externalPdfReadRequest}=await import('../src/products/orna/external-pdf-read-api.mjs');
+ const {sqlite,db}=await setup();
+ try{
+  const device=crypto.randomUUID(),client='a'.repeat(32);
+  sqlite.prepare("INSERT INTO orna_device_session(id,user_id,client_id,refresh_hash,access_hash,access_expires_at,created_at,lease_expires_at,last_active_at) VALUES (?,'owner',?,'refresh-hash','access-hash',?,?,?,?)").run(device,client,now+3600000,now,now+3600000,now);
+  assert.equal(await reserveExternalUpload(db,base,now),true);
+  assert.equal(await checkpointExternalUpload(db,base,{expectedVersion:1,offset:base.size},now),true);
+  assert.equal(await publishExternalPdf(db,base,{objectId:base.targetKey,version:'revision-1',size:base.size,checksum},now),true);
+  sqlite.exec("UPDATE orna_settings SET pdf_storage_provider='orna_cloud' WHERE user_id='owner'");
+  const config={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:client,ORNA_GOOGLE_DRIVE_CLIENT_ID:'g',ORNA_GOOGLE_DRIVE_CLIENT_SECRET:'s',ORNA_STORAGE_KEY_VERSION:'v1',ORNA_STORAGE_KEYRING:JSON.stringify({v1:Buffer.alloc(32,9).toString('base64url')})};
+  let binding,reads=0,changed=false;
+  const adapter=({isCurrent})=>({stat:async id=>{assert.equal(id,base.targetKey);assert.ok(await isCurrent(1));return {id,size:base.size,revisionId:changed?'revision-2':'revision-1',sha256:checksum};},read:async(id,options)=>{
+    reads++;assert.equal(id,base.targetKey);assert.equal(options.revisionId,'revision-1');assert.equal(options.sha256,checksum);assert.equal(options.start,1);assert.equal(options.end,3);
+    assert.ok(await isCurrent(1));return new Response(new Uint8Array([1,2,3]),{status:206});
+  }});
+  const deps={registry:[{provider:'google_drive',available:true}],access:async()=>({accessToken:'secret',version:1,provider:'google_drive',expiresAt:now+3600000}),adapter,clock:()=>now};
+  const opts={userId:'owner',key:record,scope:'device:'+device,issueTicket:async b=>{binding=b;return 'https://swordlab.dev/content?ticket=opaque';}};
+  const req=(op,method,headers={},extra={},overrides={})=>externalPdfReadRequest(config,new Request('https://swordlab.dev/api/orna/v1/pdf/'+record+'/'+(op||''),{method,headers}),op,{...opts,...extra},{...deps,...overrides});
+  const open=await req('open','POST');assert.equal(open.status,200,await open.clone().text());assert.ok(binding);assert.equal((await open.json()).url,'https://swordlab.dev/content?ticket=opaque');
+  const direct=await req('open-direct','POST');assert.equal(direct.status,200);
+  assert.equal((await req('content','GET',{Range:'bytes=1-3'},{ticketBinding:'wrong'})).status,409);
+  const range=await req('content','GET',{Range:'bytes=1-3'},{ticketBinding:binding});assert.equal(range.status,206);assert.equal(range.headers.get('content-range'),'bytes 1-3/'+base.size);assert.deepEqual([...new Uint8Array(await range.arrayBuffer())],[1,2,3]);
+  const head=await req('content','HEAD',{}, {ticketBinding:binding});assert.equal(head.status,200);assert.equal(head.headers.get('content-length'),String(base.size));assert.equal(reads,1);
+  assert.equal((await req('content','GET',{Range:'bytes=999999-'})).status,416);
+  changed=true;assert.equal((await req('open','POST')).status,409);changed=false;
+  sqlite.exec("UPDATE orna_storage_connections SET status='disconnected',encrypted_refresh_token=NULL,version=2 WHERE user_id='owner'");
+  assert.equal((await req('content','GET',{Range:'bytes=1-3'},{ticketBinding:binding})).status,409);
+  assert.equal(reads,1);
+  sqlite.exec("DELETE FROM orna_device_session WHERE user_id='owner'");
+  assert.equal((await req('content','GET')).status,401);
+ }finally{sqlite.close();}
+});
+
+test('external locator never falls through to R2 and an old reader ticket cannot cross providers',async()=>{
+ const {pdfRequest}=await import('../src/products/orna/pdf-storage.mjs');
+ const {SignJWT}=await import('jose');
+ const {digest}=await import('../src/shared/auth/extension.mjs');
+ const {sqlite,db}=await setup();
+ try{
+  const device=crypto.randomUUID(),client='a'.repeat(32),token='a'.repeat(43),liveNow=Date.now();
+  sqlite.prepare("INSERT INTO orna_device_session(id,user_id,client_id,refresh_hash,access_hash,access_expires_at,created_at,lease_expires_at,last_active_at) VALUES (?,'owner',?,'refresh-hash',?,?,?,?,?)").run(device,client,await digest(token),liveNow+3600000,liveNow,liveNow+3600000,liveNow);
+  assert.equal(await reserveExternalUpload(db,base,now),true);
+  assert.equal(await checkpointExternalUpload(db,base,{expectedVersion:1,offset:base.size},now),true);
+  assert.equal(await publishExternalPdf(db,base,{objectId:base.targetKey,version:'revision-1',size:base.size,checksum},now),true);
+  sqlite.prepare("UPDATE orna_admin_grants SET started_at=?,ends_at=? WHERE user_id='owner'").run(liveNow-1000,liveNow+3600000);
+  sqlite.exec("UPDATE orna_settings SET pdf_storage_provider='orna_cloud' WHERE user_id='owner'");
+  const env={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:client,BETTER_AUTH_SECRET:'test-secret-for-reader-tickets'};
+  const path='https://swordlab.dev/api/orna/v1/pdf/'+record;
+  const makeTicket=async external=>new SignJWT({key:record,session:'device:'+device,...(external?{external}:{})}).setProtectedHeader({alg:'HS256'})
+    .setIssuer('swordlab-orna-pdf').setAudience('orna-pdf-reader').setSubject('owner').setIssuedAt().setExpirationTime('2h')
+    .sign(new TextEncoder().encode('orna-pdf-read-v1:'+env.BETTER_AUTH_SECRET));
+  const open=await pdfRequest(env,new Request(path+'/open',{method:'POST'}),record,'open',{id:'owner'},token);
+  assert.equal(open.status,409);assert.equal((await open.json()).error,'pdf_provider_unavailable','disabled external provider, not missing R2 bucket');
+  const oldTicket=await makeTicket();
+  const old=await pdfRequest(env,new Request(path+'/content?ticket='+oldTicket),record,'content',null,null);
+  assert.equal(old.status,409);assert.equal((await old.json()).error,'pdf_read_changed');
+  const newTicket=await makeTicket(await digest('old-external-locator'));
+  sqlite.exec("DELETE FROM orna_external_pdf_locations WHERE user_id='owner'");
+  const moved=await pdfRequest(env,new Request(path+'/content?ticket='+newTicket),record,'content',null,null);
+  assert.equal(moved.status,409);assert.equal((await moved.json()).error,'pdf_read_changed');
  }finally{sqlite.close();}
 });
