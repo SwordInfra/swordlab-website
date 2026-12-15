@@ -45,6 +45,10 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     const unavailable=await request(path+'/upload-start','POST','{}','a',{'content-type':'application/json'});
     assert.equal(unavailable.status,409);
     assert.equal((await unavailable.json()).error,'pdf_provider_unavailable');
+    const external=await request(path+'/external-upload-start','POST',JSON.stringify({upload_id:crypto.randomUUID(),size_bytes:pdf.length,sha256:'a'.repeat(64)}),'a',{'content-type':'application/json'});
+    assert.equal(external.status,409);
+    assert.equal((await external.json()).error,'pdf_provider_unavailable');
+
     assert.equal((await put(pdf)).status,409);
     assert.equal((await bucket.list({prefix:'a/'})).objects.length,0);
     await db.prepare("UPDATE orna_settings SET pdf_storage_provider='orna_cloud' WHERE user_id='a'").run();

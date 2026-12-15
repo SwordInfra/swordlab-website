@@ -18,6 +18,12 @@ const validBase=b=>validText(b?.userId,1024)&&id(b.recordKey)&&providerValid(b.p
 const connectionFence=(b,now)=>providerSelectionFence(b.userId,b.provider,{provider:b.provider,connectionId:b.connectionId,version:b.connectionVersion},now);
 function gate(b,now){
   const connection=connectionFence(b,now);
+  const device=b.deviceScope===undefined?{sql:'1',args:[]}:
+    {sql:`EXISTS(SELECT 1 FROM orna_device_session d JOIN user u ON u.id=d.user_id
+      WHERE d.id=? AND d.user_id=? AND d.client_id=? AND d.lease_expires_at>? AND u.emailVerified=1)
+      AND (NOT EXISTS(SELECT 1 FROM orna_membership_cutover WHERE id=1)
+        OR EXISTS(SELECT 1 FROM orna_memberships WHERE user_id=?))`,
+      args:[b.deviceScope.startsWith('device:')?b.deviceScope.slice(7):'',b.userId,b.clientId,now,b.userId]};
   return {sql:`EXISTS(SELECT 1 FROM orna_library l JOIN orna_settings s ON s.user_id=l.user_id
     JOIN orna_library_state c ON c.user_id=l.user_id
     WHERE l.user_id=? AND l.record_key=? AND l.payload IS NOT NULL AND json_extract(l.payload,'$.kind')='record'
@@ -25,9 +31,9 @@ function gate(b,now){
     AND s.pdf_storage_provider=? AND c.consent_version=1
     AND ((json_extract(l.payload,'$.source')='online_pdf' AND s.store_online_pdfs=1)
       OR (json_extract(l.payload,'$.source')='local_pdf' AND s.sync_local_pdfs=1)))
-    AND (${effectivePlanSql})='pro' AND (${connection.sql})
+    AND (${effectivePlanSql})='pro' AND (${connection.sql}) AND (${device.sql})
     AND NOT EXISTS(SELECT 1 FROM orna_cloud_reset WHERE user_id=? AND clearing=1)`,
-    args:[b.userId,b.recordKey,b.pdfGeneration,b.settingsVersion,b.provider,b.userId,now,...connection.args,b.userId]};
+    args:[b.userId,b.recordKey,b.pdfGeneration,b.settingsVersion,b.provider,b.userId,now,...connection.args,...device.args,b.userId]};
 }
 const match='user_id=? AND record_key=? AND upload_id=? AND provider=? AND connection_id=? AND target_key=? AND filename=? AND size_bytes=? AND checksum=? AND pdf_generation=? AND settings_version=?';
 const matchArgs=b=>[b.userId,b.recordKey,b.uploadId,b.provider,b.connectionId,b.targetKey,b.filename,b.size,b.checksum,b.pdfGeneration,b.settingsVersion];
