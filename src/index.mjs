@@ -18,6 +18,7 @@ import {getSettings,setSettings,validSettings,validVersionedSettings} from './pr
 import {getReaderPreference,setReaderPreference,validReaderPreference,readerEntitledUntil} from './products/orna/reader-preference.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
+import {externalPdfUploadRequest,isExternalUploadOperation} from './products/orna/external-pdf-upload-api.mjs';
 import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
 import {checkoutEnabled,getEntitlements,getTrialStatus} from './products/orna/billing.mjs';
@@ -557,7 +558,8 @@ async function handle(request,env,ctx) {
   const pdfPath=/^\/api\/orna\/v1\/pdf\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(pdfPath){
     const token=bearer(request),user=await extensionPrincipal(env.AUTH_DB,token,env.ORNA_CRX_EXTENSION_ID);
-    try{return await pdfRequest(env,request,pdfPath[1],pdfPath[2],user,token);}catch{return error(503,'pdf_storage_unavailable');}
+    try{if(isExternalUploadOperation(pdfPath[2]))return await externalPdfUploadRequest(env,request,pdfPath[1],pdfPath[2],user,token);
+      return await pdfRequest(env,request,pdfPath[1],pdfPath[2],user,token);}catch{return error(503,'pdf_storage_unavailable');}
   }
   if(path.startsWith('/api/orna/v1/library/')){
     const op=path.slice('/api/orna/v1/library/'.length);

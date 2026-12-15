@@ -4,14 +4,14 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFile,readdir} from 'node:fs/promises';
 import {reserveExternalFolder,reserveExternalUpload,checkpointExternalUpload,publishExternalPdf,readExternalUpload} from '../src/products/orna/external-pdf-locators.mjs';
 
-const now=1700000000000,record='a'.repeat(43),other='b'.repeat(43),conn='c'.repeat(43),otherConn='d'.repeat(43),generation='11111111-1111-4111-8111-111111111111',attempt='22222222-2222-4222-8222-222222222222',checksum='a'.repeat(64);
+const now=1700000000000,record='a'.repeat(42)+'A',other='b'.repeat(43),conn='c'.repeat(43),otherConn='d'.repeat(43),generation='11111111-1111-4111-8111-111111111111',attempt='22222222-2222-4222-8222-222222222222',checksum='a'.repeat(64);
 const base={userId:'owner',recordKey:record,provider:'google_drive',connectionId:conn,connectionVersion:1,settingsVersion:100,pdfGeneration:generation,uploadId:attempt,targetKey:'drive-file-1',filename:'paper.pdf',size:262145,checksum};
 const migrations=new URL('../migrations/auth/',import.meta.url);
 const sql=async file=>readFile(new URL(file,migrations),'utf8');
 async function setup(){
  const sqlite=new DatabaseSync(':memory:');sqlite.exec('PRAGMA foreign_keys=ON');
  for(const file of (await readdir(migrations)).filter(f=>f.endsWith('.sql')&&f<'0048').sort())sqlite.exec(await sql(file));
- const db={prepare(query){return {bind(...args){const run=()=>({meta:{changes:Number(sqlite.prepare(query).run(...args).changes)}});return {first:async()=>sqlite.prepare(query).get(...args)??null,all:async()=>({results:sqlite.prepare(query).all(...args)}),run:async()=>run(),execute:()=>/^\s*SELECT/i.test(query)?{results:sqlite.prepare(query).all(...args)}:run()};}};},async batch(stmts){sqlite.exec('BEGIN');try{const result=stmts.map(s=>s.execute());sqlite.exec('COMMIT');return result;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};
+ const db={prepare(query){return {all:async()=>({results:sqlite.prepare(query).all()}),bind(...args){const run=()=>({meta:{changes:Number(sqlite.prepare(query).run(...args).changes)}});return {first:async()=>sqlite.prepare(query).get(...args)??null,all:async()=>({results:sqlite.prepare(query).all(...args)}),run:async()=>run(),execute:()=>/^\s*SELECT/i.test(query)?{results:sqlite.prepare(query).all(...args)}:run()};}};},async batch(stmts){sqlite.exec('BEGIN');try{const result=stmts.map(s=>s.execute());sqlite.exec('COMMIT');return result;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};
  for(const u of ['owner','other'])sqlite.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').run(u,u,u+'@example.test',now,now);
  for(const [user,id,provider] of [['owner',conn,'google_drive'],['other',otherConn,'dropbox']]){
   sqlite.prepare("INSERT INTO orna_storage_connections(connection_id,user_id,provider,external_account_id,display_identity,status,encrypted_refresh_token,updated_at) VALUES (?,?,?,?,?,'connected','ciphertext',?)").run(id,user,provider,'account-'+user,user,now);
@@ -242,5 +242,54 @@ test('expired Drive session reconciles existing target and never publishes a che
   const resumed=await svc.step(input,262144,new Uint8Array(1));
   assert.equal(resumed.offset,0);assert.equal(starts,2);assert.equal(chunks,1);
   assert.equal((await readExternalUpload(db,'owner',record,attempt)).target_key,'drive-file');
+ }finally{sqlite.close();}
+});
+
+test('authenticated external upload HTTP contract bounds input and never accepts a client-selected owner or locator',async()=>{
+ const {externalPdfUploadRequest}=await import('../src/products/orna/external-pdf-upload-api.mjs');
+ const {sqlite,db}=await setup();
+ try{
+  const device=crypto.randomUUID(),client='a'.repeat(32),token='a'.repeat(43);
+  const {digest}=await import('../src/shared/auth/extension.mjs');
+  sqlite.prepare("INSERT INTO orna_device_session(id,user_id,client_id,refresh_hash,access_hash,access_expires_at,created_at,lease_expires_at,last_active_at) VALUES (?,'owner',?,'refresh-hash',?,?,?,?,?)").run(device,client,await digest(token),now+3600000,now,now+3600000,now);
+  const config={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:client,ORNA_GOOGLE_DRIVE_CLIENT_ID:'g',ORNA_GOOGLE_DRIVE_CLIENT_SECRET:'s',ORNA_STORAGE_KEY_VERSION:'v1',ORNA_STORAGE_KEYRING:JSON.stringify({v1:Buffer.alloc(32,9).toString('base64url')})};
+  let remote=0,folder=false,offset=0;
+  const data=new TextEncoder().encode('%PDF-1.7\nhello\n%%EOF');
+  const hash=Buffer.from(await crypto.subtle.digest('SHA-256',data)).toString('hex');
+  const adapter={allocateId:async()=>{remote++;return folder?'drive-file':'folder-1';},ensureFolder:async()=>{folder=true;},stat:async()=>{throw Error('drive_object_missing');},startUpload:async()=>({session:'secret-session'}),uploadChunk:async(s,start,bytes)=>{remote++;offset+=bytes.length;return {status:'complete',file:{id:'drive-file',version:'3',size:offset,sha256:hash}};}};
+  const deps={registry:[{provider:'google_drive',available:true}],access:async()=>({accessToken:'secret-token',version:1,provider:'google_drive',expiresAt:now+3600000}),adapter:()=>adapter,clock:()=>now};
+  const begin={upload_id:attempt,size_bytes:data.length,sha256:hash};
+  const req=(op,body,headers={},user={id:'owner'},overrides={})=>externalPdfUploadRequest(config,new Request('https://swordlab.dev/api/orna/v1/pdf/'+record+'/'+op,{method:'POST',headers,body}),record,op,user,token,{...deps,...overrides});
+  const start=(input=begin,user={id:'owner'},overrides={})=>req('external-upload-start',JSON.stringify(input),{'content-type':'application/json'},user,overrides);
+  assert.equal((await start({...begin,user_id:'other'})).status,400);
+  assert.equal((await start(begin,null)).status,401);
+  assert.equal((await start(begin,{id:'owner'},{registry:[]})).status,409);
+  assert.equal(remote,0);
+  const response=await start();assert.equal(response.status,200,await response.clone().text());
+  assert.deepEqual(await response.json(),{status:'uploading',uploadId:attempt,offset:0});
+  const alias=await start({...begin,upload_id:crypto.randomUUID()});assert.equal((await alias.json()).uploadId,attempt);
+  const headers={'content-type':'application/octet-stream','x-orna-upload-id':attempt,'x-orna-upload-offset':'0','x-orna-chunk-sha256':hash};
+  assert.equal((await req('external-upload-step',data,{...headers,'x-orna-chunk-sha256':'b'.repeat(64)})).status,400);
+  assert.equal((await req('external-upload-step',data,headers,{id:'other'})).status,401);
+  assert.equal((await req('external-upload-step',data,{...headers,'content-length':String(8*1024**2+1)})).status,400);
+  const done=await req('external-upload-step',data,headers);assert.equal(done.status,200,await done.clone().text());
+  assert.deepEqual(await done.json(),{status:'stored',uploadId:attempt,offset:data.length});
+  assert.equal((await req('external-upload-step',data,headers)).status,200);
+  assert.equal(sqlite.prepare("SELECT object_id FROM orna_external_pdf_locations WHERE user_id='owner'").get().object_id,'drive-file');
+  assert.equal(sqlite.prepare("SELECT orna_storage_bytes n FROM user WHERE id='owner'").get().n,42);
+ }finally{sqlite.close();}
+});
+
+test('external upload publication is atomically fenced by the authenticated device lease',async()=>{
+ const {sqlite,db}=await setup();
+ try{
+  const device=crypto.randomUUID(),client='a'.repeat(32);
+  sqlite.prepare("INSERT INTO orna_device_session(id,user_id,client_id,refresh_hash,access_hash,access_expires_at,created_at,lease_expires_at,last_active_at) VALUES (?,'owner',?,'refresh-hash','access-hash',?,?,?,?)").run(device,client,now+3600000,now,now+3600000,now);
+  const b={...base,deviceScope:'device:'+device,clientId:client};
+  assert.equal(await reserveExternalUpload(db,b,now),true);
+  assert.equal(await checkpointExternalUpload(db,b,{expectedVersion:1,offset:b.size},now),true);
+  sqlite.prepare('DELETE FROM orna_device_session WHERE id=?').run(device);
+  assert.equal(await publishExternalPdf(db,b,{objectId:b.targetKey,version:'1',size:b.size,checksum:b.checksum},now),false);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM orna_external_pdf_locations').get().n,0);
  }finally{sqlite.close();}
 });
