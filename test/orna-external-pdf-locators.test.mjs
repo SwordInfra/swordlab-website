@@ -24,6 +24,7 @@ async function setup(){
  sqlite.prepare("INSERT INTO orna_pdf_storage(user_id,record_key,object_key,filename) VALUES ('owner',?,'r2-key','old.pdf')").run(other);
  sqlite.prepare("UPDATE orna_pdf_objects SET committed=1,size_bytes=42 WHERE object_key='r2-key'").run();
  sqlite.exec(await sql('0048_orna_external_pdf_locators.sql'));
+ sqlite.exec(await sql('0049_orna_external_upload_lease.sql'));
  return {sqlite,db};
 }
 test('migration preserves R2 view and quota; folder and upload reservations are owner-bound and stable',async()=>{
@@ -154,4 +155,92 @@ test('all migrations and concurrent publication work on Miniflare D1, with casca
   assert.equal((await db.prepare('SELECT COUNT(*) n FROM orna_pdf_locations').first()).n,0);
   assert.equal((await db.prepare('SELECT COUNT(*) n FROM orna_external_pdf_uploads').first()).n,0);
  }finally{await mf.dispose();}
+});
+
+test('Drive service reserves durable target, reconciles remote offsets and publishes only verified completion',async()=>{
+ const {createDriveUploadService}=await import('../src/products/orna/external-pdf-upload-service.mjs');
+ const {sqlite,db}=await setup();
+ try{
+  const ring={keys:{v1:Buffer.alloc(32,9).toString('base64url')},version:'v1'};
+  const calls=[];let offset=0,complete=false;
+  const file={id:'drive-file',version:'3',size:base.size,sha256:checksum};
+  const adapter={allocateId:async()=>calls.includes('folder')?'drive-file':'folder-1',ensureFolder:async()=>{calls.push('folder');},startUpload:async()=>{calls.push('start');return {session:'private-session'};},queryUpload:async()=>complete?{status:'complete',file}:{status:'incomplete',offset},uploadChunk:async(s,start,bytes)=>{calls.push('chunk');assert.equal(start,offset);offset+=bytes.length;complete=offset===base.size;return complete?{status:'complete',file}:{status:'incomplete',offset};},stat:async()=>{throw Error('drive_object_missing');}};
+  const service=createDriveUploadService({db,ring,adapter,clock:()=>now});
+  const input={...base,targetKey:undefined};
+  const reserved=await service.begin(input);
+  assert.equal(reserved.offset,0);assert.equal(reserved.uploadId,attempt);
+  assert.equal(JSON.stringify(reserved).includes('private-session'),false);
+  const bytes=new Uint8Array(262144);bytes.set(new TextEncoder().encode('%PDF-'));
+  const first=await service.step(input,0,bytes);
+  assert.equal(first.offset,262144);
+  assert.equal((await service.step(input,0,bytes)).offset,262144,'retry must not resend acknowledged bytes');
+  assert.equal(calls.filter(x=>x==='chunk').length,1);
+  assert.equal((await service.step(input,262144,new Uint8Array(1))).status,'stored');
+  assert.equal(sqlite.prepare("SELECT object_id FROM orna_external_pdf_locations WHERE user_id='owner'").get().object_id,'drive-file');
+  assert.equal(calls.filter(x=>x==='start').length,1);
+  assert.equal((await service.begin(input)).status,'stored');
+  assert.equal((await service.step(input,262144,new Uint8Array(1))).status,'stored');
+ }finally{sqlite.close();}
+});
+
+test('foreground lease blocks concurrent remote chunks and fences expired or revoked work',async()=>{
+ const {createDriveUploadService}=await import('../src/products/orna/external-pdf-upload-service.mjs');
+ const {acquireExternalUpload,checkpointExternalUpload,releaseExternalUpload}=await import('../src/products/orna/external-pdf-locators.mjs');
+ const {sqlite,db}=await setup();
+ try{
+  const ring={keys:{v1:Buffer.alloc(32,9).toString('base64url')},version:'v1'};
+  let started,release,calls=0,folder=false;
+  const entered=new Promise(r=>{started=r}),gate=new Promise(r=>{release=r});
+  const adapter={allocateId:async()=>folder?'drive-file':'folder-1',ensureFolder:async()=>{folder=true;},stat:async()=>{throw Error('drive_object_missing');},startUpload:async()=>({session:'private-session'}),uploadChunk:async()=>{calls++;started();await gate;return {status:'incomplete',offset:262144};}};
+  const svc=createDriveUploadService({db,ring,adapter,clock:()=>now});
+  const input={...base,targetKey:undefined},bytes=new Uint8Array(262144);
+  bytes.set(new TextEncoder().encode('%PDF-'));
+  await svc.begin(input);
+  const pending=svc.step(input,0,bytes);
+  await entered;
+  await assert.rejects(svc.step(input,0,bytes),/pdf_upload_busy_or_changed/);
+  sqlite.exec("UPDATE orna_storage_connections SET status='disconnected',encrypted_refresh_token=NULL,version=2 WHERE user_id='owner'");
+  release();
+  await assert.rejects(pending,/pdf_upload_changed/);
+  assert.equal(calls,1);
+  assert.equal((await readExternalUpload(db,'owner',record,attempt)).acknowledged_bytes,0);
+  assert.equal((await readExternalUpload(db,'owner',record,attempt)).operation_id,null);
+  await assert.rejects(svc.begin(input),/pdf_upload_changed/);
+  sqlite.exec("UPDATE orna_storage_connections SET status='connected',encrypted_refresh_token='ciphertext',version=1 WHERE user_id='owner'");
+  const b={...base,targetKey:'drive-file'};
+  const lease=await acquireExternalUpload(db,b,now);
+  assert.ok(lease);
+  assert.equal(await checkpointExternalUpload(db,b,{expectedVersion:lease.checkpoint_version,offset:1},now+300001,lease.operation_id),false);
+  const next=await acquireExternalUpload(db,b,now+300001);
+  assert.ok(next);
+  await releaseExternalUpload(db,b,lease.operation_id);
+  assert.equal((await readExternalUpload(db,'owner',record,attempt)).operation_id,next.operation_id);
+ }finally{sqlite.close();}
+});
+
+test('expired Drive session reconciles existing target and never publishes a checksum mismatch',async()=>{
+ const {createDriveUploadService}=await import('../src/products/orna/external-pdf-upload-service.mjs');
+ const {sqlite,db}=await setup();
+ try{
+  const ring={keys:{v1:Buffer.alloc(32,9).toString('base64url')},version:'v1'};
+  let folder=false,expired=false,exists=false,starts=0,chunks=0;
+  const file={id:'drive-file',version:'3',size:base.size,sha256:'b'.repeat(64)};
+  const adapter={allocateId:async()=>folder?'drive-file':'folder-1',ensureFolder:async()=>{folder=true;},
+    stat:async()=>{if(exists)return file;throw Error('drive_object_missing');},
+    startUpload:async()=>({session:'session-'+(++starts)}),
+    queryUpload:async()=>expired?{status:'expired'}:{status:'incomplete',offset:262144},
+    uploadChunk:async()=>{chunks++;return {status:'incomplete',offset:262144};}};
+  const svc=createDriveUploadService({db,ring,adapter,clock:()=>now});
+  const input={...base,targetKey:undefined},bytes=new Uint8Array(262144);
+  bytes.set(new TextEncoder().encode('%PDF-'));
+  await svc.begin(input);await svc.step(input,0,bytes);
+  expired=true;exists=true;
+  await assert.rejects(svc.step(input,262144,new Uint8Array(1)),/drive_integrity_mismatch/);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM orna_external_pdf_locations').get().n,0);
+  assert.equal(starts,1);
+  exists=false;
+  const resumed=await svc.step(input,262144,new Uint8Array(1));
+  assert.equal(resumed.offset,0);assert.equal(starts,2);assert.equal(chunks,1);
+  assert.equal((await readExternalUpload(db,'owner',record,attempt)).target_key,'drive-file');
+ }finally{sqlite.close();}
 });
