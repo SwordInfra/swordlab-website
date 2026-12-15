@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {createHash} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
 import {reserveExternalFolder,reserveExternalUpload,checkpointExternalUpload,publishExternalPdf,readExternalUpload} from '../src/products/orna/external-pdf-locators.mjs';
 
-const now=1700000000000,record='a'.repeat(42)+'A',other='b'.repeat(43),conn='c'.repeat(43),otherConn='d'.repeat(43),generation='11111111-1111-4111-8111-111111111111',attempt='22222222-2222-4222-8222-222222222222',checksum='a'.repeat(64);
+const now=1700000000000,record='a'.repeat(42)+'A',other='b'.repeat(43),conn='c'.repeat(43),otherConn='d'.repeat(43),generation='11111111-1111-4111-8111-111111111111',attempt='22222222-2222-4222-8222-222222222222',checksum=createHash('sha256').update('%PDF-').update(new Uint8Array(262145-5)).digest('hex');
 const base={userId:'owner',recordKey:record,provider:'google_drive',connectionId:conn,connectionVersion:1,settingsVersion:100,pdfGeneration:generation,uploadId:attempt,targetKey:'drive-file-1',filename:'paper.pdf',size:262145,checksum};
 const migrations=new URL('../migrations/auth/',import.meta.url);
 const sql=async file=>readFile(new URL(file,migrations),'utf8');
@@ -25,6 +26,7 @@ async function setup(){
  sqlite.prepare("UPDATE orna_pdf_objects SET committed=1,size_bytes=42 WHERE object_key='r2-key'").run();
  sqlite.exec(await sql('0048_orna_external_pdf_locators.sql'));
  sqlite.exec(await sql('0049_orna_external_upload_lease.sql'));
+ sqlite.exec(await sql('0050_orna_external_source_hash.sql'));
  return {sqlite,db};
 }
 test('migration preserves R2 view and quota; folder and upload reservations are owner-bound and stable',async()=>{
@@ -58,6 +60,8 @@ test('checkpoint CAS and verified publication preserve quota and one authoritati
   assert.equal(await checkpointExternalUpload(db,base,{expectedVersion:2,offset:base.size},now),true);
   assert.equal(await publishExternalPdf(db,base,{...file,checksum:'b'.repeat(64)},now),false);
   assert.equal(await publishExternalPdf(db,base,{...file,objectId:'wrong'},now),false);
+  assert.equal(await publishExternalPdf(db,base,file,now),false,'unverified source');
+  sqlite.exec("UPDATE orna_external_pdf_uploads SET source_hashed_bytes=size_bytes,source_checksum=checksum");
   assert.equal(await publishExternalPdf(db,base,file,now),true);
   assert.equal(await readExternalUpload(db,'owner',record,attempt),null);
   const live=sqlite.prepare('SELECT * FROM orna_pdf_locations WHERE record_key=? AND user_id=?').get(record,'owner');
@@ -89,6 +93,7 @@ test('revocation, generation, consent, settings, downgrade and cloud clearing fe
   try{
    assert.equal(await reserveExternalUpload(db,base,now),true);
    assert.equal(await checkpointExternalUpload(db,base,{expectedVersion:1,offset:base.size},now),true);
+   sqlite.exec("UPDATE orna_external_pdf_uploads SET source_hashed_bytes=size_bytes,source_checksum=checksum");
    sqlite.exec(mutation);
    assert.equal(await publishExternalPdf(db,base,{objectId:base.targetKey,version:'3',size:base.size,checksum},now),false,mutation);
    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM orna_external_pdf_locations').get().n,0);
@@ -148,6 +153,7 @@ test('all migrations and concurrent publication work on Miniflare D1, with casca
   const steps=await Promise.all([checkpointExternalUpload(db,b,{expectedVersion:1,offset:b.size},now),checkpointExternalUpload(db,b,{expectedVersion:1,offset:b.size},now)]);
   assert.equal(steps.filter(Boolean).length,1);
   const file={objectId:b.targetKey,version:'1',size:b.size,checksum};
+  await db.prepare('UPDATE orna_external_pdf_uploads SET source_hashed_bytes=size_bytes,source_checksum=checksum').run();
   assert.deepEqual(await Promise.all([publishExternalPdf(db,b,file,now),publishExternalPdf(db,b,file,now)]),[true,true]);
   assert.equal((await db.prepare('SELECT COUNT(*) n FROM orna_pdf_locations').first()).n,1);
   assert.equal((await db.prepare("SELECT orna_storage_bytes n FROM user WHERE id='owner'").first()).n,0);
@@ -268,6 +274,24 @@ test('authenticated external upload HTTP contract bounds input and never accepts
   const response=await start();assert.equal(response.status,200,await response.clone().text());
   assert.deepEqual(await response.json(),{status:'uploading',uploadId:attempt,offset:0});
   const alias=await start({...begin,upload_id:crypto.randomUUID()});assert.equal((await alias.json()).uploadId,attempt);
+  const stale=await start({...begin,sha256:'b'.repeat(64),upload_id:crypto.randomUUID()});
+  assert.equal(stale.status,409);assert.deepEqual(await stale.json(),{error:'pdf_upload_restart_required',uploadId:attempt});
+  const abandon=(input,user={id:'owner'},overrides={})=>req('external-upload-abandon',JSON.stringify(input),{'content-type':'application/json'},user,overrides);
+  assert.equal((await abandon({upload_id:attempt,confirm:false})).status,400);
+  assert.equal((await abandon({upload_id:attempt,confirm:true},{id:'other'})).status,401);
+  const {acquireExternalUpload,releaseExternalUpload}=await import('../src/products/orna/external-pdf-locators.mjs');
+  const snapshot={...base,targetKey:'drive-file',size:data.length,checksum:hash};
+  const lease=await acquireExternalUpload(db,snapshot,now);assert.ok(lease);
+  assert.equal((await abandon({upload_id:attempt,confirm:true})).status,409);
+  await releaseExternalUpload(db,snapshot,lease.operation_id);
+  const callsBeforeAbandon=remote;
+  sqlite.exec("DELETE FROM orna_admin_grants WHERE user_id='owner'");
+  assert.equal((await abandon({upload_id:attempt,confirm:true},{id:'owner'},{registry:[]})).status,200);
+  assert.equal(remote,callsBeforeAbandon);
+  assert.equal(await readExternalUpload(db,'owner',record,attempt),null);
+  sqlite.prepare("INSERT INTO orna_admin_grants(user_id,plan,started_at,ends_at,updated_by) VALUES ('owner','pro',?,?,'test')").run(now-1,now+3600000);
+  assert.equal((await start()).status,200);
+
   const headers={'content-type':'application/octet-stream','x-orna-upload-id':attempt,'x-orna-upload-offset':'0','x-orna-chunk-sha256':hash};
   assert.equal((await req('external-upload-step',data,{...headers,'x-orna-chunk-sha256':'b'.repeat(64)})).status,400);
   assert.equal((await req('external-upload-step',data,headers,{id:'other'})).status,401);
@@ -275,6 +299,7 @@ test('authenticated external upload HTTP contract bounds input and never accepts
   const done=await req('external-upload-step',data,headers);assert.equal(done.status,200,await done.clone().text());
   assert.deepEqual(await done.json(),{status:'stored',uploadId:attempt,offset:data.length});
   assert.equal((await req('external-upload-step',data,headers)).status,200);
+  assert.equal((await abandon({upload_id:attempt,confirm:true})).status,409);
   assert.equal(sqlite.prepare("SELECT object_id FROM orna_external_pdf_locations WHERE user_id='owner'").get().object_id,'drive-file');
   assert.equal(sqlite.prepare("SELECT orna_storage_bytes n FROM user WHERE id='owner'").get().n,42);
  }finally{sqlite.close();}
@@ -288,6 +313,7 @@ test('external upload publication is atomically fenced by the authenticated devi
   const b={...base,deviceScope:'device:'+device,clientId:client};
   assert.equal(await reserveExternalUpload(db,b,now),true);
   assert.equal(await checkpointExternalUpload(db,b,{expectedVersion:1,offset:b.size},now),true);
+  sqlite.exec("UPDATE orna_external_pdf_uploads SET source_hashed_bytes=size_bytes,source_checksum=checksum");
   sqlite.prepare('DELETE FROM orna_device_session WHERE id=?').run(device);
   assert.equal(await publishExternalPdf(db,b,{objectId:b.targetKey,version:'1',size:b.size,checksum:b.checksum},now),false);
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM orna_external_pdf_locations').get().n,0);
@@ -302,6 +328,7 @@ test('external reader is bound to actual locator and immutable revision, not def
   sqlite.prepare("INSERT INTO orna_device_session(id,user_id,client_id,refresh_hash,access_hash,access_expires_at,created_at,lease_expires_at,last_active_at) VALUES (?,'owner',?,'refresh-hash','access-hash',?,?,?,?)").run(device,client,now+3600000,now,now+3600000,now);
   assert.equal(await reserveExternalUpload(db,base,now),true);
   assert.equal(await checkpointExternalUpload(db,base,{expectedVersion:1,offset:base.size},now),true);
+  sqlite.exec("UPDATE orna_external_pdf_uploads SET source_hashed_bytes=size_bytes,source_checksum=checksum");
   assert.equal(await publishExternalPdf(db,base,{objectId:base.targetKey,version:'revision-1',size:base.size,checksum},now),true);
   sqlite.exec("UPDATE orna_settings SET pdf_storage_provider='orna_cloud' WHERE user_id='owner'");
   const config={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:client,ORNA_GOOGLE_DRIVE_CLIENT_ID:'g',ORNA_GOOGLE_DRIVE_CLIENT_SECRET:'s',ORNA_STORAGE_KEY_VERSION:'v1',ORNA_STORAGE_KEYRING:JSON.stringify({v1:Buffer.alloc(32,9).toString('base64url')})};
@@ -338,6 +365,7 @@ test('external locator never falls through to R2 and an old reader ticket cannot
   sqlite.prepare("INSERT INTO orna_device_session(id,user_id,client_id,refresh_hash,access_hash,access_expires_at,created_at,lease_expires_at,last_active_at) VALUES (?,'owner',?,'refresh-hash',?,?,?,?,?)").run(device,client,await digest(token),liveNow+3600000,liveNow,liveNow+3600000,liveNow);
   assert.equal(await reserveExternalUpload(db,base,now),true);
   assert.equal(await checkpointExternalUpload(db,base,{expectedVersion:1,offset:base.size},now),true);
+  sqlite.exec("UPDATE orna_external_pdf_uploads SET source_hashed_bytes=size_bytes,source_checksum=checksum");
   assert.equal(await publishExternalPdf(db,base,{objectId:base.targetKey,version:'revision-1',size:base.size,checksum},now),true);
   sqlite.prepare("UPDATE orna_admin_grants SET started_at=?,ends_at=? WHERE user_id='owner'").run(liveNow-1000,liveNow+3600000);
   sqlite.exec("UPDATE orna_settings SET pdf_storage_provider='orna_cloud' WHERE user_id='owner'");
@@ -355,5 +383,51 @@ test('external locator never falls through to R2 and an old reader ticket cannot
   sqlite.exec("DELETE FROM orna_external_pdf_locations WHERE user_id='owner'");
   const moved=await pdfRequest(env,new Request(path+'/content?ticket='+newTicket),record,'content',null,null);
   assert.equal(moved.status,409);assert.equal((await moved.json()).error,'pdf_read_changed');
+ }finally{sqlite.close();}
+});
+
+test('source digest is computed independently and persists across overlapping retries',async()=>{
+ const {advanceSourceHash}=await import('../src/products/orna/external-pdf-source-hash.mjs');
+ const {createHash}=await import('node:crypto');
+ const bytes=new TextEncoder().encode('%PDF-1.7\nindependent bytes\n%%EOF');
+ const expected=createHash('sha256').update(bytes).digest('hex');
+ const first=advanceSourceHash(null,0,0,bytes.subarray(0,17),bytes.length,expected);
+ assert.equal(first.offset,17);assert.equal(first.checksum,null);
+ const next=advanceSourceHash(first.state,17,12,bytes.subarray(12),bytes.length,expected);
+ assert.equal(next.offset,bytes.length);assert.equal(next.checksum,expected);
+ assert.throws(()=>advanceSourceHash(first.state,17,18,bytes.subarray(18),bytes.length,expected),/pdf_upload_offset_changed/);
+ assert.throws(()=>advanceSourceHash(first.state,17,17,new Uint8Array(bytes.length-17),bytes.length,expected),/drive_integrity_mismatch/);
+ assert.throws(()=>advanceSourceHash(first.state,16,16,bytes.subarray(16),bytes.length,expected),/pdf_source_hash_invalid/);
+});
+
+test('source hash survives lost provider response and rejects incorrect final bytes before transfer',async()=>{
+ const {createDriveUploadService}=await import('../src/products/orna/external-pdf-upload-service.mjs');
+ const {sqlite,db}=await setup();
+ try{
+  const ring={keys:{v1:Buffer.alloc(32,9).toString('base64url')},version:'v1'};
+  let folder=false,offset=0,sends=0;
+  const adapter={allocateId:async()=>folder?'drive-file':'folder-1',ensureFolder:async()=>{folder=true;},
+    stat:async()=>{throw Error('drive_object_missing');},
+    startUpload:async()=>({session:'private-session'}),
+    queryUpload:async()=>({status:'incomplete',offset}),
+    uploadChunk:async(s,start,bytes)=>{
+      sends++;assert.equal(start,offset);offset+=bytes.length;
+      if(sends===1)throw Error('drive_unavailable');
+      return {status:'complete',file:{id:'drive-file',version:'3',revisionId:'revision-1',size:offset,sha256:checksum}};
+    }};
+  const input={...base,targetKey:undefined},bytes=new Uint8Array(262144);
+  bytes.set(new TextEncoder().encode('%PDF-'));
+  let service=createDriveUploadService({db,ring,adapter,clock:()=>now});
+  await service.begin(input);
+  await assert.rejects(service.step(input,0,bytes),/drive_unavailable/);
+  const checkpoint=await readExternalUpload(db,'owner',record,attempt);
+  assert.equal(checkpoint.acknowledged_bytes,0);assert.equal(checkpoint.source_hashed_bytes,262144);assert.ok(checkpoint.source_hash_state);
+  service=createDriveUploadService({db,ring,adapter,clock:()=>now});
+  assert.equal((await service.step(input,0,bytes)).offset,262144);
+  assert.equal(sends,1);
+  await assert.rejects(service.step(input,262144,new Uint8Array([1])),/drive_integrity_mismatch/);
+  assert.equal(sends,1);
+  assert.equal((await service.step(input,262144,new Uint8Array([0]))).status,'stored');
+  assert.equal(sends,2);
  }finally{sqlite.close();}
 });

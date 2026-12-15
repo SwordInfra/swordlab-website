@@ -97,11 +97,11 @@ export async function decryptRefreshToken(keys,binding,envelope){
   try{return await unseal(keys,version=>aad(binding,version),envelope);}
   catch{throw Error('storage_credential_invalid');}
 }
-function uploadAad(binding,version){
+function uploadAad(binding,version,purpose='orna-storage-upload-session-v1'){
   const {userId,provider,connectionId,recordKey,uploadId}=binding??{};
   if(!validProvider(provider)||typeof userId!=='string'||!userId.length||userId.length>1024||
     !validRandom(connectionId)||!validRandom(recordKey)||typeof uploadId!=='string'||! /^[a-f0-9-]{36}$/.test(uploadId))throw Error('invalid_binding');
-  return encoder.encode(JSON.stringify(['orna-storage-upload-session-v1',version,userId,provider,connectionId,recordKey,uploadId]));
+  return encoder.encode(JSON.stringify([purpose,version,userId,provider,connectionId,recordKey,uploadId]));
 }
 export async function encryptUploadSession(keys,version,binding,session){
   try{return await seal(keys,version,uploadAad(binding,version),session);}
@@ -110,6 +110,15 @@ export async function encryptUploadSession(keys,version,binding,session){
 export async function decryptUploadSession(keys,binding,envelope){
   try{return await unseal(keys,version=>uploadAad(binding,version),envelope);}
   catch{throw Error('storage_session_invalid');}
+}
+
+export async function encryptSourceHash(keys,version,binding,state){
+  try{return await seal(keys,version,uploadAad(binding,version,'orna-storage-source-hash-v1'),state);}
+  catch{throw Error('pdf_source_hash_invalid');}
+}
+export async function decryptSourceHash(keys,binding,state){
+  try{return await unseal(keys,version=>uploadAad(binding,version,'orna-storage-source-hash-v1'),state);}
+  catch{throw Error('pdf_source_hash_invalid');}
 }
 
 export function storageKeyring(env){

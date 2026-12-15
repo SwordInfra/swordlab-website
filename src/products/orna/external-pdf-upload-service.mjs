@@ -1,5 +1,6 @@
-import {reserveExternalFolder,reserveExternalUpload,readExternalUpload,checkpointExternalUpload,publishExternalPdf,acquireExternalUpload,externalUploadCurrent,releaseExternalUpload,resetExternalUploadSession,externalUploadEligible,externalUploadPublished} from './external-pdf-locators.mjs';
-import {encryptUploadSession,decryptUploadSession} from './storage-oauth.mjs';
+import {reserveExternalFolder,reserveExternalUpload,readExternalUpload,checkpointExternalUpload,publishExternalPdf,acquireExternalUpload,externalUploadCurrent,releaseExternalUpload,resetExternalUploadSession,externalUploadEligible,externalUploadPublished,checkpointSourceHash} from './external-pdf-locators.mjs';
+import {encryptUploadSession,decryptUploadSession,encryptSourceHash,decryptSourceHash} from './storage-oauth.mjs';
+import {advanceSourceHash} from './external-pdf-source-hash.mjs';
 import {verifyDriveUpload} from './google-drive-pdf-provider.mjs';
 
 const fail=code=>new Error(code);
@@ -58,6 +59,7 @@ export function createDriveUploadService({db,ring,adapter,clock=Date.now}){
     }
     async function publish(file){
       verifyDriveUpload(file,{fileId:b.targetKey,size:b.size,sha256:b.checksum});
+      if(row.source_hashed_bytes!==b.size||row.source_checksum!==b.checksum)throw fail('drive_integrity_mismatch');
       await checkpoint(b.size);
       if(!await publishExternalPdf(db,b,{objectId:file.id,version:file.revisionId,size:file.size,checksum:file.sha256},clock(),op))throw fail('pdf_upload_changed');
       return stored(b);
@@ -78,6 +80,7 @@ export function createDriveUploadService({db,ring,adapter,clock=Date.now}){
           if(!await resetExternalUploadSession(db,b,row.checkpoint_version,op,clock()))throw fail('pdf_upload_changed');
           row=await existing(input);state=null;
         }else if(result.status==='incomplete'){
+          if(result.offset>row.source_hashed_bytes)throw fail('pdf_upload_offset_changed');
           if(result.offset<row.acknowledged_bytes)throw fail('pdf_upload_offset_changed');
           if(result.offset!==row.acknowledged_bytes)await checkpoint(result.offset);
         }else throw fail('pdf_upload_changed');
@@ -97,6 +100,13 @@ export function createDriveUploadService({db,ring,adapter,clock=Date.now}){
       }
       if(offset!==row.acknowledged_bytes||bytes.byteLength===0)return status(row);
       if(offset===0&&(bytes.byteLength<5||new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-'))throw fail('pdf_chunk_invalid');
+      if(offset+bytes.length>row.source_hashed_bytes){
+        const state= row.source_hash_state?await decryptSourceHash(ring.keys,b,row.source_hash_state):null;
+        const next=advanceSourceHash(state,row.source_hashed_bytes,offset,bytes,b.size,b.checksum);
+        const encryptedState=await encryptSourceHash(ring.keys,ring.version,b,next.state);
+        if(!await checkpointSourceHash(db,b,{...next,expectedVersion:row.checkpoint_version,encryptedState},op,clock()))throw fail('pdf_upload_changed');
+        row=await existing(input);
+      }
       result=await guarded(()=>adapter.uploadChunk(state,offset,bytes));
       if(result.status==='complete')return await publish(result.file);
       if(result.status==='expired')return status(row); // next request reconciles
