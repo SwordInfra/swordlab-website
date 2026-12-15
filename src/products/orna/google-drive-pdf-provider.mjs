@@ -3,7 +3,7 @@
 // resumable session URLs or OAuth credentials to the client.
 const api='https://www.googleapis.com/drive/v3/files';
 const upload='https://www.googleapis.com/upload/drive/v3/files';
-const fields='id,name,mimeType,size,sha256Checksum,version,trashed,appProperties';
+const fields='id,name,mimeType,size,sha256Checksum,version,headRevisionId,trashed,appProperties';
 const limit=1024**3,chunkLimit=8*1024**2,alignment=256*1024;
 const fail=code=>new Error(code);
 const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(id);
@@ -57,12 +57,12 @@ function validateFile(data,id,connectionId,kind='pdf'){
   if(kind==='folder')return {id,name:data.name};
   const size=Number(data.size);
   if(typeof data.size!=='string'||!/^\d+$/.test(data.size)||!validSize(size)||typeof data.version!=='string'||!/^\d+$/.test(data.version)||
-    (data.sha256Checksum!==undefined&&!sha(data.sha256Checksum)))throw fail('drive_response_invalid');
-  return {id,name:data.name,size,version:data.version,sha256:data.sha256Checksum??null};
+    !validId(data.headRevisionId)||(data.sha256Checksum!==undefined&&!sha(data.sha256Checksum)))throw fail('drive_response_invalid');
+  return {id,name:data.name,size,version:data.version,revisionId:data.headRevisionId,sha256:data.sha256Checksum??null};
 }
 export function verifyDriveUpload(file,expected){
   if(!file||!validId(expected?.fileId)||!validSize(expected.size)||!sha(expected.sha256)||
-    file.id!==expected.fileId||file.size!==expected.size||file.sha256!==expected.sha256)throw fail('drive_integrity_mismatch');
+    !validId(file.revisionId)||file.id!==expected.fileId||file.size!==expected.size||file.sha256!==expected.sha256)throw fail('drive_integrity_mismatch');
   return file;
 }
 export function createGoogleDrivePdfProvider({connectionId,getAccess,isCurrent,fetcher=fetch}){
@@ -102,7 +102,7 @@ export function createGoogleDrivePdfProvider({connectionId,getAccess,isCurrent,f
   }
   async function startUpload({fileId,folderId,filename,size}={}){
     if(!validId(fileId)||!validId(folderId)||!validSize(size)||typeof filename!=='string'||!filename.length||filename.length>255||/[\u0000-\u001f\u007f]/.test(filename))throw fail('drive_object_invalid');
-    const r=await request(url(upload,{uploadType:'resumable',fields}),{method:'POST',
+    const r=await request(url(upload,{uploadType:'resumable',keepRevisionForever:'true',fields}),{method:'POST',
       headers:{'Content-Type':'application/json','X-Upload-Content-Type':'application/pdf','X-Upload-Content-Length':String(size)},
       body:JSON.stringify({id:fileId,parents:[folderId],name:filename,mimeType:'application/pdf',appProperties:marker('pdf')})});
     if(!r.ok)return error(r);
@@ -139,14 +139,17 @@ export function createGoogleDrivePdfProvider({connectionId,getAccess,isCurrent,f
     const target=validateState(state);
     return uploadResponse(await request(target,{method:'PUT',resumable:true,headers:{'Content-Length':'0','Content-Range':'bytes */'+state.size}}),state,state.size);
   }
-  async function read(id,{start,end,size,version}={}){
+  async function read(id,{start,end,size,revisionId,sha256}={}){
     if(!validSize(size)||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||end>=size||
-      typeof version!=='string'||!/^\d+$/.test(version))throw fail('drive_range_invalid');
+      !validId(revisionId)||!sha(sha256))throw fail('drive_range_invalid');
     const meta=await stat(id);
-    if(meta.size!==size||meta.version!==version)throw fail('drive_object_changed');
-    const r=await request(url(fileUrl(id),{alt:'media'}),{headers:{Range:'bytes='+start+'-'+end,'Accept-Encoding':'identity'}});
+    if(meta.size!==size||meta.revisionId!==revisionId||meta.sha256!==sha256)throw fail('drive_object_changed');
+    const r=await request(url(fileUrl(id)+'/revisions/'+encodeURIComponent(revisionId),{alt:'media'}),{headers:{Range:'bytes='+start+'-'+end,'Accept-Encoding':'identity'}});
     if(!r.ok)return error(r);
-    if(r.status!==206||r.headers.get('Content-Range')!=='bytes '+start+'-'+end+'/'+size||
+    const entire=start===0&&end===size-1;
+    const validRange=r.status===206&&r.headers.get('Content-Range')==='bytes '+start+'-'+end+'/'+size;
+    const validFull=entire&&r.status===200&&!r.headers.has('Content-Range');
+    if((!validRange&&!validFull)||
       r.headers.get('Content-Length')!==String(end-start+1)||!r.body||
       (r.headers.has('Content-Encoding')&&r.headers.get('Content-Encoding')!=='identity')){
       await r.body?.cancel();throw fail('drive_response_invalid');

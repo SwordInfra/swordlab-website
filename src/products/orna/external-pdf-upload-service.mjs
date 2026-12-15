@@ -59,7 +59,7 @@ export function createDriveUploadService({db,ring,adapter,clock=Date.now}){
     async function publish(file){
       verifyDriveUpload(file,{fileId:b.targetKey,size:b.size,sha256:b.checksum});
       await checkpoint(b.size);
-      if(!await publishExternalPdf(db,b,{objectId:file.id,version:file.version,size:file.size,checksum:file.sha256},clock(),op))throw fail('pdf_upload_changed');
+      if(!await publishExternalPdf(db,b,{objectId:file.id,version:file.revisionId,size:file.size,checksum:file.sha256},clock(),op))throw fail('pdf_upload_changed');
       return stored(b);
     }
     try{
