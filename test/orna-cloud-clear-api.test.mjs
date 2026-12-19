@@ -66,7 +66,6 @@ test('cloud clear requires verified web session, current password and explicit c
   // No extension change or re-consent: the ordinary cursor still works, and
   // a formerly offline device may upload new data after normal re-enable.
   delete env.ORNA_ADMISSION_MODE;
-  assert.ok(await setSettings(db,a.id,{sync_mode:'orna_cloud'},Date.now()));
   await seedDevice(db,'a'.repeat(43),env.ORNA_CRX_EXTENSION_ID,a.id,Date.now()+3600000);
   const plugin=(path,body)=>req('/api/orna/v1/'+path,body,{authorization:'Bearer '+'a'.repeat(43)});
   const activityPath='reading-activity/sync',date='2026-12-19';
@@ -80,6 +79,14 @@ test('cloud clear requires verified web session, current password and explicit c
   const other=await check(await plugin(activityPath,{...change,mutation_id:crypto.randomUUID()}),200);
   assert.deepEqual(other.summaries.find(row=>row.period==='ALL'),{period:'ALL',read_seconds:60,active_days:1});
   await check(await plugin(activityPath,{...change,reset_version:0}),409);
+  // Free without a settings row can use Reading Activity; ordinary Cloud Sync is unaffected.
+  await db.prepare('DELETE FROM orna_settings WHERE user_id=?').bind(b.id).run();
+  await seedDevice(db,'b'.repeat(43),env.ORNA_CRX_EXTENSION_ID,b.id,Date.now()+3600000);
+  const freeActivity=(body)=>req('/api/orna/v1/'+activityPath,body,{authorization:'Bearer '+'b'.repeat(43)});
+  assert.deepEqual((await check(await freeActivity({date}),200)).summaries,[]);
+  const freeChange={...change,reset_version:0,mutation_id:crypto.randomUUID()};
+  assert.deepEqual((await check(await freeActivity(freeChange),200)).summaries.find(row=>row.period==='ALL'),{period:'ALL',read_seconds:30,active_days:1});
+  assert.ok(await setSettings(db,a.id,{sync_mode:'orna_cloud'},Date.now()));
 
   assert.equal((await check(await plugin('library/list',{after:500}),200)).next_cursor,500);
   const payload={kind:'category',id:crypto.randomUUID(),name:'Re-uploaded'};

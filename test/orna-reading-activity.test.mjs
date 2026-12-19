@@ -41,14 +41,11 @@ test('account-level daily batches, ISO/calendar/lifetime summaries, exact once, 
   assert.deepEqual(row(last,date),{period:date,read_seconds:100,active_days:1});
   assert.deepEqual(row(await value({date:'2021-01-01'}),'2020-W53'),{period:'2020-W53',read_seconds:10,active_days:1});
   assert.deepEqual((await value({date},'b')).summaries,[]);
-  assert.equal((await call(first,'free')).status,409);
-  assert.equal((await call({date},'free')).status,409);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM orna_reading_activity_receipt').get().n,3);
   assert.equal(db.prepare('SELECT revision FROM orna_export_state WHERE user_id=?').get('a').revision,3);
   db.prepare("UPDATE orna_settings SET sync_mode='off' WHERE user_id='a'").run();
-  assert.equal((await call(first)).status,409);
-  assert.equal((await call({date})).status,409);
-  db.prepare("UPDATE orna_settings SET sync_mode='orna_cloud' WHERE user_id='a'").run();
+  assert.deepEqual(await value(first),await value({...first}));
+  assert.deepEqual(row(await value({date}),'ALL'),row(last,'ALL'));
   db.prepare("DELETE FROM orna_reading_summary WHERE user_id='a'").run();
   db.prepare("DELETE FROM orna_reading_activity_receipt WHERE user_id='a'").run();
   db.prepare("INSERT INTO orna_cloud_reset VALUES ('a',1,0)").run();
@@ -66,5 +63,27 @@ test('malformed or duplicate days and unauthorized dimensions never mutate the a
   for(const body of [{date:'2026-02-30'},push([{date,seconds:0}]),push([{date,seconds:1.2}]),{...push([{date,seconds:1}]),mutation_id:[crypto.randomUUID()]},push([{date,seconds:2,record_id:'private'}]),push([{date,seconds:1},{date,seconds:1}]),{...push([{date,seconds:2}]),device_id:'device'},push(Array.from({length:32},()=>({date,seconds:1})))])
    assert.equal((await call(body)).status,400,JSON.stringify(body));
   assert.equal(db.prepare('SELECT COUNT(*) n FROM orna_reading_summary').get().n,0);
+ }finally{db.close();}
+});
+
+test('every authenticated account can sync without settings, subscription or Cloud Sync; clear fences all accounts',async()=>{
+ const {db,call,push,value}=await fixture();try{
+  db.prepare("DELETE FROM orna_settings WHERE user_id='free'").run();
+  const first=push([{date,seconds:20}]);
+  assert.deepEqual((await value(first,'free')).summaries.find(x=>x.period==='ALL'),{period:'ALL',read_seconds:20,active_days:1});
+  assert.deepEqual(await value(first,'free'),await value(first,'free'));
+  db.prepare("INSERT INTO orna_settings VALUES ('free','off',1)").run();
+  const second=push([{date,seconds:10}]);
+  assert.equal((await value(second,'free')).summaries.find(x=>x.period==='ALL').read_seconds,30);
+  db.prepare("INSERT INTO orna_cloud_reset VALUES ('free',1,1)").run();
+  assert.equal((await call({date},'free')).status,409);
+  assert.equal((await call(push([{date,seconds:30}],crypto.randomUUID(),1),'free')).status,409);
+  assert.equal(db.prepare("SELECT read_seconds FROM orna_reading_summary WHERE user_id='free' AND period='ALL'").get().read_seconds,30);
+  db.prepare("DELETE FROM orna_reading_summary WHERE user_id='free'").run();
+  db.prepare("DELETE FROM orna_reading_activity_receipt WHERE user_id='free'").run();
+  db.prepare("UPDATE orna_cloud_reset SET clearing=0 WHERE user_id='free'").run();
+  assert.equal((await call(first,'free')).status,409);
+  assert.deepEqual((await value({date},'free')).summaries,[]);
+  assert.equal((await value(push([{date,seconds:5}],crypto.randomUUID(),1),'free')).summaries.find(x=>x.period==='ALL').read_seconds,5);
  }finally{db.close();}
 });

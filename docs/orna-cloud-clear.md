@@ -4,7 +4,7 @@ Cloud Sync Off and entitlement loss are nondestructive. Clear cloud data
 is a separate password-confirmed action, available to verified owners
 including Free users with retained data, regardless of product admission.
 It clears the currently stored cloud library (including categories and
-tombstones), progress, PDF and cover references, and pending uploads. It also clears global reading activity aggregates and idempotency receipts.
+tombstones), progress, PDF and cover references, and pending uploads. It also clears global reading activity aggregates and idempotency receipts. Reading Activity (available to all signed-in accounts independently of Cloud Sync) pauses during clearing and automatically resumes after completion.
 Account, subscription, device sessions, preferences and device-local
 records/files are preserved. Cloud-only PDFs may become unavailable.
 

@@ -1,6 +1,3 @@
-import {cloudAccessCondition} from './cloud-retention.mjs';
-import {modeStatement} from './settings.mjs';
-
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const exact=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===keys.length&&keys.every(k=>Object.hasOwn(obj,k));
 const validDate=date=>typeof date==='string'&&/^[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}$/.test(date)&&!Number.isNaN(Date.parse(date+'T00:00:00Z'))&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date;
@@ -17,7 +14,7 @@ function monday(day){
   const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);
   return d.toISOString().slice(0,10);
 }
-const state=(db,id)=>db.prepare('SELECT COALESCE((SELECT reset_version FROM orna_cloud_reset WHERE user_id=?),0) AS reset_version').bind(id);
+const state=(db,id)=>db.prepare('SELECT COALESCE((SELECT reset_version FROM orna_cloud_reset WHERE user_id=?),0) AS reset_version, COALESCE((SELECT clearing FROM orna_cloud_reset WHERE user_id=?),0) AS clearing').bind(id,id);
 const receipt=(db,id,mutation)=>db.prepare('SELECT mutation_id FROM orna_reading_activity_receipt WHERE user_id=? AND mutation_id=?').bind(id,mutation);
 function snapshot(db,id,date){
   const year=date.slice(0,4),week=periods(date)[2];
@@ -28,25 +25,25 @@ function snapshot(db,id,date){
     (period BETWEEN ? AND ? AND length(period)=10)) ORDER BY period`)
     .bind(id,year,week,year+'-01',year+'-12-31',monday(date),date);
 }
-function respond(mode,version,rows,body){
-  if(mode.results[0]?.sync_mode!=='orna_cloud')return json({error:'sync_mode_inactive'},409);
-  const reset_version=version.results[0].reset_version;
+function respond(version,rows,body){
+  const {reset_version,clearing}=version.results[0];
+  if(clearing)return json({error:'clear_in_progress'},409);
   if(body.mutation_id&&body.reset_version!==reset_version)return json({error:'activity_reset',reset_version},409);
   return json({reset_version,summaries:rows.results,...(body.mutation_id?{ack:body.mutation_id}:{})});
 }
-export async function readingActivityRequest(db,userId,body,now=Date.now()){
+export async function readingActivityRequest(db,userId,body){
   const push=exact(body,['date','mutation_id','reset_version','deltas']);
   if(!validDate(body?.date)||!push&&!exact(body,['date'])||push&&(
     typeof body.mutation_id!=='string'||!uuid.test(body.mutation_id)||!Number.isSafeInteger(body.reset_version)||body.reset_version<0||
     !Array.isArray(body.deltas)||!body.deltas.length||body.deltas.length>31||!body.deltas.every(validDelta)||
     new Set(body.deltas.map(d=>d.date)).size!==body.deltas.length))return json({error:'invalid_request'},400);
-  const read=[modeStatement(db,userId,now),state(db,userId),snapshot(db,userId,body.date)];
+  const read=[state(db,userId),snapshot(db,userId,body.date)];
   if(!push)return respond(...await db.batch(read),body);
-  const gate=cloudAccessCondition(userId,now);
-  const guard=`EXISTS(SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
-    AND (${gate.sql}) AND COALESCE((SELECT reset_version FROM orna_cloud_reset WHERE user_id=?),0)=?
+  // The authenticated owner may sync on any plan, even with Cloud Sync Off.
+  // Clearing remains a transactional fence for both receipts and aggregates.
+  const guard=`COALESCE((SELECT reset_version FROM orna_cloud_reset WHERE user_id=?),0)=?
     AND NOT EXISTS(SELECT 1 FROM orna_cloud_reset WHERE user_id=? AND clearing=1)`;
-  const args=[userId,...gate.args,userId,body.reset_version,userId];
+  const args=[userId,body.reset_version,userId];
   const upsert=`ON CONFLICT(user_id,period) DO UPDATE SET read_seconds=read_seconds+excluded.read_seconds,
     active_days=active_days+excluded.active_days`;
   const guardedReceipt=`(${guard}) AND EXISTS(SELECT 1 FROM orna_reading_activity_receipt WHERE user_id=? AND mutation_id=?)`;
@@ -68,14 +65,14 @@ export async function readingActivityRequest(db,userId,body,now=Date.now()){
     ON CONFLICT(user_id) DO UPDATE SET revision=revision+1`).bind(userId,...guardedArgs));
   try{
     const results=await db.batch([...writes,...read]);
-    return respond(...results.slice(-3),body);
+    return respond(...results.slice(-2),body);
   }catch(error){
     // Unique receipt conflict rolls back the entire transaction. Only a
     // committed receipt can acknowledge an uncertain request; a different
     // database failure must remain retryable.
-    const [mode,version,rows,seen]=await db.batch([...read,receipt(db,userId,body.mutation_id)]);
-    if(mode.results[0]?.sync_mode!=='orna_cloud'||version.results[0].reset_version!==body.reset_version||seen.results.length)
-      return respond(mode,version,rows,body);
+    const [version,rows,seen]=await db.batch([...read,receipt(db,userId,body.mutation_id)]);
+    if(version.results[0].clearing||version.results[0].reset_version!==body.reset_version||seen.results.length)
+      return respond(version,rows,body);
     throw error;
   }
 }

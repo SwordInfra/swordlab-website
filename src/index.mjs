@@ -585,7 +585,7 @@ async function handle(request,env,ctx) {
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
     if(!user)return error(401,'sign_in_required');
     let input;try{input=await readBody(request,8192);}catch{return error(400,'invalid_request');}
-    try{return await readingActivityRequest(env.AUTH_DB,user.id,input,Date.now());}
+    try{return await readingActivityRequest(env.AUTH_DB,user.id,input);}
     catch{return error(503,'reading_activity_unavailable');}
   }
   if(path.startsWith('/api/orna/v1/progress/')){
