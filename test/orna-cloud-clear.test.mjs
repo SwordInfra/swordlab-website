@@ -11,7 +11,7 @@ const key=n=>String(n).padStart(43,'0');
 async function fixture(){
   const db=new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys=ON');
-  for(const name of ['0001_auth','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0045_orna_pdf_provider_settings','0011_orna_pdf_metadata','0017_orna_progress_operation_time','0019_orna_library_field_times','0028_orna_pdf_upload_reservations','0041_orna_cloud_export','0042_orna_cloud_reset'])db.exec(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8'));
+  for(const name of ['0001_auth','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0045_orna_pdf_provider_settings','0011_orna_pdf_metadata','0017_orna_progress_operation_time','0019_orna_library_field_times','0028_orna_pdf_upload_reservations','0041_orna_cloud_export','0042_orna_cloud_reset','0050_orna_reading_activity'])db.exec(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8'));
   for(const id of ['a','b','empty']){
     db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,1,1)').run(id,id,id+'@test.invalid');
     if(id!=='empty'){
@@ -64,7 +64,7 @@ test('clear starts atomically with settings CAS and no deletion; Off and Free us
   const {db,adapter,fill}=await fixture();try{
     fill('a',2);
     const old=await clearStatus(adapter,session());
-    assert.deepEqual(old,{reset_version:0,clearing:false,settings_updated_at:100,remaining:{catalog:2,progress:2,uploads:0}});
+    assert.deepEqual(old,{reset_version:0,clearing:false,settings_updated_at:100,remaining:{catalog:2,progress:2,uploads:0,activity:0}});
     await assert.rejects(beginClear(adapter,secret,session(),{reset_version:0,settings_updated_at:99},now),/clear_changed/);
     assert.equal(row(db,'orna_cloud_reset').length,0);
     const started=await begin(adapter);
@@ -82,7 +82,7 @@ test('clear starts atomically with settings CAS and no deletion; Off and Free us
     const empty=await begin(adapter,session('empty','empty-session'));
     assert.equal(empty.reset_version,1);assert.equal(row(db,'orna_settings','empty')[0].sync_mode,'off');
     const done=await clearBatch(adapter,secret,session('empty','empty-session'),empty.token,now);
-    assert.equal(done.clearing,false);assert.deepEqual(done.remaining,{catalog:0,progress:0,uploads:0});
+    assert.equal(done.clearing,false);assert.deepEqual(done.remaining,{catalog:0,progress:0,uploads:0,activity:0});
   }finally{db.close();}
 });
 
@@ -92,7 +92,7 @@ test('interruption, replay and R2 journal retention; only the owner is detached,
     const started=await begin(adapter);
     const first=await clearBatch(adapter,secret,session(),started.token,now);
     assert.equal(first.clearing,true);
-    assert.deepEqual(first.remaining,{catalog:2,progress:2,uploads:0});
+    assert.deepEqual(first.remaining,{catalog:2,progress:2,uploads:0,activity:0});
     assert.equal(row(db,'orna_pdf_objects').length,2);assert.equal(row(db,'orna_cover_objects').length,1);
     assert.equal(row(db,'orna_pdf_objects').find(x=>x.object_key==='a-pending').upload_closed,1);
     assert.equal(row(db,'orna_pdf_storage').length,0);assert.equal(row(db,'orna_pdf_metadata').length,0);
@@ -100,7 +100,7 @@ test('interruption, replay and R2 journal retention; only the owner is detached,
     // No more batches arrive: no detached data is re-created, no scheduled continuation.
     assert.deepEqual((await clearStatus(adapter,session())).remaining,first.remaining);
     const done=await clearBatch(adapter,secret,session(),started.token,now+1);
-    assert.equal(done.clearing,false);assert.deepEqual(done.remaining,{catalog:0,progress:0,uploads:0});
+    assert.equal(done.clearing,false);assert.deepEqual(done.remaining,{catalog:0,progress:0,uploads:0,activity:0});
     assert.equal(row(db,'orna_library_state').length,1,'keep ordinary sync consent and cursor');
     assert.deepEqual(await clearBatch(adapter,secret,session(),started.token,now+2),done);
     assert.equal(row(db,'orna_library','b').length,3);
@@ -139,7 +139,7 @@ test('transaction rollback, response loss, concurrent tabs and large 10k/50k lib
       fill('a',n);const started=await begin(adapter);
       db.exec("CREATE TRIGGER fixture_fail BEFORE DELETE ON orna_progress WHEN OLD.user_id='a' BEGIN SELECT RAISE(ABORT,'fixture failure'); END");
       await assert.rejects(clearBatch(adapter,secret,session(),started.token,now),/fixture failure/);
-      assert.deepEqual((await clearStatus(adapter,session())).remaining,{catalog:n,progress:n,uploads:0});
+      assert.deepEqual((await clearStatus(adapter,session())).remaining,{catalog:n,progress:n,uploads:0,activity:0});
       db.exec('DROP TRIGGER fixture_fail');
       // The committed response is lost; retry operates on the remaining rows.
       await clearBatch(adapter,secret,session(),started.token,now);
@@ -153,7 +153,7 @@ test('transaction rollback, response loss, concurrent tabs and large 10k/50k lib
         previous=current.remaining.catalog;
         assert.ok(results.every(x=>x.reset_version===1));
       }while(current.clearing);
-      assert.deepEqual(current.remaining,{catalog:0,progress:0,uploads:0});
+      assert.deepEqual(current.remaining,{catalog:0,progress:0,uploads:0,activity:0});
     }finally{db.close();}
   }
 });
@@ -164,7 +164,7 @@ test('Miniflare D1 executes the additive migration and transactional clear engin
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'clear-engine'},compatibilityDate:'2026-11-28'}));
   try{
     const db=await mf.getD1Database('AUTH_DB');
-    for(const name of ['0001_auth','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0045_orna_pdf_provider_settings','0011_orna_pdf_metadata','0017_orna_progress_operation_time','0019_orna_library_field_times','0028_orna_pdf_upload_reservations','0041_orna_cloud_export','0042_orna_cloud_reset']){
+    for(const name of ['0001_auth','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0045_orna_pdf_provider_settings','0011_orna_pdf_metadata','0017_orna_progress_operation_time','0019_orna_library_field_times','0028_orna_pdf_upload_reservations','0041_orna_cloud_export','0042_orna_cloud_reset','0050_orna_reading_activity']){
       const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -174,7 +174,7 @@ test('Miniflare D1 executes the additive migration and transactional clear engin
     assert.equal(clear.reset_version,1);assert.equal(clear.clearing,true);
     await assert.rejects(exportPage(db,secret,session(),download.next,now),/export_changed/);
     const finished=await clearBatch(db,secret,session(),clear.token,now);
-    assert.deepEqual(finished,{reset_version:1,clearing:false,remaining:{catalog:0,progress:0,uploads:0}});
+    assert.deepEqual(finished,{reset_version:1,clearing:false,remaining:{catalog:0,progress:0,uploads:0,activity:0}});
     assert.deepEqual(await clearBatch(db,secret,session(),clear.token,now),finished);
     const status=await clearStatus(db,session());
     assert.equal(status.clearing,false);
@@ -225,4 +225,20 @@ test('existing GC retries object failures without detaching the remaining live c
 test('clear engine is never invoked by scheduled maintenance',async()=>{
   const worker=await readFile(new URL('../src/index.mjs',import.meta.url),'utf8');
   assert.doesNotMatch(worker.slice(worker.indexOf('async scheduled(')),/beginClear\(|clearBatch\(/);
+});
+
+test('account clear removes global reading summaries and receipts in bounded batches without touching another owner',async()=>{
+ const {db,adapter}=await fixture();try{
+   for(const id of ['a','b']){
+     db.prepare('INSERT INTO orna_reading_summary VALUES (?,?,?,?)').run(id,'ALL',30,1);
+     for(let i=0;i<115;i++)db.prepare('INSERT INTO orna_reading_activity_receipt VALUES (?,?)').run(id,crypto.randomUUID());
+   }
+   const start=await begin(adapter);assert.equal(start.remaining.activity,116);
+   const partial=await clearBatch(adapter,secret,session(),start.token,now);
+   assert.equal(partial.clearing,true);assert.equal(partial.remaining.activity,15);
+   const done=await clearBatch(adapter,secret,session(),start.token,now);
+   assert.equal(done.clearing,false);assert.equal(done.remaining.activity,0);
+   assert.equal(row(db,'orna_reading_activity_receipt','b').length,115);
+   assert.equal(row(db,'orna_reading_summary','b').length,1);
+ }finally{db.close();}
 });

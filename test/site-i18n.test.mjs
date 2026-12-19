@@ -80,7 +80,7 @@ test('every canonical privacy paragraph has complete translations',async()=>{
   const html=await readFile(new URL('../public/privacy/index.html',import.meta.url),'utf8');
   const section=html.match(/<section id="privacy-policy">([\s\S]*?)<\/section>/)[1];
   const keys=[...section.matchAll(/<(?:h2|p)>([^<>]+)<\/(?:h2|p)>/g)].map(m=>m[1].trim());
-  assert.equal(keys.length,12);
+  assert.equal(keys.length,13);
   for(const locale of ['zh-CN','zh-TW','ja']){
     const catalog=context.SwordLabTranslations[locale];
     for(const key of keys)assert.ok(catalog[key]&&catalog[key]!==key,locale+': '+key);

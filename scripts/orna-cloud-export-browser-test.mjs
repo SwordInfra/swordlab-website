@@ -12,7 +12,7 @@ export async function testCloudExport(browser,url){
    await page.route('**/api/auth/get-session',route=>route.fulfill({json:{user:{emailVerified:true}}}));
    await page.route('**/api/products/orna/data/v1/clear',route=>{
     assert.equal(route.request().method(),'GET');
-    return route.fulfill({json:{reset_version:clearing?1:0,clearing,settings_updated_at:100,remaining:{catalog:101,progress:0,uploads:0}}});
+    return route.fulfill({json:{reset_version:clearing?1:0,clearing,settings_updated_at:100,remaining:{catalog:101,progress:0,uploads:0,activity:0}}});
    });
    await page.route('**/api/products/orna/data/v1/export',route=>{
     assert.equal(route.request().method(),'POST');assert.deepEqual(route.request().postDataJSON(),{password:'export-password-fixture'});calls++;
@@ -23,7 +23,7 @@ export async function testCloudExport(browser,url){
     const {cursor}=route.request().postDataJSON();
     if(mode==='cancel'){await new Promise(r=>setTimeout(r,800));return route.fulfill({json:{section:'catalog',items:catalog,next:'progress'}}).catch(()=>{});}
     if(mode==='changed')return route.fulfill({status:409,json:{error:'export_changed'}});
-    return route.fulfill({json:cursor==='catalog'?{section:'catalog',items:catalog,next:'progress'}:{section:'progress',items:progress,next:null}});
+    return route.fulfill({json:cursor==='catalog'?{section:'catalog',items:catalog,next:'progress'}:cursor==='progress'?{section:'progress',items:progress,next:'reading_activity'}:{section:'reading_activity',items:[],next:null}});
    });
    await page.goto(url+'/console/orna/data/');assert.equal(await page.locator('h1').innerText(),title);
    assert.equal(await page.locator('.settings-nav-item[aria-current="page"]').innerText(),title);
@@ -66,7 +66,7 @@ export async function testCloudExport(browser,url){
    const downloaded=page.waitForEvent('download');await page.locator('#data-submit').click();const file=await downloaded;
    assert.equal(file.suggestedFilename(),'Orna-cloud-data-2026-12-12.json');
    const result=JSON.parse(await readFile(await file.path(),'utf8'));
-   assert.deepEqual(result,{format:start.format,schema_version:1,exported_at:start.exported_at,catalog,progress});
+   assert.deepEqual(result,{format:start.format,schema_version:1,exported_at:start.exported_at,catalog,progress,reading_activity:[]});
    await page.locator('#data-message').waitFor();assert.equal(calls,1);
    if(locale==='en-US'){
     await page.screenshot({path:'artifacts/orna-cloud-export-'+theme+'.png',fullPage:true});

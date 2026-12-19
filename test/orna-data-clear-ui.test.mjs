@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
 import {runClear,remainingCount} from '../public/assets/orna-data-clear.mjs';
-const state=(n,clearing=true)=>({reset_version:1,clearing,remaining:{catalog:n,progress:0,uploads:0}});
+const state=(n,clearing=true)=>({reset_version:1,clearing,remaining:{catalog:n,progress:0,uploads:0,activity:0}});
 test('browser clear loop sends bounded requests sequentially; stops on error and abort; retry uses the same capability',async()=>{
  const start={...state(201),token:'fixture-token'},seen=[],calls=[];
  let fail=true;

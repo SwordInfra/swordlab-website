@@ -4,7 +4,7 @@ Cloud Sync Off and entitlement loss are nondestructive. Clear cloud data
 is a separate password-confirmed action, available to verified owners
 including Free users with retained data, regardless of product admission.
 It clears the currently stored cloud library (including categories and
-tombstones), progress, PDF and cover references, and pending uploads.
+tombstones), progress, PDF and cover references, and pending uploads. It also clears global reading activity aggregates and idempotency receipts.
 Account, subscription, device sessions, preferences and device-local
 records/files are preserved. Cloud-only PDFs may become unavailable.
 
@@ -22,8 +22,7 @@ the Worker. Do not apply the abandoned 0043 device-consent migration.
 The earlier archive retirement migration must already have succeeded.
 
 The existing `orna_cloud_reset(user_id, reset_version, clearing)` table
-has only two owner-specific safety fields. The version protects against
-replay of an obsolete destructive authorization, not ordinary sync. The
+has only two owner-specific safety fields. The version protects against replay of an obsolete destructive authorization and fences uncertain reading-activity batches after clear; ordinary catalog/progress sync is unchanged. The
 lock prevents re-enable until the remaining cloud rows have been detached.
 No task queue, persistent progress/counters, cursor or background logical
 deletion. The partial index supports bounded pending-upload closure.
@@ -49,11 +48,11 @@ page memory. Reauthorization resumes the same incomplete clear. A
 completed token replay is a no-op even if data has been uploaded again;
 a token for an older operation cannot affect a newer one.
 
-Each batch detaches up to 100 catalog rows and 100 progress rows and
+Each batch detaches up to 100 reading-activity summary rows and 100 reading-activity receipts, up to 100 catalog rows and 100 progress rows and
 closes up to 100 uncommitted uploads. FK cascades detach PDF/cover
 pointers, normal usage triggers update storage accounting. The
 existing consent/sequence row is deliberately retained. Once no
-catalog, progress or unclosed uploads remain, release the clearing lock.
+catalog, progress, reading activity or unclosed uploads remain, release the clearing lock.
 All batches return authoritative counts from the same transaction.
 Normal sync writes are gated by sync mode; no special client protocol.
 Export is rejected while clearing and old export cursors are invalidated.

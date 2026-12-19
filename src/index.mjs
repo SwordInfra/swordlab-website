@@ -16,6 +16,7 @@ import {monitorLivePayments} from './products/orna/payment-alerts.mjs';
 import {liveBillingAsset,getBillingUsage,getCloudUsage} from './products/orna/live-billing-ui.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import {getReaderPreference,setReaderPreference,validReaderPreference} from './products/orna/reader-preference.mjs';
+import {readingActivityRequest} from './products/orna/reading-activity.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
 import {externalPdfUploadRequest,isExternalUploadOperation} from './products/orna/external-pdf-upload-api.mjs';
@@ -578,6 +579,14 @@ async function handle(request,env,ctx) {
       }
       return response;
     }catch{return error(503,'library_unavailable');}
+  }
+  if(path==='/api/orna/v1/reading-activity/sync'){
+    if(request.method!=='POST')return error(405,'method_not_allowed');
+    const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
+    if(!user)return error(401,'sign_in_required');
+    let input;try{input=await readBody(request,8192);}catch{return error(400,'invalid_request');}
+    try{return await readingActivityRequest(env.AUTH_DB,user.id,input,Date.now());}
+    catch{return error(503,'reading_activity_unavailable');}
   }
   if(path.startsWith('/api/orna/v1/progress/')){
     const op=path.slice('/api/orna/v1/progress/'.length);
