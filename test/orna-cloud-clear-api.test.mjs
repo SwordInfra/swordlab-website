@@ -10,7 +10,7 @@ test('cloud clear requires verified web session, current password and explicit c
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'cloud-export-test'},compatibilityDate:'2026-11-28'}));
  try{
   const db=await mf.getD1Database('AUTH_DB');
-  for(const file of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0045_orna_pdf_provider_settings','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0023_orna_paddle_live_management','0025_orna_admin_grants','0028_orna_pdf_upload_reservations','0029_orna_online_leases','0041_orna_cloud_export','0042_orna_cloud_reset']){
+  for(const file of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0045_orna_pdf_provider_settings','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0023_orna_paddle_live_management','0025_orna_admin_grants','0028_orna_pdf_upload_reservations','0029_orna_online_leases','0041_orna_cloud_export','0042_orna_cloud_reset','0050_orna_reading_activity']){
    const sql=(await readFile(new URL('../migrations/auth/'+file+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
    for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
   }
@@ -38,7 +38,7 @@ test('cloud clear requires verified web session, current password and explicit c
   }
   for(let i=1;i<=101;i++)await db.prepare('INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at) VALUES (?,?,NULL,1,?,?,1)').bind(a.id,String(i).padStart(43,'0'),i,'m'.repeat(36)).run();
   const before=await check(await get(clear,undefined),200);
-  assert.deepEqual(before.remaining,{catalog:101,progress:1,uploads:0});
+  assert.deepEqual(before.remaining,{catalog:101,progress:1,uploads:0,activity:0});
   const input={password,confirm:true,reset_version:before.reset_version,settings_updated_at:before.settings_updated_at};
   await check(await get(clear,input,a,{origin:'https://evil.test'}),403);
   await check(await get(clear,{...input,user_id:b.id}),400);
@@ -60,15 +60,34 @@ test('cloud clear requires verified web session, current password and explicit c
   await db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES (?,'pro','active',?,?,0,?)").bind(a.id,now-1000,now+3600000,now).run();
   await assert.rejects(setSettings(db,a.id,{sync_mode:'orna_cloud'},Date.now()),/clear_in_progress/);
   const done=await check(await get(batch,{token:started.token}),200);
-  assert.equal(done.clearing,false);assert.deepEqual(done.remaining,{catalog:0,progress:0,uploads:0});
+  assert.equal(done.clearing,false);assert.deepEqual(done.remaining,{catalog:0,progress:0,uploads:0,activity:0});
   assert.equal((await db.prepare('SELECT sequence FROM orna_library_state WHERE user_id=?').bind(a.id).first()).sequence,500);
   assert.equal((await db.prepare('SELECT COUNT(*) n FROM orna_progress WHERE user_id=?').bind(b.id).first()).n,1);
   // No extension change or re-consent: the ordinary cursor still works, and
   // a formerly offline device may upload new data after normal re-enable.
   delete env.ORNA_ADMISSION_MODE;
-  assert.ok(await setSettings(db,a.id,{sync_mode:'orna_cloud'},Date.now()));
   await seedDevice(db,'a'.repeat(43),env.ORNA_CRX_EXTENSION_ID,a.id,Date.now()+3600000);
   const plugin=(path,body)=>req('/api/orna/v1/'+path,body,{authorization:'Bearer '+'a'.repeat(43)});
+  const activityPath='reading-activity/sync',date='2026-12-19';
+  await check(await req('/api/orna/v1/'+activityPath,{date}),401);
+  const activity=await check(await plugin(activityPath,{date}),200);
+  assert.equal(activity.reset_version,1);assert.deepEqual(activity.summaries,[]);
+  const change={date,reset_version:1,mutation_id:crypto.randomUUID(),deltas:[{date,seconds:30}]};
+  const firstActivity=await check(await plugin(activityPath,change),200);
+  assert.deepEqual(firstActivity.summaries.find(row=>row.period==='ALL'),{period:'ALL',read_seconds:30,active_days:1});
+  assert.deepEqual(await check(await plugin(activityPath,change),200),firstActivity);
+  const other=await check(await plugin(activityPath,{...change,mutation_id:crypto.randomUUID()}),200);
+  assert.deepEqual(other.summaries.find(row=>row.period==='ALL'),{period:'ALL',read_seconds:60,active_days:1});
+  await check(await plugin(activityPath,{...change,reset_version:0}),409);
+  // Free without a settings row can use Reading Activity; ordinary Cloud Sync is unaffected.
+  await db.prepare('DELETE FROM orna_settings WHERE user_id=?').bind(b.id).run();
+  await seedDevice(db,'b'.repeat(43),env.ORNA_CRX_EXTENSION_ID,b.id,Date.now()+3600000);
+  const freeActivity=(body)=>req('/api/orna/v1/'+activityPath,body,{authorization:'Bearer '+'b'.repeat(43)});
+  assert.deepEqual((await check(await freeActivity({date}),200)).summaries,[]);
+  const freeChange={...change,reset_version:0,mutation_id:crypto.randomUUID()};
+  assert.deepEqual((await check(await freeActivity(freeChange),200)).summaries.find(row=>row.period==='ALL'),{period:'ALL',read_seconds:30,active_days:1});
+  assert.ok(await setSettings(db,a.id,{sync_mode:'orna_cloud'},Date.now()));
+
   assert.equal((await check(await plugin('library/list',{after:500}),200)).next_cursor,500);
   const payload={kind:'category',id:crypto.randomUUID(),name:'Re-uploaded'};
   const {createHash}=await import('node:crypto');

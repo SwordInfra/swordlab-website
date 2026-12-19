@@ -56,7 +56,7 @@ function fixture(path,method){
  [billing+'cloud-usage']:{effective_plan:plan,storage_bytes:n*1048576,synced_records:n,limits:ent.limits,capabilities:ent.capabilities,retention:{state:plan==='free'?'retained':'eligible'}},
  [billing+'trial']:{...view,eligible:false},[billing+'entitlements']:view,[billing+'config']:{enabled:true},
  [key+'devices']:{plan,online:devices.length,limit:ent.limits.devices,devices},
- [key+'data/v1/clear']:{reset_version:0,clearing:false,settings_updated_at:100,remaining:{catalog:n,progress:n,uploads:0}},
+ [key+'data/v1/clear']:{reset_version:0,clearing:false,settings_updated_at:100,remaining:{catalog:n,progress:n,uploads:0,activity:0}},
  '/admin/api/orna/users':{users:[{...user,email_verified:true,created_at:now,sync_mode:'off',cloud_record_count:n,web_record_count:n,online_pdf_record_count:0,local_pdf_record_count:0,progress_record_count:0,cloud_storage_bytes:0,effective_plan:plan,entitlement_source:view.source,trial:view.trial,subscription:view.subscription}],total:1,page:1,limit:25},
  '/admin/api/orna/waitlist':{entries:[{id:'bench',email:user.email,status:'pending',requested_at:now}],total:1,page:1,limit:20}
  };

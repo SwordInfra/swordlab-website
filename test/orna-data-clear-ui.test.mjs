@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
 import {runClear,remainingCount} from '../public/assets/orna-data-clear.mjs';
-const state=(n,clearing=true)=>({reset_version:1,clearing,remaining:{catalog:n,progress:0,uploads:0}});
+const state=(n,clearing=true)=>({reset_version:1,clearing,remaining:{catalog:n,progress:0,uploads:0,activity:0}});
 test('browser clear loop sends bounded requests sequentially; stops on error and abort; retry uses the same capability',async()=>{
  const start={...state(201),token:'fixture-token'},seen=[],calls=[];
  let fail=true;
@@ -29,11 +29,11 @@ test('clear card, confirmation and progress reuse existing Console styles with c
  const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
  const html=await read('public/console/orna/data/index.html');
  assert.match(html,/id="clear-card"[^>]+hidden/);assert.match(html,/id="clear-password" type="password"/);
- assert.match(html,/id="clear-bar"/);assert.match(html,/local data may be uploaded again/);
+ assert.match(html,/id="clear-bar"/);assert.match(html,/local data may be uploaded again/);assert.match(html,/Reading Activity sync resumes automatically after clearing/);
  assert.match(html,/Closing this page stops clearing/);
  assert.match(html,/id="clear-submit"/);
  const context={};runInNewContext(await read('public/assets/site-i18n-catalog.js'),context);
- for(const locale of ['zh-CN','zh-TW','ja'])for(const text of ['Clear cloud data','Confirm clear','Continue clearing','Clearing interrupted','{0} items remaining','Local data is kept. If you turn Cloud Sync on again, local data may be uploaded again.','Cloud data cleared. Cloud Sync is off. Remaining storage copies will be cleaned up.'])assert.ok(context.SwordLabTranslations[locale][text],locale+': '+text);
+ for(const locale of ['zh-CN','zh-TW','ja'])for(const text of ['Clear cloud data','Confirm clear','Continue clearing','Clearing interrupted','{0} items remaining','Local data is kept. If you turn Cloud Sync on again, local data may be uploaded again. Reading Activity sync resumes automatically after clearing.','Cloud data cleared. Cloud Sync is off. Remaining storage copies will be cleaned up.'])assert.ok(context.SwordLabTranslations[locale][text],locale+': '+text);
 });
 
 test('data management uses filled brand entry actions and red only for destructive confirmation',async()=>{

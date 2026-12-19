@@ -20,12 +20,13 @@ const stateSql=`SELECT
 const remainingSql=`SELECT
   (SELECT COUNT(*) FROM orna_library WHERE user_id=?) AS catalog,
   (SELECT COUNT(*) FROM orna_progress WHERE user_id=?) AS progress,
-  (SELECT COUNT(*) FROM orna_pdf_objects WHERE user_id=? AND committed=0 AND upload_closed=0) AS uploads`;
+  (SELECT COUNT(*) FROM orna_pdf_objects WHERE user_id=? AND committed=0 AND upload_closed=0) AS uploads,
+  (SELECT COUNT(*) FROM orna_reading_summary WHERE user_id=?)+(SELECT COUNT(*) FROM orna_reading_activity_receipt WHERE user_id=?) AS activity`;
 const state=(db,id)=>db.prepare(stateSql).bind(id,id,id);
-const remaining=(db,id)=>db.prepare(remainingSql).bind(id,id,id);
+const remaining=(db,id)=>db.prepare(remainingSql).bind(id,id,id,id,id);
 const view=(s,r)=>({...s,clearing:!!s.clearing,remaining:{...r}});
 const fence='EXISTS(SELECT 1 FROM orna_cloud_reset WHERE user_id=? AND reset_version=? AND clearing=1)';
-const zero=()=>({catalog:0,progress:0,uploads:0});
+const zero=()=>({catalog:0,progress:0,uploads:0,activity:0});
 
 export async function clearStatus(db,session){
   if(!validSession(session))throw invalid();
@@ -102,7 +103,7 @@ async function authorizedVersion(secret,session,token,now){
 export async function clearBatch(db,secret,session,token,now=Date.now()){
   const version=await authorizedVersion(secret,session,token,now);
   const id=session.user.id;
-  const [, , , ,s,r]=await db.batch([
+  const [, , , , , ,s,r]=await db.batch([
     db.prepare(`DELETE FROM orna_library WHERE user_id=? AND record_key IN
       (SELECT record_key FROM orna_library WHERE user_id=? ORDER BY record_key LIMIT ?) AND ${fence}`)
       .bind(id,id,CLEAR_BATCH_SIZE,id,version),
@@ -112,13 +113,21 @@ export async function clearBatch(db,secret,session,token,now=Date.now()){
     db.prepare(`UPDATE orna_pdf_objects SET upload_closed=1 WHERE user_id=? AND committed=0 AND upload_closed=0
       AND object_key IN (SELECT object_key FROM orna_pdf_objects WHERE user_id=? AND committed=0 AND upload_closed=0 ORDER BY object_key LIMIT ?)
       AND ${fence}`).bind(id,id,CLEAR_BATCH_SIZE,id,version),
+    db.prepare(`DELETE FROM orna_reading_summary WHERE user_id=? AND period IN
+      (SELECT period FROM orna_reading_summary WHERE user_id=? ORDER BY period LIMIT ?) AND ${fence}`)
+      .bind(id,id,CLEAR_BATCH_SIZE,id,version),
+    db.prepare(`DELETE FROM orna_reading_activity_receipt WHERE user_id=? AND mutation_id IN
+      (SELECT mutation_id FROM orna_reading_activity_receipt WHERE user_id=? ORDER BY mutation_id LIMIT ?) AND ${fence}`)
+      .bind(id,id,CLEAR_BATCH_SIZE,id,version),
     // Keep ordinary consent and the monotonic catalog sequence. Neither is
     // reading data; deleting them would invalidate old clients’ cursors.
     db.prepare(`UPDATE orna_cloud_reset SET clearing=0 WHERE user_id=? AND reset_version=? AND clearing=1
       AND NOT EXISTS(SELECT 1 FROM orna_library WHERE user_id=?)
       AND NOT EXISTS(SELECT 1 FROM orna_progress WHERE user_id=?)
-      AND NOT EXISTS(SELECT 1 FROM orna_pdf_objects WHERE user_id=? AND committed=0 AND upload_closed=0)`)
-      .bind(id,version,id,id,id),
+      AND NOT EXISTS(SELECT 1 FROM orna_pdf_objects WHERE user_id=? AND committed=0 AND upload_closed=0)
+      AND NOT EXISTS(SELECT 1 FROM orna_reading_summary WHERE user_id=?)
+      AND NOT EXISTS(SELECT 1 FROM orna_reading_activity_receipt WHERE user_id=?)`)
+      .bind(id,version,id,id,id,id,id),
     state(db,id),remaining(db,id)
   ]);
   const current=s.results[0];

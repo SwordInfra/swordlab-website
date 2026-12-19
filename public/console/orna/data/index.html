@@ -45,7 +45,7 @@
       <section class="settings-card data-management-card" aria-labelledby="data-export-title">
         <div class="data-management-row">
           <div class="data-management-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 15v5h14v-5"/></svg></div>
-          <div class="data-management-copy"><h2 id="data-export-title">Download cloud data</h2><p>Download your reading records, categories and progress as JSON.</p><p>PDF files are not included.</p></div>
+          <div class="data-management-copy"><h2 id="data-export-title">Download cloud data</h2><p>Download your reading records, categories, progress and reading activity as JSON.</p><p>PDF files are not included.</p></div>
           <button id="data-download" class="primary" type="button">Download</button>
         </div>
         <p id="data-message" class="settings-hint data-message" role="status" aria-live="polite" hidden></p>
@@ -79,7 +79,7 @@
   <dialog id="clear-verify" class="sync-confirm-dialog" aria-labelledby="clear-verify-title">
     <h2 id="clear-verify-title">Clear cloud data?</h2>
     <p>Cloud Sync will be turned off. Clearing cannot be undone. PDFs stored only in the cloud will become unavailable.</p>
-    <p>Local data is kept. If you turn Cloud Sync on again, local data may be uploaded again.</p>
+    <p>Local data is kept. If you turn Cloud Sync on again, local data may be uploaded again. Reading Activity sync resumes automatically after clearing.</p>
     <form id="clear-form">
       <label class="data-password-label" for="clear-password">Password</label>
       <input class="data-password" id="clear-password" type="password" autocomplete="current-password" maxlength="128" required>

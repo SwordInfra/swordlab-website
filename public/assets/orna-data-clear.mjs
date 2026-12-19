@@ -3,8 +3,8 @@ const path='/api/products/orna/data/v1/clear';
 const safeCount=n=>Number.isSafeInteger(n)&&n>=0;
 export function remainingCount(state){
   const r=state?.remaining;
-  if(!r||!['catalog','progress','uploads'].every(k=>safeCount(r[k]))||!safeCount(r.catalog+r.progress+r.uploads)||typeof state.clearing!=='boolean'||!safeCount(state.reset_version))throw Error('clear_unavailable');
-  return r.catalog+r.progress+r.uploads;
+  if(!r||!['catalog','progress','uploads','activity'].every(k=>safeCount(r[k]))||!safeCount(r.catalog+r.progress+r.uploads+r.activity)||typeof state.clearing!=='boolean'||!safeCount(state.reset_version))throw Error('clear_unavailable');
+  return r.catalog+r.progress+r.uploads+r.activity;
 }
 // Only one request at a time, no server-side loop or stored progress.
 export async function runClear(start,fetchBatch,onProgress,signal){
