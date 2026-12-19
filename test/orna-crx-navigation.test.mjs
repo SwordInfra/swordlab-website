@@ -380,11 +380,11 @@ test('Chrome requests its own metadata and rejects Edge package URLs and Windows
  assert.equal(seen.at(-1),'/api/products/orna/install/crx/chrome/windows');
  assert.equal(await fetchCrxRelease(fetcher({...windows,browser:'edge'}),true,{browser:'chrome'}),null);
  let denied;
- assert.equal(await fetchCrxRelease(async()=>Response.json({error:'reader_not_entitled'},{status:403}),true,{browser:'chrome',onDenied:value=>denied=value}),null);
- assert.equal(denied,'/console/orna/subscription/');
+ assert.equal(await fetchCrxRelease(async()=>Response.json({error:'orna_activation_required',schema_version:1},{status:403}),true,{browser:'chrome',onDenied:value=>denied=value}),null);
+ assert.equal(denied,'/products/orna/activate/');
 });
 
-test('Chrome wizard authorizes the selected platform and links only to the paid Chrome package',async()=>{
+test('Chrome wizard authorizes the selected platform and links only to the Chrome package',async()=>{
  for(const platform of ['macos','windows']){
   const w=await wizard(new Map(),undefined,{platform,browser:'chrome'});
   assert.equal(w.state(),'download');

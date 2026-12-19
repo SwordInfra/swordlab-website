@@ -15,7 +15,7 @@ import {liveRetainInitialization,liveConfiguration} from './products/orna/paddle
 import {monitorLivePayments} from './products/orna/payment-alerts.mjs';
 import {liveBillingAsset,getBillingUsage,getCloudUsage} from './products/orna/live-billing-ui.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
-import {getReaderPreference,setReaderPreference,validReaderPreference,readerEntitledUntil} from './products/orna/reader-preference.mjs';
+import {getReaderPreference,setReaderPreference,validReaderPreference} from './products/orna/reader-preference.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
 import {externalPdfUploadRequest,isExternalUploadOperation} from './products/orna/external-pdf-upload-api.mjs';
@@ -50,13 +50,14 @@ async function readBody(request,maxBytes=16384) {
 async function settingsRequest(request,env,userId,requireVersion=false){
   const billing=await getEntitlements(env.AUTH_DB,userId);
   const entitlement=billing.entitlements;
-  const readerUntil=readerEntitledUntil(billing);
   let reader=await getReaderPreference(env.AUTH_DB,userId);
   const capabilities=entitlement?.capabilities;
   const access=await cloudAccess(env.AUTH_DB,userId);
   const allowed=capabilities.cloud_sync&&access.allowed;
   const canStart=allowed;
-  const view=(settings,current=access)=>({...settings,...reader,reader_entitled_until:readerUntil,
+  // Legacy clients interpret this timestamp as an entitlement. Reader is
+  // now available for every plan; new clients read only reader_enabled.
+  const view=(settings,current=access)=>({...settings,...reader,reader_entitled_until:Number.MAX_SAFE_INTEGER,
     providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||capabilities.cloud_sync&&current.allowed)})),
     pdf_storage_providers:settings.pdf_storage_providers.map(provider=>({...provider,implemented:provider.available,available:provider.available&&capabilities.cloud_sync&&current.allowed&&(provider.provider==='orna_cloud'||billing.effective_plan==='pro')})),
     sync_mode:current.allowed?settings.sync_mode:'off',
@@ -68,7 +69,6 @@ async function settingsRequest(request,env,userId,requireVersion=false){
   let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
   if(Object.hasOwn(input,'reader_enabled')){
     if(requireVersion||!validReaderPreference(input))return error(400,'invalid_reader_preference');
-    if(!readerUntil)return error(403,'reader_not_entitled');
     if(!await setReaderPreference(env.AUTH_DB,userId,input))return error(409,'reader_preference_changed');
     reader=await getReaderPreference(env.AUTH_DB,userId);
     return json(view(await getSettings(env.AUTH_DB,userId)));
@@ -211,8 +211,6 @@ async function handle(request,env,ctx) {
       const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
       if(!session?.user?.emailVerified)return error(401,'sign_in_required');
       if(!await productAccess(session.user.id))return activationDenied();
-      // Chrome installation is a paid Reader entitlement, independent of Cloud Sync.
-      if(chrome&&!readerEntitledUntil(await getEntitlements(env.AUTH_DB,session.user.id)))return error(403,'reader_not_entitled');
     }
     return crxInstallRelease(request,env,{initialDownload:enforced});
   }

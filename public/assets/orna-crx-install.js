@@ -7,7 +7,7 @@ const activationPage='/products/orna/activate/';
 async function installDenial(response){
  if(response.status===401)return installSignIn;
  if(response.status===403){
-  try{const data=await response.json();if(data?.error==='orna_activation_required'&&data.schema_version===1)return activationPage;if(data?.error==='reader_not_entitled')return '/console/orna/subscription/';}catch{}
+  try{const data=await response.json();if(data?.error==='orna_activation_required'&&data.schema_version===1)return activationPage;}catch{}
  }
  return null;
 }

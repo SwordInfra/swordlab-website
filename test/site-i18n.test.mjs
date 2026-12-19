@@ -162,10 +162,10 @@ test('approved landing copy stays consistent across all four languages',async()=
     "Windows と macOS で読書を"
   ],
   [
-    "Read in Microsoft Edge or Google Chrome on Windows and macOS. Chrome requires Plus or Pro.",
-    "在 Windows 与 macOS 上使用 Microsoft Edge 或 Google Chrome。Chrome 需要 Plus 或 Pro 权益。",
-    "在 Windows 與 macOS 上使用 Microsoft Edge 或 Google Chrome。Chrome 需要 Plus 或 Pro 權益。",
-    "Windows と macOS の Microsoft Edge または Google Chrome で利用できます。Chrome には Plus または Pro の利用権が必要です。"
+    "Read in Microsoft Edge or Google Chrome on Windows and macOS.",
+    "在 Windows 与 macOS 上使用 Microsoft Edge 或 Google Chrome。",
+    "在 Windows 與 macOS 上使用 Microsoft Edge 或 Google Chrome。",
+    "Windows と macOS の Microsoft Edge または Google Chrome で利用できます。"
   ],
   [
     "Save what matters to you",

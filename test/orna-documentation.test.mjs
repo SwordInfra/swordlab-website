@@ -16,7 +16,7 @@ test('Orna documentation is public, linked from product pages only and has navig
   assert.match(doc,/Google Drive and Evernote.*planned/i);
   assert.match(doc,/Cloud and local data are retained/i);
   assert.match(doc,/Orna can remember the current page/i);
-  assert.match(doc,/Chrome requires active Plus or Pro access/);
+  assert.match(doc,/Orna Reader is available on all plans/);
   assert.doesNotMatch(doc,/\b(?:R2|D1|SQLite|ETag|API endpoint|IndexedDB|CAS)\b/);
 });
 

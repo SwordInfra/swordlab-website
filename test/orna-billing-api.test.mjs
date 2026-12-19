@@ -56,7 +56,7 @@ test('authenticated billing API isolates accounts, validates migration and alway
     const plusSettings=await plusSettingsResponse.json();
     assert.equal(plusSettings.local_pdf_progress_sync,true);
     assert.equal(plusSettings.reader_enabled,false);
-    assert.equal(plusSettings.reader_entitled_until,now+3600000);
+    assert.equal(plusSettings.reader_entitled_until,Number.MAX_SAFE_INTEGER);
     assert.equal(plusSettings.reader_preference_updated_at,null);
     assert.equal(plusSettings.sync_local_pdfs,false);
     assert.deepEqual(plusSettings.entitlement_limits,{synced_records:1000,storage_bytes:20_000_000_000});
@@ -70,7 +70,7 @@ test('authenticated billing API isolates accounts, validates migration and alway
     await db.prepare("UPDATE orna_subscriptions SET status='canceled' WHERE user_id='a'").run();
     const free=await (await fetch('/api/orna/v1/settings')).json();
     assert.equal(free.sync_mode,'off');
-    assert.equal(free.reader_entitled_until,null);
+    assert.equal(free.reader_entitled_until,Number.MAX_SAFE_INTEGER);
     assert.deepEqual(free.entitlement_limits,{synced_records:0,storage_bytes:0});
     await db.prepare("UPDATE orna_subscriptions SET plan='plus',status='active' WHERE user_id='a'").run();
     await db.prepare("INSERT INTO orna_settings(user_id,sync_mode,updated_at) VALUES ('b','orna_cloud',?)").bind(now).run();
