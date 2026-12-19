@@ -7,7 +7,7 @@ const activationPage='/products/orna/activate/';
 async function installDenial(response){
  if(response.status===401)return installSignIn;
  if(response.status===403){
-  try{const data=await response.json();if(data?.error==='orna_activation_required'&&data.schema_version===1)return activationPage;}catch{}
+  try{const data=await response.json();if(data?.error==='orna_activation_required'&&data.schema_version===1)return activationPage;if(data?.error==='reader_not_entitled')return '/console/orna/subscription/';}catch{}
  }
  return null;
 }
@@ -31,10 +31,10 @@ export function parseCrxUpdate(xml,pinnedId){
 }
 function browserFromUA(ua){
  if(/\b(?:OPR|Vivaldi|YaBrowser|EdgA|EdgiOS|CriOS|SamsungBrowser)\//.test(ua))return null;
- return /\bEdg\//.test(ua)?'edge':null;
+ return /\bEdg\//.test(ua)?'edge':/\bChrome\//.test(ua)?'chrome':null;
 }
 export function validProfileDownload(url,browser){
- if(typeof url!=='string'||browser!=='edge')return false;
+ if(typeof url!=='string'||!['edge','chrome'].includes(browser))return false;
  try{
   const parsed=new URL(url);
   return parsed.protocol==='https:'&&!parsed.port&&!parsed.username&&!parsed.password&&!parsed.hash&&/^[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/.test(parsed.hostname)&&parsed.pathname==='/swordlab-downloads/orna/crx/profiles/Orna-'+browser+'.mobileconfig'&&/^[a-f0-9]{64}$/.test(parsed.searchParams.get('X-Amz-Signature')||'')&&parsed.searchParams.get('X-Amz-Expires')==='600';
@@ -145,7 +145,7 @@ const canOpenUpdate=v=>validVersion(v)&&cmp(v,'0.0.63')>=0;
 const cmp=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]-y[i];}return 0;};
 export function probeInstalledCrx(api,browser,id,{timeout=2500}={}){
  return new Promise(resolve=>{
-  if(browser!=='edge'||!validId(id)||!api?.runtime?.sendMessage)return resolve({status:'missing'});
+  if(!['edge','chrome'].includes(browser)||!validId(id)||!api?.runtime?.sendMessage)return resolve({status:'missing'});
   const timer=setTimeout(()=>resolve({status:'missing'}),timeout);
   const finish=result=>{clearTimeout(timer);resolve(result);};
   try{api.runtime.sendMessage(id,{type:'orna-crx-install-status'},reply=>{
@@ -164,17 +164,17 @@ export async function probeCrx(api,browser,release,options){
  return compareInstalled(await probeInstalledCrx(api,browser,release.id,options),release);
 }
 // Bound the entire request, including body parsing, even if the fetch stalls.
-export async function fetchCrxRelease(fetcher,isWindows,{timeout=5000,onDenied=()=>{}}={}){
+export async function fetchCrxRelease(fetcher,isWindows,{timeout=5000,onDenied=()=>{},browser='edge'}={}){
  const controller=new AbortController();let timer;
  try{
   return await Promise.race([
    new Promise(resolve=>{timer=setTimeout(()=>{controller.abort();resolve(null);},timeout);}),
    (async()=>{
-    const response=await fetcher(RELEASE_ENDPOINT+(isWindows?'/windows':''),{cache:'no-store',signal:controller.signal});
+    const response=await fetcher(RELEASE_ENDPOINT+(browser==='chrome'?'/chrome':'')+(isWindows?'/windows':''),{cache:'no-store',signal:controller.signal});
     if(!response.ok){const destination=await installDenial(response);if(destination)onDenied(destination);return null;}
     const release=await response.json();
-    if(!validCrxRelease(release)||release.id!==ORNA_CRX_ID||release.install_url!==undefined&&release.install_url!==INITIAL_PACKAGE)return null;
-    if(isWindows)windowsAuthorizationCommands(release);
+    if(!validCrxRelease(release)||release.id!==ORNA_CRX_ID||(browser==='chrome'?release.install_url!=='/products/orna/download/chrome/package.crx':release.install_url!==undefined&&release.install_url!==INITIAL_PACKAGE))return null;
+    if(isWindows){if(browser==='chrome'?release.browser!=='chrome':release.browser!==undefined&&release.browser!=='edge')return null;windowsAuthorizationCommands(release);}
     return release;
    })().catch(()=>null),
   ]);
@@ -182,7 +182,7 @@ export async function fetchCrxRelease(fetcher,isWindows,{timeout=5000,onDenied=(
 }
 export function openCrxLibrary(api,browser,id,{timeout=5000,update=false}={}){
  return new Promise(resolve=>{
-  if(browser!=='edge'||!validId(id)||!api?.runtime?.sendMessage)return resolve(false);
+  if(!['edge','chrome'].includes(browser)||!validId(id)||!api?.runtime?.sendMessage)return resolve(false);
   const timer=setTimeout(()=>resolve(false),timeout);
   const finish=result=>{clearTimeout(timer);resolve(result);};
   try{api.runtime.sendMessage(id,{type:update?'orna-crx-open-update':'orna-crx-open-library'},reply=>{
@@ -207,13 +207,13 @@ export async function initCrxInstall(doc=document,win=window){
  const root=doc.querySelector('#crx-install');if(!root)return;
  const by=id=>doc.getElementById(id);
  const ua=win.navigator.userAgent,brand=browserFromUA(ua),platform=detectCrxPlatform(ua,win.navigator),browser=detectCrxBrowser(ua,win.navigator);
- const browserName=brand==='edge'?'Microsoft Edge':'Your browser';
+ const browserName=brand==='edge'?'Microsoft Edge':brand==='chrome'?'Google Chrome':'Your browser';
  const os=platform==='macos'?'macOS':platform==='windows'?'Windows':/Android/i.test(ua)?'Android':/iPhone|iPad|iPod/i.test(ua)||/Macintosh/.test(ua)&&win.navigator.maxTouchPoints>=2?'iOS / iPadOS':/Linux/i.test(ua)?'Linux':'This device';
  const key='orna-crx-install-v1';
  const isWindows=platform==='windows';
  // Preserve only the pending restart step across a complete browser exit.
  const restartKey='orna-crx-restart-v1',restartMaxAge=24*60*60*1000;
- const isMac=platform==='macos'&&browser==='edge';
+ const isMac=platform==='macos'&&!!browser;
  setCopy(by('crx-policy-continue-label'),isMac?'Continue after restart':'Policies are ready');
 
  root.dataset.platform=platform||'unsupported';
@@ -223,8 +223,22 @@ export async function initCrxInstall(doc=document,win=window){
  by('crx-detected').hidden=!browser;
  if(brand){by('crx-browser-logo').src='/assets/browser-'+brand+'.svg';by('crx-browser-logo').hidden=false;}else by('crx-generic-browser').hidden=false;
  for(const el of root.querySelectorAll('[data-browser-name]'))setCopy(el,browserName);
- by('crx-profile-name').textContent=isWindows?'Orna-authorize.cmd':'Orna-edge.mobileconfig';
+ by('crx-profile-name').textContent=isWindows?'Orna-authorize.cmd':'Orna-'+browser+'.mobileconfig';
  setCopy(by('crx-detected'),'✓ Detected');
+ if(browser==='chrome'){
+  for(const [id,copy] of [
+   ['crx-authorize-copy','Allow Chrome to install Orna directly from SwordLab with a one-time authorization.'],
+   ['crx-authorize-details','It adds the exact Orna extension ID and SwordLab download sources to Chrome’s current-user policies. It does not force-install extensions, disable browser security, or require device enrollment. Existing conflicting policies are not overwritten. Chrome may show a managed-policy notice.'],
+   ['crx-mac-restart','Press Command + Q (⌘Q) to quit Google Chrome completely, then reopen the browser to apply the authorization.'],
+   ['crx-windows-policy','Chrome must load the new authorization before installing Orna.'],
+   ['crx-windows-policy-tab','Paste the address above into a new Chrome tab.'],
+   ['crx-mac-error','Make sure the Orna profile is installed, then quit and reopen Chrome.'],
+   ['crx-windows-error','Make sure the authorization file completed successfully and reload policies in Chrome.'],
+   ['crx-update-legacy','Chrome updates Orna automatically. Do not uninstall Orna.']
+  ])setCopy(by(id),copy);
+  by('crx-instruction-profile').textContent='Orna-chrome.mobileconfig';
+  by('crx-policy-address').textContent='chrome://policy';
+ }
  const persist=()=>{
   const saved=release&&['approve','policy','install','verify'].includes(state)?{state,browser,platform,id:release.id,version:release.version,authorizationFrom,installReturn,policyConfirmed:state==='install'||state==='verify'}:null;
   try{
@@ -282,7 +296,7 @@ export async function initCrxInstall(doc=document,win=window){
   installedVersion=result.version;
   const outdated=result.status==='outdated',legacy=outdated&&!canUpdate(result.version);
   setCopy(by('crx-mismatch-title'),outdated?'An update is available':'A newer version is installed');
-  const statusCopy=legacy?'Installed: {0} · Available: {1}. Edge manages updates for this version.':outdated?'Installed: {0} · Available: {1}. Open Orna and go to Settings → Software Update.':canOpen(result.version)?'Installed: {0} · Available: {1}. Keep your installed version.':'Installed: {0} · Available: {1}. Keep your installed version and open Orna from the browser toolbar.';
+  const statusCopy=legacy?(browser==='chrome'?'Installed: {0} · Available: {1}. Chrome manages updates for this version.':'Installed: {0} · Available: {1}. Edge manages updates for this version.'):outdated?'Installed: {0} · Available: {1}. Open Orna and go to Settings → Software Update.':canOpen(result.version)?'Installed: {0} · Available: {1}. Keep your installed version.':'Installed: {0} · Available: {1}. Keep your installed version and open Orna from the browser toolbar.';
   setCopy(by('crx-mismatch-text'),statusCopy,result.version,release.version);
   setCopy(by('crx-open-update-label'),outdated?'Open Orna to update':'Open Orna');
   by('crx-open-update').hidden=legacy||!canOpen(result.version);
@@ -310,7 +324,7 @@ export async function initCrxInstall(doc=document,win=window){
    if(isWindows){
     // Only the small, same-origin authorization file is buffered. The signed
     // CRX and macOS profile still use their original native download paths.
-    const response=await win.fetch(RELEASE_ENDPOINT+'/windows/authorize.cmd',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
+    const response=await win.fetch(RELEASE_ENDPOINT+(browser==='chrome'?'/chrome':'')+'/windows/authorize.cmd',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
     if(!response.ok){const destination=await installDenial(response.clone());if(destination){win.location.replace(destination);return;}}
     const body=await readWindowsAuthorization(response,release,'apply');
     if(token!==generation)return;
@@ -337,7 +351,7 @@ export async function initCrxInstall(doc=document,win=window){
  by('crx-download-profile').addEventListener('click',downloadProfile);
  by('crx-copy-policy').addEventListener('click',async()=>{
   try{
-   await win.navigator.clipboard.writeText('edge://policy');
+   await win.navigator.clipboard.writeText(browser+'://policy');
    setCopy(by('crx-copy-policy'),'Copied');
   }catch{setCopy(by('crx-copy-policy'),'Copy address');}
  });
@@ -373,8 +387,8 @@ export async function initCrxInstall(doc=document,win=window){
  bindOpen('crx-open-update','crx-update-open-error','mismatch');
  by('crx-reload').addEventListener('click',()=>win.location.reload());
  if(!browser||win.navigator.brave){
-  setCopy(by('crx-unsupported-title'),platform?'Open this page in Microsoft Edge':'This device isn’t supported yet');
-  setCopy(by('crx-unsupported-text'),platform?'Use Microsoft Edge on this device to install Orna.':'Orna is currently available on Microsoft Edge for macOS and Windows.');
+  setCopy(by('crx-unsupported-title'),platform?'Open this page in Microsoft Edge or Google Chrome':'This device isn’t supported yet');
+  setCopy(by('crx-unsupported-text'),platform?'Use Microsoft Edge or Google Chrome on this device to install Orna.':'Orna is available on Microsoft Edge and Google Chrome for macOS and Windows.');
   setCopy(by('crx-unsupported-device'),os==='This device'?'Unrecognized platform':os);
   by('crx-unsupported-device').hidden=!!platform;
   by('crx-get-edge').hidden=!platform;
@@ -386,7 +400,7 @@ export async function initCrxInstall(doc=document,win=window){
   if(win.location.search||win.location.hash)win.history.replaceState(null,'',win.location.pathname);
   let saved;try{saved=JSON.parse(win.sessionStorage.getItem(key));}catch{}
   let denied=null;
-  const latest=fetchCrxRelease(win.fetch.bind(win),isWindows,{onDenied:destination=>{denied=destination;}});
+  const latest=fetchCrxRelease(win.fetch.bind(win),isWindows,{browser,onDenied:destination=>{denied=destination;}});
   const installed=await probeInstalledCrx(win.chrome,browser,ORNA_CRX_ID);
   if(installed.status==='installed'){
    const completingInstall=saved?.state==='verify'&&saved.browser===browser&&saved.platform===platform&&saved.id===ORNA_CRX_ID&&saved.version===installed.version;
@@ -398,6 +412,7 @@ export async function initCrxInstall(doc=document,win=window){
    setCopy(by('crx-loading-text'),'Installed: {0}',installed.version);
    by('crx-check-open').hidden=!canOpen(installed.version);
    release=await latest;
+   if(browser==='chrome'&&denied){win.location.replace(denied);return;}
    if(release){
     const result=compareInstalled(installed,release);
     if(result.status==='outdated'||result.status==='newer'){mismatch(result);return;}

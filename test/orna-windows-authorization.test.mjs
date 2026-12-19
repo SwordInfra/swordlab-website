@@ -10,7 +10,7 @@ test('desktop OS detection rejects mobile, Linux and unknown devices',()=>{
  for(const [ua,platform,browser] of [
   ['Mozilla (Windows NT 10.0; Win64; x64) Edg/158','windows','edge'],
   ['Mozilla (Macintosh; Intel Mac OS X) Edg/158','macos','edge'],
-  ['Mozilla (Windows NT 10.0) Chrome/158','windows',null],
+  ['Mozilla (Windows NT 10.0) Chrome/158','windows','chrome'],
   ['Mozilla (X11; Linux x86_64) Edg/158',null,null],
   ['Mozilla (Linux; Android 15) EdgA/158',null,null],
   ['Mozilla (Macintosh) Mobile EdgiOS/158',null,null],
