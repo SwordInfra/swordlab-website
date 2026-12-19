@@ -28,7 +28,7 @@ export async function testConsoleLayout(browser,url){
           assert.deepEqual(body,{reader_enabled:!readerEnabled,expected_reader_updated_at:readerVersion});
           readerEnabled=body.reader_enabled;readerVersion=Date.now();
         }
-        return route.fulfill({json:{reader_enabled:readerEnabled,reader_preference_updated_at:readerVersion,reader_entitled_until:plan==='free'?null:Date.now()+3600000,sync_mode:plan==='free'?'off':'orna_cloud',sync_local_pdfs:false,store_online_pdfs:onlineEnabled,online_pdf_preference:'source',updated_at:100,capabilities:capabilities(),providers:[{mode:'off',available:true},{mode:'orna_cloud',available:plan!=='free'}]}});
+        return route.fulfill({json:{reader_enabled:readerEnabled,reader_preference_updated_at:readerVersion,reader_entitled_until:Number.MAX_SAFE_INTEGER,sync_mode:plan==='free'?'off':'orna_cloud',sync_local_pdfs:false,store_online_pdfs:onlineEnabled,online_pdf_preference:'source',updated_at:100,capabilities:capabilities(),providers:[{mode:'off',available:true},{mode:'orna_cloud',available:plan!=='free'}]}});
       }
       if(path.endsWith('/orna/devices')){
         if(route.request().method()==='POST'){
@@ -257,7 +257,7 @@ export async function testConsoleLayout(browser,url){
     await page.setViewportSize({width:1440,height:900});
     await page.goto(url+'/console/orna/reading/');
     await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
-    assert.equal(await page.locator('#reader-entitlement').isVisible(),false);
+    assert.equal(await page.locator('#reader-entitlement').count(),0,'Reader has no paid entitlement badge');
     for(const [locale,title] of [['en','Reader'],['zh-CN','阅读器'],['zh-TW','閱讀器'],['ja','リーダー']]){
       await page.evaluate(value=>SwordLabI18n.setPreference(value),locale);
       await page.waitForFunction(value=>document.querySelector('h1').textContent.trim()===value,title);
@@ -294,16 +294,25 @@ export async function testConsoleLayout(browser,url){
     await page.locator('#reader-enabled').check();
     await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
     assert.equal(readerEnabled,true);
-    assert.equal(await page.locator('#reader-entitlement').isVisible(),false);
+    assert.equal(await page.locator('#reader-entitlement').count(),0,'Reader has no paid entitlement badge');
     plan='pro';
     await page.reload();
     await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
-    assert.equal(await page.locator('#reader-entitlement').isVisible(),false);
+    assert.equal(await page.locator('#reader-entitlement').count(),0,'Reader has no paid entitlement badge');
     plan='free';
     await page.reload();
-    await page.locator('#reader-entitlement').waitFor({state:'visible'});
-    assert.ok(await page.locator('#reader-enabled').isDisabled());
-    assert.ok(await page.locator('#reader-entitlement svg').isVisible());
+    await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
+    assert.equal(await page.locator('#reader-entitlement').count(),0,'Free has no paid entitlement badge');
+    assert.ok(await page.locator('#reader-enabled').isChecked(),'downgrade preserves the saved preference');
+    await page.locator('#reader-enabled').uncheck();
+    await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
+    assert.equal(readerEnabled,false,'Free user can disable Edge Reader');
+    await page.locator('#reader-enabled').check();
+    await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
+    assert.equal(readerEnabled,true,'Free user can enable Edge Reader');
+    await page.reload();
+    await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
+    assert.ok(await page.locator('#reader-enabled').isChecked(),'Free preference survives reload');
     assert.deepEqual(errors,[]);
   }finally{await page.close();}
 }
