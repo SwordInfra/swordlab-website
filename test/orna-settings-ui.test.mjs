@@ -219,6 +219,12 @@ test('cloud usage request starts before settings response, without waiting for s
   assert.equal(startedBeforeSettings,true);
 });
 
+test('reading synchronization offers only current supported modes',async()=>{
+  const html=await read('console/orna/index.html');
+  assert.deepEqual([...html.matchAll(/name="sync_mode" value="([^"]+)"/g)].map(match=>match[1]),['off','orna_cloud']);
+  assert.doesNotMatch(html,/evernote/i);
+});
+
 test('provider selection preserves previous value and prompts for authorization after rejection',async()=>{
   const ui=await setup({pdfProviders:[{provider:'orna_cloud',available:true},{provider:'google_drive',available:true},{provider:'dropbox',available:false}]});
   ui.select('orna_cloud');ui.nodes['sync-confirm-action'].onclick();ui.posts[0].complete();await tick();

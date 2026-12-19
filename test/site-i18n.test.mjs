@@ -198,10 +198,10 @@ test('approved landing copy stays consistent across all four languages',async()=
     "クラウド同期はあなたの選択"
   ],
   [
-    "Choose Orna Cloud to sync your library, with Google Drive and Evernote planned for future support.",
-    "你可以选择 Orna Cloud 同步阅读库，Google Drive 与 Evernote 尚在支持计划中。",
-    "你可以選擇 Orna Cloud 同步閱讀庫，Google Drive 與 Evernote 尚在支援計畫中。",
-    "Orna Cloud でライブラリを同期でき、Google Drive と Evernote にも今後対応予定です。"
+    "Sync your library with Orna Cloud. PDF storage in Google Drive and Dropbox is planned.",
+    "通过 Orna Cloud 同步阅读库。Google Drive 和 Dropbox 的 PDF 存储支持正在规划中。",
+    "透過 Orna Cloud 同步閱讀庫。Google Drive 和 Dropbox 的 PDF 儲存支援正在規劃中。",
+    "Orna Cloud でライブラリを同期できます。Google Drive と Dropbox への PDF 保存にも今後対応予定です。"
   ],
   [
     "Stay in control of your records",
