@@ -217,3 +217,13 @@ test('Chrome Windows authorization shares the release identity but never require
  assert.equal(remove.status,200);
  assert.ok((await remove.text()).includes(windowsAuthorizationCommands(release).remove));
 });
+
+test('Windows CI executes the actual website authorization files in both branded browsers',()=>{
+ const workflow=readFileSync(new URL('../.github/workflows/windows-authorization.yml',import.meta.url),'utf8');
+ const harness=readFileSync(new URL('../scripts/windows-authorization-test.mjs',import.meta.url),'utf8');
+ assert.match(workflow,/browser: \[edge, chrome\]/);
+ assert.match(workflow,/ORNA_AUTH_BROWSER: \$\{\{ matrix.browser \}\}/);
+ assert.match(harness,/process.env.ORNA_AUTH_BROWSER/);
+ assert.match(harness,/Google.*Chrome.*chrome.exe/);
+ assert.match(harness,/kind==='chrome'\?'\/chrome':''/);
+});
