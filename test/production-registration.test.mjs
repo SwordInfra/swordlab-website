@@ -10,7 +10,7 @@ const fixture=mode=>async(input,init={})=>{
  if(url.pathname==='/api/account/config')return Response.json({accountAvailable:true,registrationAvailable:true,turnstileSiteKey:'0xproduction'});
  if(url.pathname==='/api/products/orna/admission/v1/config')return Response.json({mode});
  if(url.pathname==='/api/products/orna/install/crx')return Response.json({error:'sign_in_required'},{status:401});
- if(url.pathname==='/api/products/orna/update/version')return Response.json({id:'a'.repeat(32),version:'1.0.90'});
+ if(url.pathname==='/api/products/orna/update/version')return Response.json({id:'a'.repeat(32),version:'1.0.90',notes:[]});
  if(url.pathname==='/api/auth/get-session')return Response.json(null);
  if(url.pathname==='/api/products/orna/billing/v1/entitlements')return Response.json({error:'sign_in_required'},{status:401});
  if(url.pathname==='/api/account/waitlist')return Response.json({error:'not_found'},{status:404});

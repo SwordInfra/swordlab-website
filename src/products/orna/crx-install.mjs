@@ -1,5 +1,6 @@
 import {parseCrxUpdate,windowsAuthorizationFile} from '../../../public/assets/orna-crx-install.js';
 import {downloadSigningReady,signDownload,validDownloadObject} from './download-signing.mjs';
+import {publishedNotes,validVersion} from './release-notes.mjs';
 const prefix='/api/products/orna/install/crx';
 export const initialPackagePath='/products/orna/download/package.crx';
 export const chromePackagePath='/products/orna/download/chrome/package.crx';
@@ -21,10 +22,13 @@ async function publishedRelease(env){
 }
 export async function publicUpdateVersion(request,env){
  if(request.method!=='GET')return fail(405,'method_not_allowed');
+ const from=new URL(request.url).searchParams.get('from');
+ if(!validVersion(from))return fail(400,'invalid_version');
  try{
   const release=await publishedRelease(env),key=release.url.slice('https://assets.swordlab.dev/'.length);
   if(!validDownloadObject(await env.DOWNLOADS.head(key),key))return fail(503,'crx_unavailable');
-  return Response.json({id:release.id,version:release.version},{headers});
+  const notes=await publishedNotes(env.DOWNLOADS,release.version,from);
+  return Response.json({id:release.id,version:release.version,notes},{headers});
  }catch{return fail(503,'crx_unavailable');}
 }
 export async function crxInstallRelease(request,env,{initialDownload=false}={}){
