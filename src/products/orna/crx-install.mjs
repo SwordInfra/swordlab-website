@@ -3,10 +3,10 @@ import {downloadSigningReady,signDownload,validDownloadObject} from './download-
 const prefix='/api/products/orna/install/crx';
 export const initialPackagePath='/products/orna/download/package.crx';
 export const chromePackagePath='/products/orna/download/chrome/package.crx';
-export const isChromeInstallPath=path=>[prefix+'/chrome',prefix+'/profile/chrome',chromePackagePath].includes(path);
+export const isChromeInstallPath=path=>[prefix+'/chrome',prefix+'/profile/chrome',prefix+'/chrome/windows',prefix+'/chrome/windows/authorize.cmd',prefix+'/chrome/windows/remove.cmd',chromePackagePath].includes(path);
 export const isInitialPackagePath=path=>path===initialPackagePath||path===chromePackagePath;
 export function isCrxInstallPath(path){return isChromeInstallPath(path)||[prefix,prefix+'/windows',prefix+'/windows/authorize.cmd',prefix+'/windows/remove.cmd',prefix+'/profile/edge',initialPackagePath].includes(path);}
-export const isRemovalPath=path=>path===prefix+'/windows/remove.cmd';
+export const isRemovalPath=path=>[prefix+'/windows/remove.cmd',prefix+'/chrome/windows/remove.cmd'].includes(path);
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const fail=(status,error)=>Response.json({error},{status,headers});
 export const publicUpdateVersionPath='/api/products/orna/update/version';
@@ -32,7 +32,8 @@ export async function crxInstallRelease(request,env,{initialDownload=false}={}){
  if(request.method!=='GET'&&!(packageDownload&&request.method==='HEAD'))return fail(405,'method_not_allowed');
  if(!isCrxInstallPath(path)||packageDownload&&!initialDownload)return fail(404,'not_found');
  const chrome=isChromeInstallPath(path),browser=chrome?'chrome':'edge';
- const windows=path===prefix+'/windows'||path===prefix+'/windows/authorize.cmd'||path===prefix+'/windows/remove.cmd';
+ const windowsBase=prefix+(chrome?'/chrome':'')+'/windows';
+ const windows=[windowsBase,windowsBase+'/authorize.cmd',windowsBase+'/remove.cmd'].includes(path);
 
  try{
   const store=env.DOWNLOADS,release=await publishedRelease(env);
@@ -43,8 +44,8 @@ export async function crxInstallRelease(request,env,{initialDownload=false}={}){
   if(packageDownload)return new Response(null,{status:307,headers:{...headers,Location:await signDownload(env,keys[0],request.method)}});
   const metadataRelease=initialDownload?{...release,install_url:chrome?chromePackagePath:initialPackagePath}:release;
   if(windows){
-   const metadata={...metadataRelease,account:env.ORNA_DOWNLOADS_R2_ACCOUNT_ID};
-   if(path===prefix+'/windows')return Response.json(metadata,{headers});
+   const metadata={...metadataRelease,account:env.ORNA_DOWNLOADS_R2_ACCOUNT_ID,...(chrome?{browser:'chrome'}:{})};
+   if(path===windowsBase)return Response.json(metadata,{headers});
    const remove=path.endsWith('/remove.cmd');
    const filename=remove?'Orna-remove-authorization.cmd':'Orna-authorize.cmd';
    const body=windowsAuthorizationFile(metadata,remove?'remove':'apply');

@@ -186,3 +186,34 @@ test('default profile test navigates explicitly before authorization without inv
  const {refresh}=windowsAuthorizationCommands({id,account});
  assert.doesNotMatch(refresh,/SendKeys|UIAutomation|GetForegroundWindow/);
 });
+
+test('Chrome authorization is restricted to its own policy and executable, with exact removal and no arbitrary browser',()=>{
+ const meta={id,account,browser:'chrome'},commands=windowsAuthorizationCommands(meta);
+ for(const command of [commands.apply,commands.remove,commands.verify]){
+  assert.ok(command.includes('SOFTWARE\\Policies\\Google\\Chrome'));
+  assert.doesNotMatch(command,/Microsoft\\Edge/);
+ }
+ assert.ok(commands.refresh.includes('Google\\Chrome\\Application\\chrome.exe'));
+ assert.match(commands.refresh,/'chrome.exe'/);
+ assert.doesNotMatch(commands.refresh,/msedge.exe/);
+ assert.match(commands.refresh,/--refresh-platform-policy/);
+ assert.ok(windowsAuthorizationFile(meta,'apply').split('\r\n').every(line=>line.length<8191));
+ assert.throws(()=>windowsAuthorizationCommands({...meta,browser:"other';echo"}));
+});
+
+test('Chrome Windows authorization shares the release identity but never requires a macOS profile',async()=>{
+ const env={...downloadEnv,ORNA_DOWNLOADS_R2_ACCOUNT_ID:account,ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{
+  get:async()=>({size:xml.length,text:async()=>xml}),head:async key=>key.endsWith('.mobileconfig')?null:downloadObject(key)
+ }};
+ const base='https://swordlab.dev/api/products/orna/install/crx/chrome/windows';
+ const metadata=await crxInstallRelease(new Request(base),env,{initialDownload:true});
+ assert.equal(metadata.status,200);
+ const release=await metadata.json();
+ assert.deepEqual(release,{id,version,url,account,browser:'chrome',install_url:'/products/orna/download/chrome/package.crx'});
+ const response=await crxInstallRelease(new Request(base+'/authorize.cmd'),env,{initialDownload:true});
+ assert.equal(response.status,200);
+ assert.equal(await readWindowsAuthorization(response,release,'apply'),windowsAuthorizationFile(release,'apply'));
+ const remove=await crxInstallRelease(new Request(base+'/remove.cmd'),env);
+ assert.equal(remove.status,200);
+ assert.ok((await remove.text()).includes(windowsAuthorizationCommands(release).remove));
+});

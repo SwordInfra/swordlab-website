@@ -5,7 +5,7 @@ import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import worker from '../src/index.mjs';
 import {downloadEnv,downloadObject} from './fixtures/download-signing.mjs';
 const origin='https://swordlab.dev',base='/api/products/orna/install/crx',pkg='/products/orna/download/package.crx';
-const chromePkg='/products/orna/download/chrome/package.crx',chromeProfile=base+'/profile/chrome',chromeRoutes=[base+'/chrome',chromeProfile,chromePkg];
+const chromePkg='/products/orna/download/chrome/package.crx',chromeProfile=base+'/profile/chrome',chromeRoutes=[base+'/chrome',chromeProfile,chromePkg,base+'/chrome/windows',base+'/chrome/windows/authorize.cmd'];
 const id='a'.repeat(32),version='1.0.88',key='orna/crx/releases/'+'b'.repeat(64)+'/Orna-'+version+'.crx';
 const asset='https://assets.swordlab.dev/'+key;
 const xml='<?xml version="1.0" encoding="UTF-8"?>\n<gupdate xmlns="http://www.google.com/update2/response" protocol="2.0"><app appid="'+id+'"><updatecheck codebase="'+asset+'" version="'+version+'"/></app></gupdate>';
@@ -106,6 +106,7 @@ test('initial installation requires verified membership after durable cutover; n
   delete env.ORNA_ADMISSION_MODE;
   assert.equal((await req(base)).status,401);
   assert.equal((await req(base+'/windows/remove.cmd')).status,200);
+  assert.equal((await req(base+'/chrome/windows/remove.cmd')).status,200);
   assert.equal((await req('https://assets.swordlab.dev/orna/crx/update.xml')).status,200);
   assert.equal((await req(asset)).status,307);
   assert.equal((await req(base+'/unknown')).status,404);
