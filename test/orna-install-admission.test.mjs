@@ -5,6 +5,7 @@ import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import worker from '../src/index.mjs';
 import {downloadEnv,downloadObject} from './fixtures/download-signing.mjs';
 const origin='https://swordlab.dev',base='/api/products/orna/install/crx',pkg='/products/orna/download/package.crx';
+const chromePkg='/products/orna/download/chrome/package.crx',chromeProfile=base+'/profile/chrome',chromeRoutes=[base+'/chrome',chromeProfile,chromePkg];
 const id='a'.repeat(32),version='1.0.88',key='orna/crx/releases/'+'b'.repeat(64)+'/Orna-'+version+'.crx';
 const asset='https://assets.swordlab.dev/'+key;
 const xml='<?xml version="1.0" encoding="UTF-8"?>\n<gupdate xmlns="http://www.google.com/update2/response" protocol="2.0"><app appid="'+id+'"><updatecheck codebase="'+asset+'" version="'+version+'"/></app></gupdate>';
@@ -39,6 +40,8 @@ test('initial installation requires verified membership after durable cutover; n
   }
   const old=await register('old@example.test','198.51.100.11');
   assert.equal((await req(base)).status,200);
+  // Chrome requires a verified account and active Reader entitlement even on the legacy deployment.
+  for(const path of chromeRoutes)assert.equal((await req(path)).status,401,path);
   assert.equal((await req('https://assets.swordlab.dev/orna/crx/profiles/Orna-edge.mobileconfig')).status,307);
   const cutover=(await readFile(new URL('../scripts/sql/orna-membership-cutover.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'').trim();
   await db.prepare(cutover).run();env.ORNA_ADMISSION_MODE='waitlist';
@@ -51,6 +54,12 @@ test('initial installation requires verified membership after durable cutover; n
   }
   assert.equal((await req(pkg,undefined,'HEAD')).status,401);
   assert.equal((await req('https://assets.swordlab.dev/orna/crx/profiles/Orna-edge.mobileconfig')).status,403);
+  for(const path of chromeRoutes){
+   assert.equal((await req(path)).status,401,path);
+   const denied=await req(path,next.cookie);assert.equal(denied.status,403,path);assert.equal((await denied.json()).error,'orna_activation_required');
+  }
+  assert.equal((await req(chromePkg,undefined,'HEAD')).status,401);
+  assert.equal((await req('https://assets.swordlab.dev/orna/crx/profiles/Orna-chrome.mobileconfig')).status,404);
   assert.deepEqual(objects,[]);
   await db.prepare("INSERT INTO orna_waitlist(id,email,requested_at,approved_at,expires_at,delivery) VALUES ('pending','new@example.test',1,2,?,'sent')").bind(Date.now()+3600000).run();
   assert.equal((await req(base,next.cookie)).status,403);
@@ -60,6 +69,40 @@ test('initial installation requires verified membership after durable cutover; n
   assert.equal((await req(pkg,old.cookie,'HEAD')).status,307);
   await db.prepare("INSERT INTO orna_memberships(user_id,activated_at,source) VALUES (?,?,'activation')").bind(next.id,Date.now()).run();
   assert.equal((await req(base,next.cookie)).status,200);
+  // Explicit membership without any current entitlement still permits Edge, not Chrome.
+  await db.prepare('DELETE FROM orna_trials WHERE user_id=?').bind(next.id).run();
+  objects.length=0;
+  for(const path of chromeRoutes){
+   const denied=await req(path,next.cookie);assert.equal(denied.status,403,path);assert.equal((await denied.json()).error,'reader_not_entitled');
+  }
+  assert.deepEqual(objects,[]);
+  // Existing active Pro trial and an independent Plus grant are eligible.
+  const now=Date.now();
+  await db.prepare('INSERT OR REPLACE INTO orna_trials(user_id,started_at,ends_at) VALUES (?,?,?)').bind(old.id,now-1000,now-1000+7*86400000).run();
+  await db.prepare("INSERT INTO orna_admin_grants(user_id,plan,started_at,ends_at,updated_by) VALUES (?,'plus',?,?,'test')").bind(next.id,now-1000,now+3600000).run();
+  for(const cookie of [old.cookie,next.cookie]){
+   const metadata=await req(base+'/chrome',cookie);
+   assert.equal(metadata.status,200);
+   assert.equal((await metadata.json()).install_url,chromePkg);
+   const profile=await req(chromeProfile,cookie);assert.equal(profile.status,200);
+   assert.equal(new URL((await profile.json()).url).pathname,'/swordlab-downloads/orna/crx/profiles/Orna-chrome.mobileconfig');
+   const pkgResponse=await req(chromePkg,cookie);assert.equal(pkgResponse.status,307);
+   assert.equal(new URL(pkgResponse.headers.get('location')).pathname,'/swordlab-downloads/'+key);
+   assert.equal((await req(chromePkg,cookie,'HEAD')).status,307);
+  }
+  // Expiry rechecks every route, without reading or signing any R2 object.
+  await db.prepare('UPDATE orna_admin_grants SET ends_at=? WHERE user_id=?').bind(now-1,next.id).run();
+  objects.length=0;
+  for(const path of chromeRoutes)assert.equal((await req(path,next.cookie)).status,403,path);
+  assert.deepEqual(objects,[]);
+  // Paid active subscription is another eligible source.
+  await db.prepare("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES (?,'pro','active',?,?,0,?)").bind(next.id,now-1000,now+3600000,now).run();
+  assert.equal((await req(base+'/chrome',next.cookie)).status,200);
+  const originalHead=env.DOWNLOADS.head;
+  env.DOWNLOADS.head=async k=>k.endsWith('Orna-chrome.mobileconfig')?null:originalHead(k);
+  assert.equal((await req(base+'/chrome',next.cookie)).status,503);
+  assert.equal((await req(chromeProfile,next.cookie)).status,503);
+  env.DOWNLOADS.head=originalHead;
   delete env.ORNA_ADMISSION_MODE;
   assert.equal((await req(base)).status,401);
   assert.equal((await req(base+'/windows/remove.cmd')).status,200);

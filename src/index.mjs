@@ -6,7 +6,7 @@ import {clearPath,clearStatus,beginClear,clearBatch} from './products/orna/cloud
 import {admissionBase,adminAdmissionPath,admissionMode,allowOrnaApplication,joinOrnaWaitlist,listOrnaWaitlist,inviteOrnaWaitlist,addAndInviteOrnaWaitlist,revokeOrnaWaitlist,inspectOrnaInvitation,getOrnaAdmission,activateOrnaAdmission} from './products/orna/admission.mjs';
 import {normalizeWaitlistEmail,validWaitlistEmail,pruneWaitlistRate} from './products/orna/waitlist-rate.mjs';
 import brandAssets,{fixturePage} from './brand-assets.mjs';
-import {crxInstallRelease,isCrxInstallPath,isRemovalPath,initialPackagePath,publicUpdateVersionPath,publicUpdateVersion} from './products/orna/crx-install.mjs';
+import {crxInstallRelease,isCrxInstallPath,isRemovalPath,isInitialPackagePath,isChromeInstallPath,publicUpdateVersionPath,publicUpdateVersion} from './products/orna/crx-install.mjs';
 import { accessConfig, accessAllowed, adminRequest } from './shared/admin/admin.mjs';
 import {paddleSandboxBase,paddleSandboxWebhook,sandboxPageRequest,processSandboxWebhook,reconcileSandboxSubscriptions} from './products/orna/paddle-sandbox.mjs';
 import {liveWebhookPath,liveCheckoutPath,liveWebhookRequest,liveCheckoutStatus,createLiveCheckout,processLiveEvents,scanLiveAdjustments,recoverLiveCheckout,abandonLiveCheckout,resolveLivePaymentLink} from './products/orna/paddle-live-checkout.mjs';
@@ -198,19 +198,21 @@ async function handle(request,env,ctx) {
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   }
   if(path===publicUpdateVersionPath)return publicUpdateVersion(request,env);
-  if(path===initialPackagePath||path==='/api/products/orna/install/crx'||path.startsWith('/api/products/orna/install/crx/')){
+  if(isInitialPackagePath(path)||path==='/api/products/orna/install/crx'||path.startsWith('/api/products/orna/install/crx/')){
     if(!isCrxInstallPath(path))return error(404,'not_found');
-    if(request.method!=='GET'&&!(path===initialPackagePath&&request.method==='HEAD'))return error(405,'method_not_allowed');
+    if(request.method!=='GET'&&!(isInitialPackagePath(path)&&request.method==='HEAD'))return error(405,'method_not_allowed');
     if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
     // Removal never needs product access. Initial installation uses the
     // durable membership boundary, not a separate deployment flag.
     if(isRemovalPath(path))return crxInstallRelease(request,env);
-    const enforced=!await productAccess(null);
+    const chrome=isChromeInstallPath(path),enforced=chrome||!await productAccess(null);
     if(enforced){
       if(!env.BETTER_AUTH_SECRET||env.BETTER_AUTH_SECRET.length<32)return error(503,'account_unavailable');
       const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
       if(!session?.user?.emailVerified)return error(401,'sign_in_required');
       if(!await productAccess(session.user.id))return activationDenied();
+      // Chrome installation is a paid Reader entitlement, independent of Cloud Sync.
+      if(chrome&&!readerEntitledUntil(await getEntitlements(env.AUTH_DB,session.user.id)))return error(403,'reader_not_entitled');
     }
     return crxInstallRelease(request,env,{initialDownload:enforced});
   }

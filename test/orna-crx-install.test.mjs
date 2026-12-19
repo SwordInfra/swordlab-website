@@ -69,6 +69,7 @@ test('same-origin profile authorization signs only the selected browser object a
  }
  assert.deepEqual(seen,['orna/crx/update.xml']);
  seen.length=0;
- for(const browser of ['chrome','safari'])assert.equal((await site.fetch(new Request(url+'/profile/'+browser),env)).status,404);
+ assert.equal((await site.fetch(new Request(url+'/profile/chrome'),env)).status,503);
+ assert.equal((await site.fetch(new Request(url+'/profile/safari'),env)).status,404);
  assert.deepEqual(seen,[]);
 });
