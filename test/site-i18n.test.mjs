@@ -162,10 +162,10 @@ test('approved landing copy stays consistent across all four languages',async()=
     "Windows と macOS で読書を"
   ],
   [
-    "Enjoy a familiar reading experience in supported desktop versions of Microsoft Edge on Windows and macOS.",
-    "在 Windows 与 macOS 上受支持的 Microsoft Edge 桌面版中，享受熟悉的阅读体验。",
-    "在 Windows 與 macOS 上受支援的 Microsoft Edge 桌面版中，享受熟悉的閱讀體驗。",
-    "Windows と macOS の対応する Microsoft Edge デスクトップ版で、いつもの読書を楽しめます。"
+    "Read in Microsoft Edge or Google Chrome on Windows and macOS.",
+    "在 Windows 与 macOS 上使用 Microsoft Edge 或 Google Chrome。",
+    "在 Windows 與 macOS 上使用 Microsoft Edge 或 Google Chrome。",
+    "Windows と macOS の Microsoft Edge または Google Chrome で利用できます。"
   ],
   [
     "Save what matters to you",

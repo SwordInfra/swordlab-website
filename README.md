@@ -132,6 +132,14 @@ return small generated attachments using only the validated production ID and
 R2 account. They do not proxy CRX bytes. All routes fail closed if installation
 is disabled or the relevant release artifacts are invalid or missing.
 
+Chrome rollout preparation ([#253](https://github.com/SwordInfra/swordlab-website/issues/253)):
+the Chrome-specific release metadata, macOS profile and initial package
+routes require verified product access, regardless of plan and independently of Cloud Sync.
+Chrome's profile is not a public asset-origin download. Native CRX update
+metadata and the shared signed payload must remain accessible without an
+account; the extension enforces account scope and browser-specific Reader preference at runtime.
+The staged wizard detects both browsers on macOS and Windows. Chrome authorization targets only the Chrome registry and executable on Windows, and the exact Chrome profile on macOS. Do not merge or deploy before real macOS and Windows Chrome installation/update qualification and coordinated publication of the Chrome profile.
+
 **Pre-release owner acceptance:** The repository owner has authorized enabling
 the official Edge install page to verify the real installation flow before
 the independent macOS CI is stabilized. Only a complete, signed release with

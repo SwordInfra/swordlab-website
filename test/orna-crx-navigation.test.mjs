@@ -12,7 +12,7 @@ function element(dataset={}){
  return {dataset,hidden:false,classList:{toggle(){}},querySelector:()=>({focus(){}}),setAttribute(){},removeAttribute(name){delete this[name];},focus(){},remove(){},
   addEventListener:(name,fn)=>{listeners[name]=fn;},click:()=>listeners.click?.({preventDefault(){}})};
 }
-async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete,platform="macos",search="",localStorage=new Map()}={}){
+async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete,platform="macos",browser="edge",search="",localStorage=new Map()}={}){
  const ids=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],element()]));
  const steps=[...html.matchAll(/data-crx-step="([^"]+)"/g)].map(m=>element({crxStep:m[1]}));
  const controls=[];
@@ -29,13 +29,14 @@ async function wizard(storage=new Map(),runtime,{fetchRelease,beforeComplete,pla
   '[data-browser-name]':[]
  }[selector]);
  const doc={querySelector:()=>root,getElementById:id=>ids.get(id),createElement:()=>element(),body:{append(){}}};
- const metadata=platform==='windows'?{...release,account:'c'.repeat(32)}:release;
+ const selected=browser==='chrome'?{...release,install_url:'/products/orna/download/chrome/package.crx'}:release;
+ const metadata=platform==='windows'?{...selected,account:'c'.repeat(32),...(browser==='chrome'?{browser}:{})}:selected;
  const navigations=[];
- const win={chrome:runtime?{runtime}:undefined,navigator:{userAgent:'Mozilla/5.0 ('+(platform==='windows'?'Windows NT 10.0':'Macintosh')+') Edg/158.0.0.0'},location:{search,hash:'',pathname:'/products/orna/download/',replace:url=>navigations.push(url)},history:{replaceState(){}},
+ const win={chrome:runtime?{runtime}:undefined,navigator:{userAgent:'Mozilla/5.0 ('+(platform==='windows'?'Windows NT 10.0':'Macintosh')+') '+(browser==='chrome'?'Chrome/158.0.0.0':'Edg/158.0.0.0')},location:{search,hash:'',pathname:'/products/orna/download/',replace:url=>navigations.push(url)},history:{replaceState(){}},
   URL:{createObjectURL:()=> 'blob:authorization',revokeObjectURL(){}},Blob,setTimeout:fn=>fn(),
   sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
   localStorage:{getItem:k=>localStorage.get(k)??null,setItem:(k,v)=>localStorage.set(k,v),removeItem:k=>localStorage.delete(k)},
-  fetch:async url=>url.endsWith('/windows/authorize.cmd')?new Response(windowsAuthorizationFile(metadata,'apply'),{headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename="Orna-authorize.cmd"'}}):url.endsWith('/profile/edge')?{ok:true,json:async()=>({url:profile})}:fetchRelease?fetchRelease():{ok:true,json:async()=>metadata}};
+  fetch:async url=>url.endsWith('/windows/authorize.cmd')?new Response(windowsAuthorizationFile(metadata,'apply'),{headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename="Orna-authorize.cmd"'}}):url.endsWith('/profile/'+browser)?{ok:true,json:async()=>({url:profile.replace('Orna-edge','Orna-'+browser)})}:fetchRelease?fetchRelease():{ok:true,json:async()=>metadata}};
  const pending=initCrxInstall(doc,win);
  const view={storage,navigations,state:()=>root.dataset.state,restartLabel:()=>ids.get('crx-policy-continue-label').textContent,download:()=>ids.get('crx-download-profile').click(),
   install:()=>ids.get('crx-install-link').click(),
@@ -345,7 +346,7 @@ test('policy page has a single installation action and no downloadable refresh c
 
 test('macOS restart view follows approved text-only layout',()=>{
  const policy=html.split('data-crx-step="policy"')[1].split('data-crx-step="install"')[0];
- assert.match(policy,/<p class="crx-macos-only">Press Command \+ Q \(⌘Q\) to quit Microsoft Edge completely, then reopen the browser to apply the authorization\.<\/p>/);
+ assert.match(policy,/<p class="crx-macos-only"(?: id="crx-mac-restart")?>Press Command \+ Q \(⌘Q\) to quit Microsoft Edge completely, then reopen the browser to apply the authorization\.<\/p>/);
  assert.doesNotMatch(policy,/crx-restart-browser|crx-restart-fallback|microsoft-edge:|Return to this page after restarting Edge|Your installation progress is saved/);
  assert.match(policy,/id="crx-policy-continue" class="primary crx-primary" data-crx-go="install"/);
 });
@@ -364,4 +365,33 @@ test('first-party initial download link is fixed, never an arbitrary redirect',a
  const w=await wizard(new Map(),undefined,{fetchRelease:()=>Response.json(metadata)});
  w.go('Skip this step');w.go('Policies are ready');assert.equal(w.link().href,metadata.install_url);
  assert.equal(await fetchCrxRelease(()=>Response.json({...metadata,install_url:'https://evil.test/package.crx'}),false),null);
+});
+
+test('Chrome requests its own metadata and rejects Edge package URLs and Windows target',async()=>{
+ const pkg='/products/orna/download/chrome/package.crx';
+ const chrome={...release,install_url:pkg};
+ const seen=[];
+ const fetcher=body=>async url=>{seen.push(url);return Response.json(body);};
+ assert.deepEqual(await fetchCrxRelease(fetcher(chrome),false,{browser:'chrome'}),chrome);
+ assert.equal(seen.at(-1),'/api/products/orna/install/crx/chrome');
+ assert.equal(await fetchCrxRelease(fetcher({...chrome,install_url:'/products/orna/download/package.crx'}),false,{browser:'chrome'}),null);
+ const windows={...chrome,account:'c'.repeat(32),browser:'chrome'};
+ assert.deepEqual(await fetchCrxRelease(fetcher(windows),true,{browser:'chrome'}),windows);
+ assert.equal(seen.at(-1),'/api/products/orna/install/crx/chrome/windows');
+ assert.equal(await fetchCrxRelease(fetcher({...windows,browser:'edge'}),true,{browser:'chrome'}),null);
+ let denied;
+ assert.equal(await fetchCrxRelease(async()=>Response.json({error:'orna_activation_required',schema_version:1},{status:403}),true,{browser:'chrome',onDenied:value=>denied=value}),null);
+ assert.equal(denied,'/products/orna/activate/');
+});
+
+test('Chrome wizard authorizes the selected platform and links only to the Chrome package',async()=>{
+ for(const platform of ['macos','windows']){
+  const w=await wizard(new Map(),undefined,{platform,browser:'chrome'});
+  assert.equal(w.state(),'download');
+  await w.download();assert.equal(w.state(),'approve');
+  w.go('Next');
+  if(platform==='macos'){assert.equal(w.state(),'policy');w.go('Policies are ready');}
+  assert.equal(w.state(),'install');
+  assert.equal(w.link().href,'/products/orna/download/chrome/package.crx');
+ }
 });

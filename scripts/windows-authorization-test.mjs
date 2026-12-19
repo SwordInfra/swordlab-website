@@ -18,7 +18,13 @@ const id='a'.repeat(32),account='b'.repeat(32),version='0.0.58';
 const url='https://assets.swordlab.dev/orna/crx/releases/'+'c'.repeat(64)+'/Orna-'+version+'.crx';
 const xml='<?xml version="1.0" encoding="UTF-8"?><gupdate xmlns="http://www.google.com/update2/response" protocol="2.0"><app appid="'+id+'"><updatecheck codebase="'+url+'" version="'+version+'"/></app></gupdate>';
 const env={...downloadEnv,ORNA_DOWNLOADS_R2_ACCOUNT_ID:account,ORNA_CRX_EXTENSION_ID:id,DOWNLOADS:{get:async()=>({size:xml.length,text:async()=>xml}),head:async key=>downloadObject(key)}};
-const root='HKCU\\SOFTWARE\\Policies\\Microsoft\\Edge';
+const kind=process.env.ORNA_AUTH_BROWSER||'edge';
+assert.ok(['edge','chrome'].includes(kind),'invalid browser');
+const target=kind==='chrome'
+ ?{name:'Chrome',application:['Google','Chrome','Application','chrome.exe'],registry:'Google\\Chrome'}
+ :{name:'Edge',application:['Microsoft','Edge','Application','msedge.exe'],registry:'Microsoft\\Edge'};
+const root='HKCU\\SOFTWARE\\Policies\\'+target.registry;
+const policyUrl=kind+'://policy';
 const sources=root+'\\ExtensionInstallSources',allow=root+'\\ExtensionInstallAllowlist';
 const reg=(...args)=>spawnSync('reg.exe',args,{encoding:'utf8',timeout:10000});
 const missing=key=>reg('query',key).status!==0;
@@ -28,7 +34,7 @@ const evidence=join(process.cwd(),'artifacts','windows-authorization');
 await mkdir(evidence,{recursive:true});
 let context,browser,child,edgeExecutable;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const profileDir=join(dir,'edge profile with spaces');
+const profileDir=join(dir,kind+' profile with spaces');
 // Mirror the successful Orna #174 desktop startup: launch the genuine
 // browser normally, then attach for observation only. No Playwright default
 // startup flags, headless mode, policy reload, or browser replacement.
@@ -39,8 +45,8 @@ function browserProcessId(){
 async function launchEdge(){
  await mkdir(profileDir,{recursive:true});
  const executable=[process.env['ProgramFiles(x86)'],process.env.ProgramFiles,process.env.LOCALAPPDATA]
-  .filter(Boolean).map(base=>join(base,'Microsoft','Edge','Application','msedge.exe')).find(existsSync);
- assert.ok(executable,'installed Edge executable missing');
+  .filter(Boolean).map(base=>join(base,...target.application)).find(existsSync);
+ assert.ok(executable,'installed '+target.name+' executable missing');
  edgeExecutable=executable;
  const log=openSync(join(evidence,'browser.log'),'a');
  try{
@@ -56,9 +62,9 @@ async function launchEdge(){
   }catch{}
   await sleep(500);
  }
- assert.ok(port,'Edge CDP did not become ready');
+ assert.ok(port,target.name+' CDP did not become ready');
  browser=await chromium.connectOverCDP('http://127.0.0.1:'+port,{noDefaults:true});
- console.log('Desktop Edge version',browser.version(),'PID',browserProcessId());
+ console.log('Desktop '+target.name+' version',browser.version(),'PID',browserProcessId());
  context=browser.contexts()[0];assert.ok(context);
 }
 async function stopEdge(){
@@ -171,26 +177,26 @@ async function waitPolicy(page){
  }while(Date.now()<deadline);
  // Keep the actual acceptance strict. A later diagnostic cannot pass it.
  await snapshot(page,'at-deadline');
- throw Error('Live Edge policy refresh not confirmed at authorization completion: '+JSON.stringify(rows));
+ throw Error('Live '+target.name+' policy refresh not confirmed at authorization completion: '+JSON.stringify(rows));
 }
 async function diagnose(page){
  // Never turn a failed production-script execution into a successful check.
  try{
   await snapshot(page,'original-after-failure');
   let index=0;
-  for(const p of context.pages())if(p!==page&&p.url().startsWith('edge://policy')){
+  for(const p of context.pages())if(p!==page&&p.url().startsWith(policyUrl)){
    await snapshot(p,'temporary-policy-after-failure-'+(++index));
   }
   const fresh=await context.newPage();
   try{
-   await fresh.goto('edge://policy/');
+   await fresh.goto(policyUrl+'/');
    await fresh.getByRole('button',{name:/reload policies/i}).waitFor({timeout:10000});
    console.log('Fresh policy view (no manual refresh):',JSON.stringify(await snapshot(fresh,'fresh-policy-view')));
   }finally{await fresh.close();}
  }catch(error){console.log('Diagnostic snapshot failed:',error.message);}
 }
 async function download(route,name){
- const r=await crxInstallRelease(new Request('https://swordlab.dev/api/products/orna/install/crx/windows/'+route),env);
+ const r=await crxInstallRelease(new Request('https://swordlab.dev/api/products/orna/install/crx'+(kind==='chrome'?'/chrome':'')+'/windows/'+route),env,{initialDownload:kind==='chrome'});
  assert.equal(r.status,200);
  await writeFile(join(dir,name),await r.text());
 }
@@ -216,7 +222,7 @@ async function silentRefreshProbe(mode){
  try{
   await launchEdge();
   const policy=await context.newPage();
-  await policy.goto('edge://policy/');
+  await policy.goto(policyUrl+'/');
   await policy.getByRole('button',{name:/reload policies/i}).waitFor({timeout:15000});
   const before=await snapshot(policy,'probe-before');
   assert.ok(!before.some(row=>['ExtensionInstallSources','ExtensionInstallAllowlist'].includes(row.name)));
@@ -234,7 +240,7 @@ async function silentRefreshProbe(mode){
    if(t.type==='page'&&!initialTargets.has(t.targetId))newTargets.push({id:t.targetId,url:t.url,elapsedMs:Date.now()-started});
   });
   context.on('page',page=>{const record={url:page.url(),elapsedMs:Date.now()-started};created.push(record);page.on('framenavigated',frame=>{if(frame===page.mainFrame())record.url=frame.url();});});
-  const writer=windowsAuthorizationCommands({id,account}).apply;
+  const writer=windowsAuthorizationCommands({id,account,browser:kind}).apply;
   const write=await runAuthorizationProcess('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-Command',writer],{timeout:20000});
   assert.ifError(write.error);assert.equal(write.status,0,write.stderr);
   assert.ok(!missing(sources)&&!missing(allow));
@@ -277,7 +283,7 @@ async function silentRefreshProbe(mode){
   // Only remove the empty parent we created on this disposable runner.
   if(!rootExisted&&!missing(root)){
    const r=reg('query',root);
-   if(r.status===0&&r.stdout.trim()=== 'HKEY_CURRENT_USER\\SOFTWARE\\Policies\\Microsoft\\Edge')reg('delete',root,'/f');
+   if(r.status===0&&r.stdout.trim()=== root.replace(/^HKCU/,'HKEY_CURRENT_USER'))reg('delete',root,'/f');
   }
   await rm(dir,{recursive:true,force:true});
  }
@@ -290,7 +296,7 @@ try{
  // A real branded Edge instance must be running before the registry changes.
  await launchEdge();
  const policy=await context.newPage();
- await policy.goto('edge://policy/');
+ await policy.goto(policyUrl+'/');
  const reload=policy.getByRole('button',{name:/reload policies/i});
  await reload.waitFor({timeout:15000});
  const before=await snapshot(policy,'before-authorization');
@@ -317,8 +323,8 @@ try{
  console.log('Authorization script elapsed ms',Date.now()-started);
  await writeFile(join(evidence,'authorization-output.txt'),output);
  assert.match(output,/Refreshing browser authorization/);
- if(!/Edge silent refresh requested/.test(output)||/Automatic browser refresh was not confirmed/.test(output)){
-  const state=await runAuthorizationProcess('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-Command',"Get-CimInstance Win32_Process | Where-Object {$_.Name -eq 'msedge.exe' -and $_.ProcessId -eq "+originalPid+"} | Select-Object ProcessId,SessionId,ExecutablePath,CommandLine | ConvertTo-Json -Compress"],{timeout:15000});
+ if(!new RegExp(target.name+' silent refresh requested').test(output)||/Automatic browser refresh was not confirmed/.test(output)){
+  const state=await runAuthorizationProcess('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-Command',"Get-CimInstance Win32_Process | Where-Object {$_.Name -eq '"+target.application.at(-1)+"' -and $_.ProcessId -eq "+originalPid+"} | Select-Object ProcessId,SessionId,ExecutablePath,CommandLine | ConvertTo-Json -Compress"],{timeout:15000});
   await writeFile(join(evidence,'existing-edge.json'),state.stdout+'\n'+state.stderr);
   const beforeControl=await snapshot(policy,'before-direct-control');
   const direct=await runAuthorizationProcess(edgeExecutable,['--user-data-dir='+profileDir,'--refresh-platform-policy','--no-startup-window'],{timeout:25000});
@@ -328,7 +334,7 @@ try{
   await writeFile(join(evidence,'direct-control.json'),JSON.stringify(control,null,2));
   console.log('Same-run direct argv control (diagnostic only):',JSON.stringify(control));
  }
- assert.match(output,/Edge silent refresh requested/);
+ assert.match(output,new RegExp(target.name+' silent refresh requested'));
  assert.doesNotMatch(output,/Automatic browser refresh was not confirmed/);
  assert.match(output,/Orna authorization complete/);
  const s=reg('query',sources),a=reg('query',allow);
@@ -341,23 +347,23 @@ try{
  try{effective=await waitPolicy(policy);}catch(error){await diagnose(policy);throw error;}
  await snapshot(policy,'effective-policy');
  assert.ok(!policy.isClosed());
- assert.equal(browserProcessId(),originalPid,'authorization must not restart or replace Edge');
+ assert.equal(browserProcessId(),originalPid,'authorization must not restart or replace '+target.name);
  assert.equal(context.pages().length,beforePages,'refresh must not open additional browser tabs');
  assert.deepEqual(newTargets,[],'no transient page targets');
  assert.deepEqual(newPages,[],'no transient pages');
  for(const p of originalPages)assert.ok(!p.isClosed());
- assert.match(await run('authorize.cmd',0),/Edge silent refresh requested/);
+ assert.match(await run('authorize.cmd',0),new RegExp(target.name+' silent refresh requested'));
  assert.deepEqual(newTargets,[],'repeat authorization must not open any page');
  assert.deepEqual(newPages,[]);
  assert.equal(browserProcessId(),originalPid);
  assert.ok(ready(await effectiveRows(policy)));
  await writeFile(join(evidence,'silent-acceptance.json'),JSON.stringify({pid:originalPid,rows:effective,newTargets,newPages,repeat:true},null,2));
- console.log('Live Edge policy refresh confirmed without restart:',JSON.stringify(effective));
+ console.log('Live '+target.name+' policy refresh confirmed without restart:',JSON.stringify(effective));
  // Fault injection: reproduce a native refresh refusal at the exact
  // refresh boundary. The full, unmodified download must already have passed
  // live Edge acceptance above. This exercises CMD's real recovery/exit path.
  const original=await readFile(join(dir,'authorize.cmd'),'utf8');
- const refresh=windowsAuthorizationCommands({id,account}).refresh;
+ const refresh=windowsAuthorizationCommands({id,account,browser:kind}).refresh;
  assert.ok(original.includes(refresh));
  await writeFile(join(dir,'authorize-refresh-denied.cmd'),original.replace(refresh,"& { [Console]::Error.WriteLine('Injected native refresh refusal.'); exit 1 }"));
  const fallback=await run('authorize-refresh-denied.cmd',0);
@@ -371,7 +377,7 @@ try{
  console.log('Native refresh refusal recovery exits without input, preserves authorization, and does not report refresh success.');
  await observer.detach();
  await stopEdge();
- assert.match(await run('authorize.cmd',0),/No running Edge instance/); // Idempotent, no browser launch.
+ assert.match(await run('authorize.cmd',0),new RegExp('No running '+target.name+' instance')); // Idempotent, no browser launch.
  assert.equal(reg('query',sources).stdout,s.stdout);
  assert.equal(reg('query',allow).stdout,a.stdout);
  assert.match(await run('remove.cmd',0),/Orna authorization removed/);

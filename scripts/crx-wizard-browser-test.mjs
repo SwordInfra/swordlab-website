@@ -7,20 +7,24 @@ const release={id,version,url:'https://assets.swordlab.dev/orna/crx/releases/'+h
 const endpoint='**/api/products/orna/install/crx';
 const ua='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
 export async function testCrxWizard(browser,url){
- for(const [platform,width] of [['macos',1440],['macos',375],['windows',1440],['windows',375]]){
-  const kind='edge',isWindows=platform==='windows';
-  const page=await browser.newPage({viewport:{width,height:900},userAgent:(isWindows?ua.replace('Macintosh; Intel Mac OS X 10_15_7','Windows NT 10.0; Win64; x64'):ua)+' Edg/158.0.0.0',colorScheme:'dark',acceptDownloads:true});
+ for(const [kind,platform,width] of ['edge','chrome'].flatMap(kind=>[['macos',1440],['macos',375],['windows',1440],['windows',375]].map(([platform,width])=>[kind,platform,width]))){
+  const isWindows=platform==='windows',chrome=kind==='chrome';
+  const browserName=chrome?'Google Chrome':'Microsoft Edge';
+  const releaseEndpoint=endpoint+(chrome?'/chrome':'');
+  const installUrl=chrome?'/products/orna/download/chrome/package.crx':release.url;
+  const metadata=chrome?{...release,install_url:installUrl}:release;
+  const page=await browser.newPage({viewport:{width,height:900},userAgent:(isWindows?ua.replace('Macintosh; Intel Mac OS X 10_15_7','Windows NT 10.0; Win64; x64'):ua)+(chrome?'':' Edg/158.0.0.0'),colorScheme:'dark',acceptDownloads:true});
   let profileFailed=true,available=true,profileCalls=0,packageCalls=0,legacyCalls=0;
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/api/products/orna/download/**',r=>{legacyCalls++;return r.fulfill({status:500});});
-  await page.route(endpoint,r=>available?r.fulfill({json:release}):r.fulfill({status:503}));
-  await page.route(endpoint+'/windows',r=>available?r.fulfill({json:{...release,account:'a'.repeat(32)}}):r.fulfill({status:503}));
-  const authorization=windowsAuthorizationFile({id,account:'a'.repeat(32)},'apply');
-  await page.route(endpoint+'/windows/authorize.cmd',r=>{profileCalls++;return profileFailed?r.fulfill({status:503}):r.fulfill({status:200,headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename="Orna-authorize.cmd"'},body:authorization});});
+  await page.route(releaseEndpoint,r=>available?r.fulfill({json:metadata}):r.fulfill({status:503}));
+  await page.route(releaseEndpoint+'/windows',r=>available?r.fulfill({json:{...metadata,account:'a'.repeat(32),...(chrome?{browser:kind}:{})}}):r.fulfill({status:503}));
+  const authorization=windowsAuthorizationFile({id,account:'a'.repeat(32),browser:kind},'apply');
+  await page.route(releaseEndpoint+'/windows/authorize.cmd',r=>{profileCalls++;return profileFailed?r.fulfill({status:503}):r.fulfill({status:200,headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename="Orna-authorize.cmd"'},body:authorization});});
   const directProfile='https://'+'a'.repeat(32)+'.r2.cloudflarestorage.com/swordlab-downloads/orna/crx/profiles/Orna-'+kind+'.mobileconfig?X-Amz-Expires=600&X-Amz-Signature='+'b'.repeat(64);
   await page.route(endpoint+'/profile/'+kind,r=>{profileCalls++;return profileFailed?r.fulfill({status:503}):r.fulfill({json:{url:directProfile}});});
   await page.route(directProfile,r=>r.fulfill({status:200,headers:{'content-type':'application/x-apple-aspen-config','content-disposition':'attachment; filename=Orna-'+kind+'.mobileconfig'},body:'test profile'}));
-  await page.route(release.url,r=>{
+  await page.route(chrome?'**'+installUrl:release.url,r=>{
    packageCalls++;
    assert.equal(new URL(r.request().headers().referer).pathname,'/products/orna/download/');
    assert.equal(new URL(r.request().headers().referer).search,'');
@@ -40,18 +44,18 @@ export async function testCrxWizard(browser,url){
    assert.equal(await step('policy').locator('[data-crx-go=install]').count(),1);
    if(isWindows){
     assert.ok(await step('policy').locator('p.crx-macos-only').isHidden());
-    assert.ok(await step('policy').getByText('edge://policy',{exact:true}).isVisible());
+    assert.ok(await step('policy').getByText(kind+'://policy',{exact:true}).isVisible());
     assert.ok(await step('policy').getByText('ExtensionInstallSources',{exact:true}).isVisible());
     assert.ok(await step('policy').getByText('ExtensionInstallAllowlist',{exact:true}).isVisible());
    }else{
     assert.ok(await step('policy').getByRole('heading',{name:'Restart browser'}).isVisible());
-    assert.ok(await step('policy').getByText('Press Command + Q (⌘Q) to quit Microsoft Edge completely, then reopen the browser to apply the authorization.',{exact:true}).isVisible());
+    assert.ok(await step('policy').getByText('Press Command + Q (⌘Q) to quit '+browserName+' completely, then reopen the browser to apply the authorization.',{exact:true}).isVisible());
     assert.equal(await step('policy').locator('a[href^="microsoft-edge:"]').count(),0);
     assert.equal(await step('policy').locator('button:visible').count(),2);
     const primary=step('policy').getByRole('button',{name:'Continue after restart'});
     assert.ok(await primary.isVisible());
     assert.equal(await primary.evaluate(el=>getComputedStyle(el).backgroundColor),await step('download').locator('#crx-download-profile').evaluate(el=>getComputedStyle(el).backgroundColor));
-    assert.ok(await step('policy').getByText('edge://policy',{exact:true}).isHidden());
+    assert.ok(await step('policy').getByText(kind+'://policy',{exact:true}).isHidden());
     assert.equal(await step('policy').getByRole('link',{name:'Download refresh command'}).count(),0);
     // Simulate loss of tab-session storage on complete browser exit.
     await page.evaluate(()=>sessionStorage.removeItem('orna-crx-install-v1'));
@@ -77,7 +81,7 @@ export async function testCrxWizard(browser,url){
   const screenshot=async (name,label=name)=>{
    await step(name).waitFor();
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+kind+' '+name);
-   await page.screenshot({path:'artifacts/orna-crx-'+platform+'-'+width+'-'+label+'.png',fullPage:true});
+   await page.screenshot({path:'artifacts/orna-crx-'+kind+'-'+platform+'-'+width+'-'+label+'.png',fullPage:true});
   };
   await page.goto(url+'/products/orna/download/?test=strip-me');
   await screenshot('download');
@@ -138,7 +142,7 @@ export async function testCrxWizard(browser,url){
   if(!isWindows)await screenshot('policy');
   await proceedFromAuthorization();await screenshot('install');
   assert.equal(await page.locator('#crx-release-version').innerText(),'v'+version);
-  assert.equal(await page.locator('#crx-install-link').getAttribute('href'),release.url);
+  assert.equal(await page.locator('#crx-install-link').getAttribute('href'),installUrl);
   // The actual browser/OS consent is covered separately on macOS. Stub only
   // the native download and extension handshake, never the page state machine.
   assert.equal(packageCalls,0,'no CRX request before policy confirmation');
@@ -170,7 +174,7 @@ export async function testCrxWizard(browser,url){
   await getStarted.click();
   await page.locator('#crx-open-error').waitFor({state:'visible'});
   await page.getByRole('button',{name:'Switch to light mode'}).click();
-  await page.screenshot({path:'artifacts/orna-crx-'+platform+'-'+width+'-done-light.png',fullPage:true});
+  await page.screenshot({path:'artifacts/orna-crx-'+kind+'-'+platform+'-'+width+'-done-light.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light');
   assert.ok(await page.evaluate(expected=>window.ornaCalls.every(c=>c.target===expected&&['orna-crx-install-status','orna-crx-open-library','orna-crx-open-update'].includes(c.msg.type)),id));
   assert.equal(profileCalls,3);assert.equal(packageCalls,2);assert.equal(legacyCalls,0);
@@ -196,7 +200,7 @@ export async function testCrxWizard(browser,url){
   await page.evaluate(()=>{window.setOrnaReply({version:'0.0.58'});sessionStorage.setItem('crx-test-reply',JSON.stringify(window.ornaReply));});
   await page.reload();await step('mismatch').waitFor();
   assert.ok(await page.locator('#crx-open-update').isHidden());
-  assert.match(await page.locator('#crx-update-legacy').innerText(),/edge:\/\/extensions/);
+  assert.match(await page.locator('#crx-update-legacy').innerText(),chrome?/Chrome updates Orna automatically/:/edge:\/\/extensions/);
   assert.ok(await page.evaluate(()=>window.ornaCalls.every(c=>c.msg.type==='orna-crx-install-status')));
   await page.evaluate(()=>{window.setOrnaReply({version:'0.0.60'});sessionStorage.setItem('crx-test-reply',JSON.stringify(window.ornaReply));});
   available=false;await page.reload();await step('done').waitFor();
@@ -209,12 +213,12 @@ export async function testCrxWizard(browser,url){
   await page.close();
   console.log('CRX install wizard passed:',platform,kind,width);
  }
- const unsupported=await browser.newPage({userAgent:ua});
+ const unsupported=await browser.newPage({userAgent:ua.replace('Chrome/158.0.0.0','Version/18.0')});
  await unsupported.addInitScript(()=>Object.defineProperty(navigator,'userAgentData',{value:{platform:'macOS',mobile:false}}));
  let unsupportedCalls=0;
  await unsupported.route('**/api/products/orna/install/**',r=>{unsupportedCalls++;return r.abort();});
  await unsupported.goto(url+'/products/orna/download/');
- await unsupported.getByRole('heading',{name:'Open this page in Microsoft Edge'}).waitFor();
+ await unsupported.getByRole('heading',{name:'Open this page in Microsoft Edge or Google Chrome'}).waitFor();
  assert.equal(await unsupported.locator('[data-crx-step="unsupported"]').isVisible(),true);
  assert.equal(await unsupported.locator('#crx-install-link').isVisible(),false);
  assert.equal(unsupportedCalls,0);

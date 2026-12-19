@@ -44,7 +44,7 @@ test('internal links resolve and anchors exist', async () => {
   for (const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html','privacy/index.html','privacy/en/index.html','products/orna/pricing/index.html','console/orna/subscription/index.html','console/orna/devices/index.html','terms/index.html','refund-policy/index.html']) {
     const html = await read(page);
     for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
-      if (link === '/api/products/orna/install/crx/windows/remove.cmd') continue; // Worker attachment route, covered by API tests.
+      if (['/api/products/orna/install/crx/windows/remove.cmd','/api/products/orna/install/crx/chrome/windows/remove.cmd'].includes(link)) continue; // Worker attachment route, covered by API tests.
       if (link.startsWith('/')) {
         const file = link.endsWith('/') ? link+'index.html' : link;
         await access(new URL('../public'+file, import.meta.url));
@@ -258,11 +258,11 @@ test('download navigation is product-scoped and the new installation page has br
   const download=await read('products/orna/download/index.html');
   for(const page of ['index.html','products/orna/index.html','products/orna/download/index.html','products/orna/documentation/index.html']){
     const html=await read(page);
-    assert.doesNotMatch(html,/\bChrome\b|browser-chrome\.svg/i,page);
+    assert.match(html,/Google Chrome/i,page);
     assert.match(html,/Microsoft Edge/i,page);
   }
   assert.match(header(download),/aria-current="page"/);
-  for(const browser of ['edge']){
+  for(const browser of ['edge','chrome']){
     assert.ok(download.includes('src="/assets/browser-'+browser+'.svg"'));
     const logo=await read('assets/browser-'+browser+'.svg');
     assert.match(logo,/<svg\b/);

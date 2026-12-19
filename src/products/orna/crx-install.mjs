@@ -2,8 +2,11 @@ import {parseCrxUpdate,windowsAuthorizationFile} from '../../../public/assets/or
 import {downloadSigningReady,signDownload,validDownloadObject} from './download-signing.mjs';
 const prefix='/api/products/orna/install/crx';
 export const initialPackagePath='/products/orna/download/package.crx';
-export function isCrxInstallPath(path){return [prefix,prefix+'/windows',prefix+'/windows/authorize.cmd',prefix+'/windows/remove.cmd',prefix+'/profile/edge',initialPackagePath].includes(path);}
-export const isRemovalPath=path=>path===prefix+'/windows/remove.cmd';
+export const chromePackagePath='/products/orna/download/chrome/package.crx';
+export const isChromeInstallPath=path=>[prefix+'/chrome',prefix+'/profile/chrome',prefix+'/chrome/windows',prefix+'/chrome/windows/authorize.cmd',prefix+'/chrome/windows/remove.cmd',chromePackagePath].includes(path);
+export const isInitialPackagePath=path=>path===initialPackagePath||path===chromePackagePath;
+export function isCrxInstallPath(path){return isChromeInstallPath(path)||[prefix,prefix+'/windows',prefix+'/windows/authorize.cmd',prefix+'/windows/remove.cmd',prefix+'/profile/edge',initialPackagePath].includes(path);}
+export const isRemovalPath=path=>[prefix+'/windows/remove.cmd',prefix+'/chrome/windows/remove.cmd'].includes(path);
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const fail=(status,error)=>Response.json({error},{status,headers});
 export const publicUpdateVersionPath='/api/products/orna/update/version';
@@ -25,29 +28,30 @@ export async function publicUpdateVersion(request,env){
  }catch{return fail(503,'crx_unavailable');}
 }
 export async function crxInstallRelease(request,env,{initialDownload=false}={}){
- const path=new URL(request.url).pathname,packageDownload=path===initialPackagePath;
+ const path=new URL(request.url).pathname,packageDownload=isInitialPackagePath(path);
  if(request.method!=='GET'&&!(packageDownload&&request.method==='HEAD'))return fail(405,'method_not_allowed');
  if(!isCrxInstallPath(path)||packageDownload&&!initialDownload)return fail(404,'not_found');
- const browser=path===prefix+'/profile/edge'?'edge':null;
- const windows=path===prefix+'/windows'||path===prefix+'/windows/authorize.cmd'||path===prefix+'/windows/remove.cmd';
+ const chrome=isChromeInstallPath(path),browser=chrome?'chrome':'edge';
+ const windowsBase=prefix+(chrome?'/chrome':'')+'/windows';
+ const windows=[windowsBase,windowsBase+'/authorize.cmd',windowsBase+'/remove.cmd'].includes(path);
 
  try{
   const store=env.DOWNLOADS,release=await publishedRelease(env);
   const keys=[release.url.slice('https://assets.swordlab.dev/'.length)];
-  if(!windows&&!packageDownload)keys.push('orna/crx/profiles/Orna-edge.mobileconfig');
+  if(!windows&&!packageDownload)keys.push('orna/crx/profiles/Orna-'+browser+'.mobileconfig');
   const objects=await Promise.all(keys.map(key=>store.head(key)));
   if(objects.some((o,i)=>!validDownloadObject(o,keys[i])))return fail(503,'crx_unavailable');
   if(packageDownload)return new Response(null,{status:307,headers:{...headers,Location:await signDownload(env,keys[0],request.method)}});
-  const metadataRelease=initialDownload?{...release,install_url:initialPackagePath}:release;
+  const metadataRelease=initialDownload?{...release,install_url:chrome?chromePackagePath:initialPackagePath}:release;
   if(windows){
-   const metadata={...metadataRelease,account:env.ORNA_DOWNLOADS_R2_ACCOUNT_ID};
-   if(path===prefix+'/windows')return Response.json(metadata,{headers});
+   const metadata={...metadataRelease,account:env.ORNA_DOWNLOADS_R2_ACCOUNT_ID,...(chrome?{browser:'chrome'}:{})};
+   if(path===windowsBase)return Response.json(metadata,{headers});
    const remove=path.endsWith('/remove.cmd');
    const filename=remove?'Orna-remove-authorization.cmd':'Orna-authorize.cmd';
    const body=windowsAuthorizationFile(metadata,remove?'remove':'apply');
    return new Response(body,{headers:{...headers,'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+filename+'"'}});
   }
-  if(path===prefix)return Response.json(metadataRelease,{headers});
+  if(path===prefix||path===prefix+'/chrome')return Response.json(metadataRelease,{headers});
   return Response.json({url:await signDownload(env,'orna/crx/profiles/Orna-'+browser+'.mobileconfig')},{headers});
  }catch{return fail(503,'crx_unavailable');}
 }
