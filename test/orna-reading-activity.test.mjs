@@ -87,3 +87,13 @@ test('every authenticated account can sync without settings, subscription or Clo
   assert.equal((await value(push([{date,seconds:5}],crypto.randomUUID(),1),'free')).summaries.find(x=>x.period==='ALL').read_seconds,5);
  }finally{db.close();}
 });
+
+test('snapshot includes the previous year portion of the latest 30 days without older or monthly rows',async()=>{
+ const {db,push,value}=await fixture();try{
+  await value(push([{date:'2026-12-01',seconds:10},{date:'2026-12-07',seconds:20},{date:'2026-12-31',seconds:30},{date:'2027-01-05',seconds:40}]));
+  const snapshot=await value({date:'2027-01-05'});
+  const days=snapshot.summaries.filter(row=>row.period.length===10);
+  assert.deepEqual(days.map(row=>row.period),['2026-12-07','2026-12-31','2027-01-05']);
+  assert.equal(snapshot.summaries.some(row=>row.period==='2026-12'),false);
+ }finally{db.close();}
+});
