@@ -10,20 +10,20 @@ function periods(day){
   const y=thursday.getUTCFullYear(),w=Math.ceil(((thursday-Date.UTC(y,0,1))/86400000+1)/7);
   return [day.slice(0,4),day.slice(0,7),y+'-W'+pad(w),'ALL'];
 }
-function monday(day){
-  const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);
+function recentStart(day){
+  const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-29);
   return d.toISOString().slice(0,10);
 }
 const state=(db,id)=>db.prepare('SELECT COALESCE((SELECT reset_version FROM orna_cloud_reset WHERE user_id=?),0) AS reset_version, COALESCE((SELECT clearing FROM orna_cloud_reset WHERE user_id=?),0) AS clearing').bind(id,id);
 const receipt=(db,id,mutation)=>db.prepare('SELECT mutation_id FROM orna_reading_activity_receipt WHERE user_id=? AND mutation_id=?').bind(id,mutation);
 function snapshot(db,id,date){
   const year=date.slice(0,4),week=periods(date)[2];
-  // Only the chosen calendar year, current ISO week (including its
-  // preceding year's days), and materialized lifetime total.
+  // Calendar-year aggregates, current ISO week, rolling 30 daily values
+  // (including the preceding year), and materialized lifetime total.
   return db.prepare(`SELECT period,read_seconds,active_days FROM orna_reading_summary
     WHERE user_id=? AND (period IN ('ALL',?,?) OR period BETWEEN ? AND ? OR
     (period BETWEEN ? AND ? AND length(period)=10)) ORDER BY period`)
-    .bind(id,year,week,year+'-01',year+'-12-31',monday(date),date);
+    .bind(id,year,week,year+'-01',year+'-12-31',recentStart(date),date);
 }
 function respond(version,rows,body){
   const {reset_version,clearing}=version.results[0];
