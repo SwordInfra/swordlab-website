@@ -235,3 +235,5 @@ html[data-theme=light] .subscription-status[data-tone=active]::before{background
  .subscription-choice{padding:10px;gap:8px;grid-template-columns:28px minmax(0,1fr) auto 16px}
  .subscription-choice .subscription-plan-icon{width:28px;height:28px}
 }
+
+.translation-config{margin-top:20px;scroll-margin-top:80px}.translation-config h2{font-size:1.15rem;margin:0 0 10px}.translation-config p{margin:8px 0;color:var(--muted)}.translation-config form{display:grid;gap:8px;max-width:480px;margin-top:20px}.translation-config form[hidden]{display:none}.translation-config label{font-weight:600;margin-top:6px}.translation-config input{width:100%;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:transparent;color:inherit;font:inherit}.translation-config input:focus{outline:2px solid #9273d9;outline-offset:1px}.translation-config small{color:var(--muted)}.translation-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}

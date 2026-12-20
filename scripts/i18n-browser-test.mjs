@@ -130,7 +130,7 @@ export async function testSiteLocales(browser,url) {
       assert.equal(await page.locator('main h1').textContent(),heading);
       assert.ok((await page.locator('.privacy-language-notice').textContent()).startsWith(notice));
       assert.equal(await page.locator('#privacy-policy h2').count(),5);
-      assert.equal(await page.locator('#privacy-policy p').count(),10);
+      assert.equal(await page.locator('#privacy-policy p').count(),11);
       assert.deepEqual(await page.locator('#privacy-policy a').evaluateAll(links=>links.map(link=>link.getAttribute('href'))),['https://www.paddle.com/legal/privacy','mailto:contact@swordlab.dev']);
       const policy=await page.locator('#privacy-policy').textContent();
       // Reading Activity is a signed-in feature even on Free or with Cloud Sync Off.
