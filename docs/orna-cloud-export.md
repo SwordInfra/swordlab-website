@@ -79,5 +79,5 @@ not use real customer data for acceptance. No new secrets are required.
 
 ## Explicit clearing
 
-Export is temporarily unavailable while the owner is clearing cloud data.
-Pre-clear cursors are invalidated. See [cloud data clearing](orna-cloud-clear.md).
+Export is temporarily unavailable while the owner is clearing reading data.
+Pre-clear cursors are invalidated. See [clearing reading data across devices](orna-cloud-clear.md).

@@ -80,7 +80,7 @@ All changes must use a dedicated branch and a pull request targeting `main`. Nev
 - [Orna Cloud library synchronization API and D1 schema](docs/orna-library.md)
 - [Orna Cloud metadata export and portability](docs/orna-cloud-export.md)
 - [Orna Cloud global reading activity](docs/orna-reading-activity.md)
-- [Orna Cloud explicit clear protocol](docs/orna-cloud-clear.md)
+- [Clear all Orna reading data across devices](docs/orna-cloud-clear.md)
 - [Orna PDF storage API, provider boundary, private R2 and deployment](docs/orna-pdf-storage.md)
 - [Orna third-party PDF storage authorization and OAuth setup](docs/orna-storage-oauth.md)
 

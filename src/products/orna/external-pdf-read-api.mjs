@@ -14,17 +14,20 @@ export const isExternalReadOperation=op=>readOps.has(op);
 const bindingOf=row=>digest(JSON.stringify(['orna-external-reader-v1',row.provider,row.connection_id,row.object_id,row.object_version,row.size_bytes,row.checksum,row.upload_id]));
 async function load(db,user,key,now){
   return db.prepare(`SELECT p.*,s.sync_mode,s.sync_local_pdfs,s.store_online_pdfs,l.payload,c.consent_version,
-    a.status AS connection_status,COALESCE((SELECT clearing FROM orna_cloud_reset WHERE user_id=p.user_id),0) AS clearing,
+    a.status AS connection_status,r.clearing,CASE WHEN r.cleared_at IS NULL THEN 0 ELSE r.reset_version END AS reset_version,
     (${effectivePlanSql}) AS plan
     FROM orna_external_pdf_locations p JOIN orna_library l ON l.user_id=p.user_id AND l.record_key=p.record_key
     JOIN orna_library_state c ON c.user_id=p.user_id JOIN orna_settings s ON s.user_id=p.user_id
     JOIN orna_storage_connections a ON a.user_id=p.user_id AND a.provider=p.provider AND a.connection_id=p.connection_id
+    LEFT JOIN orna_cloud_reset r ON r.user_id=p.user_id
     WHERE p.user_id=? AND p.record_key=?`).bind(user,now,user,key).first();
 }
-function eligibility(row){
+function eligibility(row,resetVersion){
   if(!row)return [404,'pdf_missing'];
+  if(row.clearing)return [409,'clear_in_progress'];
+  if(row.reset_version!==resetVersion)return [409,'reading_reset_required'];
   if(row.plan!=='pro')return [403,'pdf_storage_not_entitled'];
-  if(row.clearing||row.sync_mode!=='orna_cloud'||row.consent_version!==1)return [409,'pdf_storage_inactive'];
+  if(row.sync_mode!=='orna_cloud'||row.consent_version!==1)return [409,'pdf_storage_inactive'];
   const payload=JSON.parse(row.payload||'null');
   if(!payload||payload.kind!=='record'||!['online_pdf','local_pdf'].includes(payload.source))return [404,'pdf_missing'];
   if(!(payload.source==='local_pdf'?row.sync_local_pdfs:row.store_online_pdfs))return [409,'pdf_storage_inactive'];
@@ -45,7 +48,7 @@ function contentHeaders(row){
     'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Accept-Ranges':'bytes','X-Robots-Tag':'noindex, nofollow'});
 }
 const conflicts=new Set(['drive_object_changed','drive_object_mismatch','drive_integrity_mismatch','storage_connection_busy','storage_connection_changed','pdf_read_changed']);
-export async function externalPdfReadRequest(env,request,op,{userId,key,scope,ticketBinding,issueTicket},{
+export async function externalPdfReadRequest(env,request,op,{userId,key,scope,ticketBinding,issueTicket,resetVersion=0},{
   registry=pdfStorageProviders,access=refreshStorageAccess,adapter=createGoogleDrivePdfProvider,clock=Date.now
 }={}){
   const db=env.AUTH_DB;
@@ -55,7 +58,7 @@ export async function externalPdfReadRequest(env,request,op,{userId,key,scope,ti
   try{
     const authorized=async()=>(await extensionPrincipalByScope(db,scope,env.ORNA_CRX_EXTENSION_ID,clock()))?.id===userId&&await ornaProductAccessAllowed(env,userId);
     if(!await authorized())return error(401,'sign_in_required');
-    const row=await load(db,userId,key,clock()),denied=eligibility(row);
+    const row=await load(db,userId,key,clock()),denied=eligibility(row,resetVersion);
     if(denied)return error(...denied);
     if(row.provider!=='google_drive'||!registry.some(p=>p.provider===row.provider&&p.available))return error(409,'pdf_provider_unavailable');
     const binding=await bindingOf(row);
@@ -70,7 +73,7 @@ export async function externalPdfReadRequest(env,request,op,{userId,key,scope,ti
     const isCurrent=async version=>{
       if(version!==grant.version||grant.expiresAt<=clock()||!await authorized()||!await storageAccessCurrent(db,userId,row.connection_id,version,clock()))return false;
       const current=await load(db,userId,key,clock());
-      return !eligibility(current)&&await bindingOf(current)===binding;
+      return !eligibility(current,resetVersion)&&await bindingOf(current)===binding;
     };
     const provider=adapter({connectionId:row.connection_id,getAccess:async()=>grant,isCurrent});
     const current=async()=>{if(!await isCurrent(grant.version))throw fail('pdf_read_changed');};
