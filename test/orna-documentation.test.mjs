@@ -75,3 +75,33 @@ test('cloud data export replaces local backup and import in all public product s
     assert.doesNotMatch(await read(file),/Export backup|Import backup|Backup and restore|manually export or import JSON backups/i,file);
   }
 });
+
+test('local PDFs use the browser popup and the library omits retired controls and document counters',async()=>{
+  const guide=await read('products/orna/documentation/index.html');
+  const save=guide.match(/<section id="save-records"[^]*?<\/section>/)[0];
+  assert.match(save,/open the local PDF in your browser/i);
+  assert.match(save,/Allow access to file URLs/);
+  assert.match(save,/Add current record/);
+  assert.doesNotMatch(guide,/Browse files|Add record → Add link|add-link\.svg|history shows opens|recorded reading duration/i);
+  for(const path of ['index.html','products/orna/index.html','assets/orna-guide/library.svg','assets/orna-guide/resume.svg']){
+    assert.doesNotMatch(await read(path),/Add record|Opens:|Read for ~/i,path);
+  }
+  const {runInNewContext}=await import('node:vm');
+  const context={};runInNewContext(await read('assets/site-i18n-catalog.js'),context);
+  const keys=[...guide.matchAll(/<p>([^<>]*(?:local PDF in your browser|Reading Activity)[^<>]*)<\/p>/g)].map(m=>m[1]);
+  assert.ok(keys.length>=2);
+  for(const [locale,catalog] of Object.entries(context.SwordLabTranslations)){
+    for(const key of keys)assert.ok(catalog[key]&&catalog[key]!==key,locale+': '+key);
+  }
+});
+
+test('the guide and privacy policy explain the scope of Reading Activity',async()=>{
+  const guide=await read('products/orna/documentation/index.html');
+  assert.match(guide,/Turning sync off:<\/strong>[^<]*Reading Activity continues to sync while signed in/);
+  for(const page of ['privacy/index.html','privacy/en/index.html']){
+    const html=await read(page);
+    assert.doesNotMatch(html,/open counts, reading duration|pauses synchronization on all Orna devices/);
+    assert.match(html,/account-level period summaries/);
+    assert.match(html,/regardless of subscription or Cloud Sync settings/);
+  }
+});
