@@ -86,8 +86,6 @@ test('every canonical privacy paragraph has complete translations',async()=>{
     'Data processing','Cover generation and network requests','Storage, sharing and deletion','Payments and subscriptions','Contact'
   ]);
   assert.ok(keys.length>=13);
-  assert.match(section,/locally.*reading status/);
-  assert.doesNotMatch(section,/open counts, reading duration/);
   for(const locale of ['zh-CN','zh-TW','ja']){
     const catalog=context.SwordLabTranslations[locale];
     for(const key of keys)assert.ok(catalog[key]&&catalog[key]!==key,locale+': '+key);

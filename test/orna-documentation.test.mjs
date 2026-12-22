@@ -101,6 +101,8 @@ test('the guide and privacy policy explain the scope of Reading Activity',async(
   for(const page of ['privacy/index.html','privacy/en/index.html']){
     const html=await read(page);
     assert.doesNotMatch(html,/open counts, reading duration|pauses synchronization on all Orna devices/);
+    assert.match(html,/locally.*reading status/);
+    assert.doesNotMatch(html,/open counts, reading duration/);
     assert.match(html,/account-level period summaries/);
     assert.match(html,/regardless of subscription or Cloud Sync settings/);
   }
