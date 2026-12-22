@@ -16,7 +16,7 @@ test('Orna documentation is public, linked from product pages only and has navig
   assert.match(doc,/Google Drive and Evernote.*planned/i);
   assert.match(doc,/Cloud and local data are retained/i);
   assert.match(doc,/Orna can remember the current page/i);
-  assert.doesNotMatch(doc,/\bChrome\b/i);
+  assert.match(doc,/Orna Reader is available on all plans/);
   assert.doesNotMatch(doc,/\b(?:R2|D1|SQLite|ETag|API endpoint|IndexedDB|CAS)\b/);
 });
 
@@ -44,7 +44,7 @@ test('documentation describes only current browser-managed installation and upda
   const doc=await read('products/orna/documentation/index.html');
   assert.doesNotMatch(doc,/unpacked extension|developer mode|native host|companion app|legacy installer|\.dmg/i);
   assert.match(doc,/browser checks for signed updates/);
-  assert.match(doc,/Microsoft Edge on macOS or Windows/);
+  assert.match(doc,/Microsoft Edge or Google Chrome on macOS or Windows/);
 });
 
 test('local PDF guide documents automatic source restoration, cloud-first reading and both storage switches',async()=>{

@@ -32,8 +32,8 @@ function gate(b,now){
     AND ((json_extract(l.payload,'$.source')='online_pdf' AND s.store_online_pdfs=1)
       OR (json_extract(l.payload,'$.source')='local_pdf' AND s.sync_local_pdfs=1)))
     AND (${effectivePlanSql})='pro' AND (${connection.sql}) AND (${device.sql})
-    AND NOT EXISTS(SELECT 1 FROM orna_cloud_reset WHERE user_id=? AND clearing=1)`,
-    args:[b.userId,b.recordKey,b.pdfGeneration,b.settingsVersion,b.provider,b.userId,now,...connection.args,...device.args,b.userId]};
+    AND NOT EXISTS(SELECT 1 FROM orna_cloud_reset WHERE user_id=? AND (clearing=1 OR (cleared_at IS NOT NULL AND reset_version<>?)))`,
+    args:[b.userId,b.recordKey,b.pdfGeneration,b.settingsVersion,b.provider,b.userId,now,...connection.args,...device.args,b.userId,b.resetVersion??0]};
 }
 const match='user_id=? AND record_key=? AND upload_id=? AND provider=? AND connection_id=? AND target_key=? AND filename=? AND size_bytes=? AND checksum=? AND pdf_generation=? AND settings_version=?';
 const matchArgs=b=>[b.userId,b.recordKey,b.uploadId,b.provider,b.connectionId,b.targetKey,b.filename,b.size,b.checksum,b.pdfGeneration,b.settingsVersion];

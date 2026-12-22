@@ -59,7 +59,7 @@ async function recordSnapshot(db,user,key){
 
 const retryCodes=new Set(['pdf_upload_changed','pdf_upload_busy_or_changed','pdf_upload_offset_changed','pdf_source_hash_invalid','storage_connection_changed','storage_connection_busy','drive_object_conflict','drive_integrity_mismatch','drive_object_missing','drive_object_mismatch','drive_object_changed','drive_quota_exceeded','storage_authorization_required','storage_connection_invalid','drive_permission_denied']);
 export async function externalPdfUploadRequest(env,request,key,op,user,token,{
-  registry=pdfStorageProviders,scope=extensionSessionScope,access=refreshStorageAccess,adapter=createGoogleDrivePdfProvider,
+  resetVersion=0,registry=pdfStorageProviders,scope=extensionSessionScope,access=refreshStorageAccess,adapter=createGoogleDrivePdfProvider,
   clock=Date.now,principal=extensionPrincipalByScope,productAccess=ornaProductAccessAllowed
 }={}){
   if(!user||!token)return error(401,'sign_in_required');
@@ -116,7 +116,7 @@ export async function externalPdfUploadRequest(env,request,key,op,user,token,{
       await storageAccessCurrent(db,userId,connection.connection_id,version,clock())&&
       (await principal(db,deviceScope,env.ORNA_CRX_EXTENSION_ID,clock()))?.id===userId&&await productAccess(env,userId);
     // The snapshot is derived exclusively from authenticated server state.
-    const snapshot={userId,recordKey:key,provider:'google_drive',connectionId:connection.connection_id,connectionVersion:grant.version,
+    const snapshot={userId,resetVersion,recordKey:key,provider:'google_drive',connectionId:connection.connection_id,connectionVersion:grant.version,
       deviceScope,clientId:env.ORNA_CRX_EXTENSION_ID,settingsVersion:row.settings_version,pdfGeneration:row.generation,
       uploadId,filename,size,checksum};
     const service=createDriveUploadService({db,ring,adapter:adapter({connectionId:connection.connection_id,getAccess:async()=>grant,isCurrent}),clock});

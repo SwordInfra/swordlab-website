@@ -308,17 +308,27 @@ production acceptance to use an isolated activated test identity rather
 than an anonymous initial install endpoint after cutover. Obtain owner
 acceptance of the residual public-update-package limitation before switching.
 
-### Software update version discovery (#239)
+### Software update version discovery and release notes (#312)
 
 The plugin's read-only version check uses
-`GET /api/products/orna/update/version`, independently of authentication
-and the initial-install switch. It returns only the validated pinned
-extension ID and published version, with no package URL or authorization.
-The signed CRX update XML and native update mechanism are unchanged.
-Release the compatible extension before the membership cutover. Older
-plugins still have native automatic updates; their manual metadata check
-may fail after cutover until updated. New clients may fall back to the
-legacy metadata endpoint only on 404 during staged deployment.
+`GET /api/products/orna/update/version?from=<installed-version>` independently
+of authentication and initial-install availability. It returns
+`{id, version, notes}`, with no package URL, credentials or authorization.
+The installed version is required, strictly validated and used only to stop
+reading history. It is never used as an R2 key.
+
+The Worker first validates the current signed CRX pointer and package metadata,
+then follows private `orna/crx/notes/<version>.json` predecessor links starting
+at the published version. It returns at most ten localized notes newer than the
+installed version in descending order. Each note has version, previousVersion,
+publishedAt (UTC date), and locales (en, zh-CN, zh-TW, ja), with features,
+improvements and fixes arrays of plain-text strings. It stops if a note is
+missing, malformed or unavailable. Staged candidates and arbitrary historic
+keys are not discoverable. Notes do not affect valid version discovery.
+
+Deploy this endpoint before releasing the new plugin. The native CRX update
+XML and browser update mechanism are unchanged; no new permissions, auth or
+database schema.
 
 ## Coordinated cutover preparation (#225)
 

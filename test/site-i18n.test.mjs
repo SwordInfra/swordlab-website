@@ -80,7 +80,12 @@ test('every canonical privacy paragraph has complete translations',async()=>{
   const html=await readFile(new URL('../public/privacy/index.html',import.meta.url),'utf8');
   const section=html.match(/<section id="privacy-policy">([\s\S]*?)<\/section>/)[1];
   const keys=[...section.matchAll(/<(?:h2|p)>([^<>]+)<\/(?:h2|p)>/g)].map(m=>m[1].trim());
-  assert.equal(keys.length,12);
+  const original=await readFile(new URL('../public/privacy/en/index.html',import.meta.url),'utf8');
+  assert.equal(section,original.match(/<section id="privacy-policy">([\s\S]*?)<\/section>/)[1]);
+  assert.deepEqual([...section.matchAll(/<h2>([^<]+)<\/h2>/g)].map(m=>m[1]),[
+    'Data processing','Cover generation and network requests','Storage, sharing and deletion','Payments and subscriptions','Contact'
+  ]);
+  assert.ok(keys.length>=13);
   for(const locale of ['zh-CN','zh-TW','ja']){
     const catalog=context.SwordLabTranslations[locale];
     for(const key of keys)assert.ok(catalog[key]&&catalog[key]!==key,locale+': '+key);
@@ -89,6 +94,12 @@ test('every canonical privacy paragraph has complete translations',async()=>{
     assert.ok(!Object.hasOwn(catalog,'The English version is authoritative.'));
     assert.ok(catalog['For account deletion or privacy questions, contact SwordLab:']);
   }
+});
+
+test('the Privacy Policy discloses direct translation and account key storage',async()=>{
+  const html=await readFile(new URL('../public/privacy/index.html',import.meta.url),'utf8');
+  assert.match(html,/SwordLab stores the key and selected model encrypted/);
+  assert.match(html,/selected for translation directly to DeepSeek/);
 });
 
 test('Chinese studio slogan matches the approved brand copy',async()=>{
@@ -162,10 +173,10 @@ test('approved landing copy stays consistent across all four languages',async()=
     "Windows と macOS で読書を"
   ],
   [
-    "Enjoy a familiar reading experience in supported desktop versions of Microsoft Edge on Windows and macOS.",
-    "在 Windows 与 macOS 上受支持的 Microsoft Edge 桌面版中，享受熟悉的阅读体验。",
-    "在 Windows 與 macOS 上受支援的 Microsoft Edge 桌面版中，享受熟悉的閱讀體驗。",
-    "Windows と macOS の対応する Microsoft Edge デスクトップ版で、いつもの読書を楽しめます。"
+    "Read in Microsoft Edge or Google Chrome on Windows and macOS.",
+    "在 Windows 与 macOS 上使用 Microsoft Edge 或 Google Chrome。",
+    "在 Windows 與 macOS 上使用 Microsoft Edge 或 Google Chrome。",
+    "Windows と macOS の Microsoft Edge または Google Chrome で利用できます。"
   ],
   [
     "Save what matters to you",

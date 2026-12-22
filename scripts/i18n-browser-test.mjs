@@ -130,9 +130,27 @@ export async function testSiteLocales(browser,url) {
       assert.equal(await page.locator('main h1').textContent(),heading);
       assert.ok((await page.locator('.privacy-language-notice').textContent()).startsWith(notice));
       assert.equal(await page.locator('#privacy-policy h2').count(),5);
-      assert.equal(await page.locator('#privacy-policy p').count(),9);
+      const paragraphs=await page.locator('#privacy-policy p').allTextContents();
+      assert.ok(paragraphs.every(p=>p.trim().length>0));
+      const clearCopy={'zh-CN':'清空全部阅读数据','zh-TW':'清空全部閱讀資料',ja:'すべての読書データを消去',en:'Clear all reading data'};
+      assert.ok(paragraphs.some(p=>p.includes(clearCopy[lang])),lang+' clear scope');
+      const translationCopy={
+        'zh-CN':['密钥及所选模型加密存储','文本直接发送给 DeepSeek'],
+        'zh-TW':['金鑰與所選模型加密儲存','文字直接傳送至 DeepSeek'],
+        ja:['キーと選択したモデルをアカウントごとに暗号化して保存','テキストのみを DeepSeek に直接送信'],
+        en:['stores the key and selected model encrypted','text selected for translation directly to DeepSeek']
+      };
+      assert.ok(paragraphs.some(p=>translationCopy[lang].every(copy=>p.includes(copy))),lang+' translation privacy');
       assert.deepEqual(await page.locator('#privacy-policy a').evaluateAll(links=>links.map(link=>link.getAttribute('href'))),['https://www.paddle.com/legal/privacy','mailto:contact@swordlab.dev']);
       const policy=await page.locator('#privacy-policy').textContent();
+      // Reading Activity is a signed-in feature even on Free or with Cloud Sync Off.
+      const activityCopy={
+        'zh-CN':/所有已登录账号（包括 Free）均自动同步每日阅读时长增量，不受订阅套餐或云同步设置影响/,
+        'zh-TW':/所有已登入帳號（包括 Free）均自動同步每日閱讀時長增量，不受訂閱方案或雲端同步設定影響/,
+        ja:/Free を含むすべてのサインイン済みアカウントは、契約プランやクラウド同期設定に関係なく日ごとの読書時間の増分を自動同期します/,
+        en:/All signed-in accounts, including Free, automatically synchronize daily time increments regardless of subscription or Cloud Sync settings/
+      };
+      assert.match(policy,activityCopy[lang]);
       const retentionCopy={
         'zh-CN':[/失去 Cloud Sync 权益只会限制访问，不会因此删除云端数据/,/恢复符合条件的权益后，可根据当前套餐和同步设置访问剩余云端数据/],
         'zh-TW':[/失去 Cloud Sync 權益只會限制存取，不會因此刪除雲端資料/,/恢復符合條件的權益後，可依目前方案和同步設定存取剩餘雲端資料/],
@@ -148,6 +166,8 @@ export async function testSiteLocales(browser,url) {
       assert.equal(await original.getAttribute('href'),'/privacy/en/');
       await original.click();
       await page.waitForURL('**/privacy/en/');
+      // Keep all sections when changing language, even as the policy grows.
+      assert.equal(paragraphs.length,await page.locator('#privacy-policy p').count());
       assert.equal(await page.locator('html').getAttribute('lang'),'en');
       assert.equal(await page.locator('main h1').textContent(),'Privacy Policy');
       assert.match(await page.locator('#privacy-policy').textContent(),/Orna does not upload progress by default/);

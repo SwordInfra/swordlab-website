@@ -51,10 +51,10 @@ export async function exportPage(db,secret,session,token,now=Date.now()){
   let p;
   try{
     ({payload:p}=await jwtVerify(token,await signingKey(secret),{algorithms:['HS256'],issuer:'orna-cloud-export',audience:'orna-cloud-export-v1',currentDate:new Date(now),requiredClaims:['iat','exp']}));
-    if(p.owner!==await binding(session)||!Number.isSafeInteger(p.revision)||p.revision<0||!['catalog','progress'].includes(p.section)||!(p.after===''||keyPattern.test(p.after))||p.exp-p.iat!==lifetime||p.iat>Math.floor(now/1000))throw invalid();
+    if(p.owner!==await binding(session)||!Number.isSafeInteger(p.revision)||p.revision<0||!['catalog','progress','reading_activity'].includes(p.section)||!(p.after===''||(p.section==='reading_activity'?/^\d{4}-\d{2}-\d{2}$/.test(p.after):keyPattern.test(p.after)))||p.exp-p.iat!==lifetime||p.iat>Math.floor(now/1000))throw invalid();
   }catch{throw invalid();}
   const id=session.user.id;
-  const sql=p.section==='catalog'?'SELECT record_key AS key,payload,updated_at FROM orna_library WHERE user_id=? AND record_key>? AND payload IS NOT NULL ORDER BY record_key LIMIT ?':'SELECT record_key AS key,page,updated_at,operation_at FROM orna_progress WHERE user_id=? AND record_key>? ORDER BY record_key LIMIT ?';
+  const sql=p.section==='catalog'?'SELECT record_key AS key,payload,updated_at FROM orna_library WHERE user_id=? AND record_key>? AND payload IS NOT NULL ORDER BY record_key LIMIT ?':p.section==='progress'?'SELECT record_key AS key,page,updated_at,operation_at FROM orna_progress WHERE user_id=? AND record_key>? ORDER BY record_key LIMIT ?':'SELECT period AS date,read_seconds FROM orna_reading_summary WHERE user_id=? AND period>? AND length(period)=10 ORDER BY period LIMIT ?';
   // D1 batch is transactional: the fence and page see one snapshot. A later
   // request must see the same monotonic revision, or the entire export fails.
   const [version,page]=await db.batch([fence(db,id),db.prepare(sql).bind(id,p.after,exportPageSize+1)]);
@@ -64,8 +64,8 @@ export async function exportPage(db,secret,session,token,now=Date.now()){
   const rows=page.results.slice(0,exportPageSize);
   const items=p.section==='catalog'?await Promise.all(rows.map(row=>catalogItem(row,id))):rows.map(row=>({...row}));
   let next=null;
-  if(more||p.section==='catalog'){
-    const section=more?p.section:'progress',after=more?rows.at(-1).key:'';
+  if(more||p.section!=='reading_activity'){
+    const section=more?p.section:p.section==='catalog'?'progress':'reading_activity',after=more?(rows.at(-1).key??rows.at(-1).date):'';
     next=await sign(secret,{owner:p.owner,revision:p.revision,section,after,iat:p.iat,exp:p.exp});
   }
   return {section:p.section,items,next};

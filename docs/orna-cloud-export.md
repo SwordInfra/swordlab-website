@@ -7,7 +7,7 @@ It is not Cloud Sync, a backup/restore system, or an entitlement upgrade. The
 ordinary sync and PDF APIs keep their existing authorization checks.
 
 The JSON file contains active cloud records, categories, reading status and
-synchronized page progress. It does **not** include PDF originals, cover images,
+synchronized page progress and global daily reading activity. It does **not** include PDF originals, cover images,
 unsynced device-local data, local reading-duration/open-count statistics, deleted
 catalog rows, credentials, device identifiers or billing data. It may include
 private URLs and local PDF source paths previously synced to Cloud, so handle the
@@ -25,7 +25,8 @@ is released.
   "schema_version": 1,
   "exported_at": "2026-12-12T00:00:00.000Z",
   "catalog": [],
-  "progress": []
+  "progress": [],
+  "reading_activity": []
 }
 ```
 
@@ -37,8 +38,8 @@ It is omitted for webpages. `progress` contains `{key,page,updated_at,operation_
 `operation_at` may be null when unknown. Unmatched progress remains present with
 its hash and page; no title or URL is inferred. All timestamps other than
 `exported_at` are Unix milliseconds. Keys are pseudonymous identifiers, not
-secrets. The two arrays can be empty; no arbitrary record/category count limit or
-old extension backup format limit is imposed. Unknown fields are not exported.
+secrets. The three arrays can be empty; no arbitrary record/category count limit or
+old extension backup format limit is imposed. Unknown fields are not exported. `reading_activity` contains only `{date, read_seconds}` materialized daily summaries; no document, device, receipt, or per-session detail.
 
 ## Security, consistency and limits
 
@@ -54,12 +55,12 @@ old extension backup format limit is imposed. Unknown fields are not exported.
   server-side export files. All API responses are `no-store`.
 - Additive migration `0041_orna_cloud_export.sql` introduces an account-scoped
   revision and rate limit table. Triggers advance the revision on catalog and
-  progress inserts, updates and deletes. Each keyset page (50 items) reads the
+  progress inserts, updates and deletes. Reading activity batches advance the revision in the same transaction. Each keyset page (50 items) reads the
   revision and metadata in one D1 batch transaction. A changed revision rejects
   the export, rather than mixing snapshots or silently skipping rows; retry
   after sync settles. Changes after the last successful page do not change the
   completed snapshot. Other accounts' mutations do not invalidate it.
-- Browser accumulates bounded JSON chunks and creates a download only after both
+- Browser accumulates bounded JSON chunks and creates a download only after all
   sections have completed. Cancel, logout, expiry, network failure or concurrent
   edits produce no partial file. Worker memory is bounded by one page; total
   browser memory and elapsed time still scale with metadata size. An exceptionally
@@ -78,5 +79,5 @@ not use real customer data for acceptance. No new secrets are required.
 
 ## Explicit clearing
 
-Export is temporarily unavailable while the owner is clearing cloud data.
-Pre-clear cursors are invalidated. See [cloud data clearing](orna-cloud-clear.md).
+Export is temporarily unavailable while the owner is clearing reading data.
+Pre-clear cursors are invalidated. See [clearing reading data across devices](orna-cloud-clear.md).

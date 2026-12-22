@@ -26,7 +26,8 @@ async function setup(){
  sqlite.prepare("UPDATE orna_pdf_objects SET committed=1,size_bytes=42 WHERE object_key='r2-key'").run();
  sqlite.exec(await sql('0048_orna_external_pdf_locators.sql'));
  sqlite.exec(await sql('0049_orna_external_upload_lease.sql'));
- sqlite.exec(await sql('0050_orna_external_source_hash.sql'));
+ sqlite.exec(await sql('0052_orna_account_reading_reset.sql'));
+ sqlite.exec(await sql('0053_orna_external_source_hash.sql'));
  return {sqlite,db};
 }
 test('migration preserves R2 view and quota; folder and upload reservations are owner-bound and stable',async()=>{
@@ -87,6 +88,7 @@ test('revocation, generation, consent, settings, downgrade and cloud clearing fe
   "UPDATE orna_library SET pdf_generation='changed' WHERE user_id='owner'",
   "DELETE FROM orna_admin_grants WHERE user_id='owner'",
   "INSERT INTO orna_cloud_reset(user_id,reset_version,clearing) VALUES ('owner',1,1)",
+  "INSERT INTO orna_cloud_reset(user_id,reset_version,clearing,cleared_at) VALUES ('owner',1,0,100)",
   "DELETE FROM orna_library_state WHERE user_id='owner'"
  ]){
   const {sqlite,db}=await setup();
@@ -383,6 +385,30 @@ test('external locator never falls through to R2 and an old reader ticket cannot
   sqlite.exec("DELETE FROM orna_external_pdf_locations WHERE user_id='owner'");
   const moved=await pdfRequest(env,new Request(path+'/content?ticket='+newTicket),record,'content',null,null);
   assert.equal(moved.status,409);assert.equal((await moved.json()).error,'pdf_read_changed');
+
+  // The signed ticket is authentic. Finish a clear and recreate the same
+  // catalog key immediately before D1 resolves its current R2 pointer.
+  const prepare=db.prepare;
+  let recreated=false,served=false;
+  db.prepare=query=>{
+    if(!recreated&&query.includes('LEFT JOIN orna_pdf_locations')){
+      recreated=true;
+      const original=sqlite.prepare("SELECT * FROM orna_library WHERE user_id='owner' AND record_key=?").get(record);
+      sqlite.prepare("DELETE FROM orna_library WHERE user_id='owner' AND record_key=?").run(record);
+      sqlite.prepare("INSERT INTO orna_cloud_reset VALUES ('owner',1,0,?)").run(liveNow);
+      sqlite.prepare("INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at) VALUES ('owner',?,?,1,3,?,?)").run(record,original.payload,crypto.randomUUID(),liveNow);
+      sqlite.prepare("INSERT INTO orna_pdf_objects(object_key,user_id,record_key,created_at) VALUES ('new-r2','owner',?,?)").run(record,liveNow);
+      sqlite.prepare("INSERT INTO orna_pdf_storage(user_id,record_key,object_key,filename) VALUES ('owner',?,'new-r2','paper.pdf')").run(record);
+      sqlite.exec("UPDATE orna_pdf_objects SET committed=1,size_bytes=42 WHERE object_key='new-r2'");
+    }
+    return prepare(query);
+  };
+  env.ORNA_STORAGE={head:async()=>{served=true;return {size:42};},get:async()=>({body:new Uint8Array(42)})};
+  const stale=await pdfRequest(env,new Request(path+'/content?ticket='+oldTicket),record,'content',null,null);
+  assert.equal(recreated,true);
+  assert.equal(stale.status,409);assert.equal((await stale.json()).error,'reading_reset_required');
+  assert.equal(served,false);
+
  }finally{sqlite.close();}
 });
 

@@ -73,13 +73,13 @@ async function aesKey(keys,version,usage){
   if(raw.length!==32)throw Error('invalid_key');
   return crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,[usage]);
 }
-async function seal(keys,version,associatedData,token){
+export async function seal(keys,version,associatedData,token){
   if(typeof token!=='string'||!token.length||encoder.encode(token).length>8192)throw Error('invalid_token');
   const key=await aesKey(keys,version,'encrypt'),iv=random(12);
   const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:associatedData,tagLength:128},key,encoder.encode(token));
   return [version,base64url(iv),base64url(new Uint8Array(encrypted))].join('.');
 }
-async function unseal(keys,associatedData,envelope){
+export async function unseal(keys,associatedData,envelope){
   if(typeof envelope!=='string'||envelope.length>11000)throw Error('invalid_envelope');
   const parts=envelope.split('.');
   if(parts.length!==3)throw Error('invalid_envelope');

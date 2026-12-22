@@ -1,3 +1,4 @@
+import {readingBatch} from './reading-reset.mjs';
 import {externalPdfReadRequest,isExternalReadOperation} from './external-pdf-read-api.mjs';
 import {ornaProductAccessAllowed,ornaActivationRequired} from './membership.mjs';
 import {SignJWT,jwtVerify} from 'jose';
@@ -20,13 +21,19 @@ export function pdfFilename(title){
   for(const c of value){if(encoder.encode(name+c).length>240)break;name+=c;}
   return (name||'Untitled')+'.pdf';
 }
-async function access(db,user,key,allowExternal=false){
+async function access(db,user,key,resetVersion,allowExternal=false){
   const gate=cloudAccessCondition(user,Date.now());
   const row=await db.prepare(`SELECT s.sync_mode,s.pdf_storage_provider,s.store_online_pdfs,s.sync_local_pdfs,s.updated_at AS settings_version,l.payload,l.revision,l.mutation_id,COALESCE(NULLIF(l.pdf_generation,''),l.mutation_id) AS pdf_generation,
+    r.clearing,CASE WHEN r.cleared_at IS NULL THEN 0 ELSE r.reset_version END AS reset_version,
     CASE WHEN p.provider='orna_cloud' THEN p.object_id END AS object_key,p.provider AS location_provider,p.filename,p.size_bytes FROM orna_settings s
+    LEFT JOIN orna_cloud_reset r ON r.user_id=s.user_id
     LEFT JOIN orna_library l ON l.user_id=s.user_id AND l.record_key=?
     LEFT JOIN orna_pdf_locations p ON p.user_id=l.user_id AND p.record_key=l.record_key
     WHERE s.user_id=? AND (${gate.sql})`).bind(key,user,...gate.args).first();
+  // Resolve the pointer and the account version in the same snapshot.
+  // A recreated catalog key must never become visible to a pre-clear ticket.
+  if(row?.clearing)return {failure:error(409,'clear_in_progress')};
+  if(row&&row.reset_version!==resetVersion)return {failure:error(409,'reading_reset_required')};
   if(allowExternal&&row?.location_provider&&row.location_provider!=='orna_cloud')return {location_provider:row.location_provider};
   if(row?.sync_mode!=='orna_cloud'||(row.store_online_pdfs!==1&&row.sync_local_pdfs!==1))return {failure:error(409,'pdf_storage_inactive')};
   const consent=await db.prepare('SELECT consent_version FROM orna_library_state WHERE user_id=?').bind(user).first();
@@ -70,24 +77,29 @@ export async function collectPdfGarbage(db,bucket,user=null,now=Date.now()){
     if(keys.length<80)return;
   }
 }
-async function replaceObject(db,provider,user,key,row,bytes,rename=false){
+async function trackObject(db,user,key,object,resetVersion){
+  await readingBatch(db,user,resetVersion,[
+    db.prepare('INSERT INTO orna_pdf_objects(object_key,user_id,record_key,created_at) VALUES (?,?,?,?)').bind(object,user,key,Date.now())
+  ]);
+}
+async function replaceObject(db,provider,user,key,row,bytes,resetVersion,rename=false){
   const candidate=candidateKey(user,key,row.desired);
-  await db.prepare('INSERT INTO orna_pdf_objects(object_key,user_id,record_key,created_at) VALUES (?,?,?,?)').bind(candidate,user,key,Date.now()).run();
+  await trackObject(db,user,key,candidate,resetVersion);
   try{
     // A bounded legacy upload also reserves before writing bytes to R2.
     if(!rename){
-      const reserved=await reservePdfPart(db,user,key,candidate,0,bytes.byteLength,Date.now());
+      const reserved=await reservePdfPart(db,user,key,candidate,0,bytes.byteLength,Date.now(),resetVersion);
       if(reserved!=='ok'){await removeObject(db,provider,candidate);return reserved==='quota'?'quota':false;}
     }
     const object=await provider.write(candidate,bytes);
-    return await commitObject(db,provider,user,key,row,candidate,object.size,null,rename);
+    return await commitObject(db,provider,user,key,row,candidate,object.size,resetVersion,null,rename);
   }catch(error){
     // A lost D1 response may have committed; never delete a live pointer.
     await removeObject(db,provider,candidate).catch(()=>{});
     throw error;
   }
 }
-async function commitObject(db,provider,user,key,row,candidate,size,generation=null,rename=false){
+async function commitObject(db,provider,user,key,row,candidate,size,resetVersion,generation=null,rename=false){
   // Legacy copy/rename uses catalog revision; direct uploads use PDF generation.
   // Both compare the prior pointer and current storage settings.
   // A stale upload or rename cannot replace a newer file or resurrect a deletion.
@@ -101,7 +113,7 @@ async function commitObject(db,provider,user,key,row,candidate,size,generation=n
   const gate=cloudAccessCondition(user,now);
   const capacity=storageCapacity(user,now,size-(row.size_bytes??0),candidate);
   const journalFence=' AND upload_closed=0 AND created_at>?';
-  const [checked,write]=await db.batch([
+  const [checked,write]=await readingBatch(db,user,resetVersion,[
     db.prepare('SELECT ('+capacity.sql+') AS allowed').bind(...capacity.args),
     db.prepare(`INSERT INTO orna_pdf_storage(user_id,record_key,object_key,filename)
       SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM orna_library l JOIN orna_settings s ON s.user_id=l.user_id
@@ -141,18 +153,18 @@ async function uploadSession(env,raw,user,key,token){
     return p;
   }catch{return null;}
 }
-async function directUpload(env,request,user,key,token,op){
+async function directUpload(env,request,user,key,token,op,resetVersion){
   const db=env.AUTH_DB,provider=createR2PdfProvider(env);
   if(request.method!=='POST'||!token)return error(405,'method_not_allowed');
   const input=await uploadInput(request);if(!input||typeof input!=='object'||Array.isArray(input))return error(400,'invalid_request');
   if(op==='upload-start'){
     const scope=await extensionSessionScope(db,token,env.ORNA_CRX_EXTENSION_ID);if(!scope)return error(401,'sign_in_required');
     if(!provider.signingReady)return error(503,'direct_upload_unconfigured');
-    const row=await reconcile(db,provider,user,key);if(row.failure)return row.failure;
+    const row=await reconcile(db,provider,user,key,resetVersion);if(row.failure)return row.failure;
     if(row.object_key&&await provider.stat(row.object_key))return json({status:'stored'});
     if(row.pdf_storage_provider!=='orna_cloud')return error(409,'pdf_provider_unavailable');
     const object=candidateKey(user,key,row.desired);
-    await db.prepare('INSERT INTO orna_pdf_objects(object_key,user_id,record_key,created_at) VALUES (?,?,?,?)').bind(object,user,key,Date.now()).run();
+    await trackObject(db,user,key,object,resetVersion);
     try{
       const upload=await provider.startMultipart(object);
       const session=await new SignJWT({key,object,uploadId:upload.uploadId,auth:scope,generation:row.pdf_generation,settings:row.settings_version,previous:row.object_key??null})
@@ -172,7 +184,7 @@ async function directUpload(env,request,user,key,token,op){
     }catch{/* completed or uncertain; GC retains safety */}
     return json({status:'aborted'});
   }
-  const row=await access(db,user,key);if(row.failure)return row.failure;
+  const row=await access(db,user,key,resetVersion);if(row.failure)return row.failure;
   if(row.object_key&&row.filename===row.desired&&await provider.stat(row.object_key))return json({status:'stored'});
   if(row.pdf_storage_provider!=='orna_cloud')return error(409,'pdf_provider_unavailable');
   if(!session.generation||row.pdf_generation!==session.generation||row.settings_version!==session.settings||(row.object_key??null)!==session.previous)return error(409,'pdf_retry');
@@ -182,7 +194,7 @@ async function directUpload(env,request,user,key,token,op){
     const {partNumber,size}=input;
     if(!Number.isInteger(partNumber)||partNumber<1||partNumber>MAX_PARTS||!Number.isInteger(size)||size<1||size>PART_SIZE)return error(400,'invalid_part');
     if(!provider.signingReady)return error(503,'direct_upload_unconfigured');
-    const reserved=await reservePdfPart(db,user,key,session.object,partNumber,size,Date.now());
+    const reserved=await reservePdfPart(db,user,key,session.object,partNumber,size,Date.now(),resetVersion);
     if(reserved!=='ok')return error(409,reserved==='quota'?'storage_quota_exceeded':reserved==='invalid'?'part_size_changed':'upload_expired');
     return json({url:await provider.signPart(session.object,session.uploadId,partNumber,size)});
   }
@@ -196,28 +208,28 @@ async function directUpload(env,request,user,key,token,op){
     const object=await upload.complete(parts.map(p=>({partNumber:p.partNumber,etag:p.etag.replace(/^"|"$/g,'')})));
     const prefix=object.size===size?await provider.read(session.object,{range:{offset:0,length:5}}):null;
     if(!prefix||await prefix.text()!=='%PDF-'){await removeObject(db,provider,session.object);return error(400,'invalid_pdf');}
-    const committed=await commitObject(db,provider,user,key,row,session.object,object.size,session.generation);
+    const committed=await commitObject(db,provider,user,key,row,session.object,object.size,resetVersion,session.generation);
     if(committed!==true)return error(409,committed==='quota'?'storage_quota_exceeded':'pdf_retry');
     return json({status:'stored'});
   }catch(e){
     // On an uncertain completion, keep the candidate for the journal/GC;
     // never delete a candidate another completion might be publishing.
-    const live=await access(db,user,key);
+    const live=await access(db,user,key,resetVersion);
     if(live.object_key===session.object)return json({status:'stored'});
     throw e;
   }
 }
-async function reconcile(db,provider,user,key,initialRow=null){
-  const row=initialRow??await access(db,user,key);
+async function reconcile(db,provider,user,key,resetVersion,initialRow=null){
+  const row=initialRow??await access(db,user,key,resetVersion);
   if(row.failure||!row.object_key)return row;
   if(row.filename!==row.desired){
     const old=await provider.read(row.object_key);
-    if(old)await replaceObject(db,provider,user,key,row,old.body,true);
-    return access(db,user,key);
+    if(old)await replaceObject(db,provider,user,key,row,old.body,resetVersion,true);
+    return access(db,user,key,resetVersion);
   }
   return row;
 }
-export async function onPdfLibraryMutation(db,bucket,user,results){
+export async function onPdfLibraryMutation(db,bucket,user,results,resetVersion=0){
   const gate=cloudAccessCondition(user,Date.now());
   if(!bucket)return;
   const provider=createR2PdfProvider({ORNA_STORAGE:bucket});
@@ -227,7 +239,7 @@ export async function onPdfLibraryMutation(db,bucket,user,results){
       await db.prepare(`DELETE FROM orna_pdf_storage WHERE user_id=? AND record_key=?
         AND EXISTS (SELECT 1 FROM orna_library WHERE user_id=? AND record_key=? AND payload IS NULL) AND (${gate.sql})`).bind(user,result.key,user,result.key,...gate.args).run();
     }else if(['online_pdf','local_pdf'].includes(result.record?.payload?.source)){
-      await reconcile(db,provider,user,result.key).catch(()=>{});
+      await reconcile(db,provider,user,result.key,resetVersion).catch(()=>{});
     }
   }
   await collectPdfGarbage(db,bucket,user);
@@ -253,7 +265,7 @@ async function ticketUser(env,request,key){
     if(payload.key!==key||typeof payload.session!=='string')return null;
     const user=await extensionPrincipalByScope(env.AUTH_DB,payload.session,env.ORNA_CRX_EXTENSION_ID,Date.now());
     if(payload.external!==undefined&&(typeof payload.external!=='string'||!keyPattern.test(payload.external)))return null;
-    return user?.id===payload.sub?{...user,pdfTicketScope:payload.session,pdfTicketBinding:payload.external??null}:null;
+    return user?.id===payload.sub?{...user,pdfTicketScope:payload.session,pdfTicketVersion:payload.resetVersion??0,pdfTicketBinding:payload.external??null}:null;
   }catch{return null;}
 }
 function parseRange(raw,size){
@@ -278,12 +290,13 @@ async function content(provider,row,request){
   if(!object)return error(404,'pdf_missing');
   return new Response(object.body,{status:range?206:200,headers});
 }
-export async function pdfRequest(env,request,key,op,user,token){
+export async function pdfRequest(env,request,key,op,user,token,resetVersion=0){
   if(!keyPattern.test(key))return error(404,'not_found');
   const method=request.method;
   if(op==='content'&&!user){
     user=await ticketUser(env,request,key);
     if(user&&!await ornaProductAccessAllowed(env,user.id))return json(ornaActivationRequired,403);
+    if(user)resetVersion=user.pdfTicketVersion;
   }
   if(!user)return error(401,'sign_in_required');
   const db=env.AUTH_DB,provider=createR2PdfProvider(env);
@@ -293,49 +306,50 @@ export async function pdfRequest(env,request,key,op,user,token){
   }
   let readRow;
   if(isExternalReadOperation(op)){
-    readRow=await access(db,user.id,key,true);
+    readRow=await access(db,user.id,key,resetVersion,true);
+    if(readRow.failure)return readRow.failure;
     const external=readRow.location_provider&&readRow.location_provider!=='orna_cloud';
     if(user.pdfTicketBinding!==undefined&&(!external&&user.pdfTicketBinding!==null||external&&user.pdfTicketBinding===null))return error(409,'pdf_read_changed');
     if(external){
       if(!op&&method==='PUT')return error(409,'pdf_upload_changed');
       const scope=user.pdfTicketScope??await extensionSessionScope(db,token,env.ORNA_CRX_EXTENSION_ID);
       const issueTicket=async binding=>{
-        const ticket=await new SignJWT({key,session:scope,external:binding}).setProtectedHeader({alg:'HS256'})
+        const ticket=await new SignJWT({key,resetVersion,session:scope,external:binding}).setProtectedHeader({alg:'HS256'})
           .setIssuer('swordlab-orna-pdf').setAudience('orna-pdf-reader').setSubject(user.id).setIssuedAt().setExpirationTime('2h').sign(ticketKey(env.BETTER_AUTH_SECRET));
         const url=new URL('/api/orna/v1/pdf/'+key+'/content',request.url);url.searchParams.set('ticket',ticket);
         return url.href;
       };
-      return externalPdfReadRequest(env,request,op,{userId:user.id,key,scope,ticketBinding:user.pdfTicketBinding??undefined,issueTicket});
+      return externalPdfReadRequest(env,request,op,{userId:user.id,key,scope,resetVersion,ticketBinding:user.pdfTicketBinding??undefined,issueTicket});
     }
   }
   if(!env.ORNA_STORAGE)return error(503,'pdf_storage_unavailable');
-  if(['upload-start','upload-part','upload-complete','upload-abort'].includes(op))return directUpload(env,request,user.id,key,token,op);
+  if(['upload-start','upload-part','upload-complete','upload-abort'].includes(op))return directUpload(env,request,user.id,key,token,op,resetVersion);
   if(op==='content'){
     if(!['GET','HEAD'].includes(method))return error(405,'method_not_allowed');
-    const row=readRow??await access(db,user.id,key);
+    const row=readRow??await access(db,user.id,key,resetVersion);
     return row.failure||content(provider,row,request);
   }
   if(op==='open-direct'){
     if(method!=='POST'||!token)return error(405,'method_not_allowed');
-    const row=readRow??await access(db,user.id,key);if(row.failure)return row.failure;
+    const row=readRow??await access(db,user.id,key,resetVersion);if(row.failure)return row.failure;
     if(!row.object_key||!await provider.stat(row.object_key))return error(404,'pdf_missing');
     if(!provider.signingReady)return error(503,'direct_upload_unconfigured');
     return json({url:await provider.signRead(row.object_key)});
   }
   if(op==='open'){
     if(method!=='POST'||!token)return error(405,'method_not_allowed');
-    const row=readRow??await access(db,user.id,key);
+    const row=readRow??await access(db,user.id,key,resetVersion);
     if(row.failure)return row.failure;
     if(!row.object_key||!await provider.stat(row.object_key))return error(404,'pdf_missing');
     const scope=await extensionSessionScope(db,token,env.ORNA_CRX_EXTENSION_ID);if(!scope)return error(401,'sign_in_required');
-    const ticket=await new SignJWT({key,session:scope}).setProtectedHeader({alg:'HS256'})
+    const ticket=await new SignJWT({key,resetVersion,session:scope}).setProtectedHeader({alg:'HS256'})
       .setIssuer('swordlab-orna-pdf').setAudience('orna-pdf-reader').setSubject(user.id).setIssuedAt().setExpirationTime('2h').sign(ticketKey(env.BETTER_AUTH_SECRET));
     const url=new URL('/api/orna/v1/pdf/'+key+'/content',request.url);url.searchParams.set('ticket',ticket);
     return json({url:url.href});
   }
   if(op)return error(404,'not_found');
   if(!['GET','PUT'].includes(method))return error(405,'method_not_allowed');
-  let row=await reconcile(db,provider,user.id,key,readRow);if(row.failure)return row.failure;
+  let row=await reconcile(db,provider,user.id,key,resetVersion,readRow);if(row.failure)return row.failure;
   if(row.object_key&&await provider.stat(row.object_key)){
     if(row.filename!==row.desired)return error(409,'pdf_rename_pending');
     return json({status:'stored'});
@@ -343,10 +357,10 @@ export async function pdfRequest(env,request,key,op,user,token){
   if(row.pdf_storage_provider!=='orna_cloud')return error(409,'pdf_provider_unavailable');
   if(method==='GET')return json({status:'missing'});
   const bytes=await readPdf(request);if(!bytes)return error(400,'invalid_pdf');
-  const stored=await replaceObject(db,provider,user.id,key,row,bytes);
+  const stored=await replaceObject(db,provider,user.id,key,row,bytes,resetVersion);
   if(stored==='quota')return error(409,'storage_quota_exceeded');
   if(!stored){
-    row=await access(db,user.id,key);if(row.failure)return row.failure;
+    row=await access(db,user.id,key,resetVersion);if(row.failure)return row.failure;
     if(!row.object_key||!await provider.stat(row.object_key))return error(409,'pdf_retry');
   }
   return json({status:'stored'});
