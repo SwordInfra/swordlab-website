@@ -64,7 +64,7 @@
             <input id="translation-model" list="translation-models" maxlength="96" required autocomplete="off" spellcheck="false">
             <datalist id="translation-models"><option value="deepseek-flash" label="Flash"><option value="deepseek-v4-pro" label="Pro"></datalist>
             <label for="translation-key">DeepSeek API key</label>
-            <input id="translation-key" type="password" maxlength="256" autocomplete="new-password" spellcheck="false">
+            <input id="translation-key" aria-describedby="translation-key-hint" type="password" maxlength="256" autocomplete="new-password" spellcheck="false">
             <small id="translation-key-hint"></small>
             <div class="translation-actions"><button class="primary" type="submit">Save</button><button class="secondary" id="translation-remove" type="button" hidden>Remove key</button></div>
           </form>
