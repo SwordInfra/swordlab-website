@@ -138,6 +138,9 @@ export async function testCloudExport(browser,url){
     assert.equal(await page.locator('#clear-verify').isVisible(),false);
     scope='cloud_only';clearing=true;await page.reload();
     await page.locator('#clear-action').click();
+    // The button refreshes scope asynchronously. Reading a closed dialog
+    // returns text from both hidden and visible scope variants.
+    await page.locator('#clear-verify-title [data-clear-scope="cloud_only"]').waitFor();
     const legacy=await page.locator('#clear-verify').innerText();
     assert.match(legacy,/Local data is kept/);assert.doesNotMatch(legacy,/Clear all reading data/);
     // A concurrent legacy completion must never turn reauthorization into a broader operation.
@@ -152,7 +155,9 @@ export async function testCloudExport(browser,url){
     assert.deepEqual(starts.at(-1),{password:'clear-password-fixture',confirm:true,expected_user_id:'clear-owner-A',expected_clearing:true,reset_version:1,settings_updated_at:100,scope:'cloud_only'});
     assert.match(await page.locator('#clear-message').innerText(),/Cloud Sync is off/);
     await page.locator('#clear-action').click();
-    assert.match(await page.locator('#clear-verify').innerText(),/Clear all reading data/);
+    await page.locator('#clear-verify-title [data-clear-scope="all_reading_data"]').waitFor();
+    const current=await page.locator('#clear-verify').innerText();
+    assert.match(current,/Clear all reading data/);assert.doesNotMatch(current,/Local data is kept/);
     // The new account has identical scope, settings and reset version. Only identity differs.
     userId='clear-owner-B';
     await confirm();
