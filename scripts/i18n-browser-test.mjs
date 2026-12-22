@@ -130,7 +130,10 @@ export async function testSiteLocales(browser,url) {
       assert.equal(await page.locator('main h1').textContent(),heading);
       assert.ok((await page.locator('.privacy-language-notice').textContent()).startsWith(notice));
       assert.equal(await page.locator('#privacy-policy h2').count(),5);
-      assert.equal(await page.locator('#privacy-policy p').count(),10);
+      const paragraphs=await page.locator('#privacy-policy p').allTextContents();
+      assert.ok(paragraphs.every(p=>p.trim().length>0));
+      const clearCopy={'zh-CN':'清空全部阅读数据','zh-TW':'清空全部閱讀資料',ja:'すべての読書データを消去',en:'Clear all reading data'};
+      assert.ok(paragraphs.some(p=>p.includes(clearCopy[lang])),lang+' clear scope');
       assert.deepEqual(await page.locator('#privacy-policy a').evaluateAll(links=>links.map(link=>link.getAttribute('href'))),['https://www.paddle.com/legal/privacy','mailto:contact@swordlab.dev']);
       const policy=await page.locator('#privacy-policy').textContent();
       // Reading Activity is a signed-in feature even on Free or with Cloud Sync Off.
@@ -156,6 +159,8 @@ export async function testSiteLocales(browser,url) {
       assert.equal(await original.getAttribute('href'),'/privacy/en/');
       await original.click();
       await page.waitForURL('**/privacy/en/');
+      // Keep all sections when changing language, even as the policy grows.
+      assert.equal(paragraphs.length,await page.locator('#privacy-policy p').count());
       assert.equal(await page.locator('html').getAttribute('lang'),'en');
       assert.equal(await page.locator('main h1').textContent(),'Privacy Policy');
       assert.match(await page.locator('#privacy-policy').textContent(),/Orna does not upload progress by default/);
