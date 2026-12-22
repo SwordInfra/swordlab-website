@@ -4,7 +4,8 @@ import worker from '../src/index.mjs';
 
 export async function testConsoleLayout(browser,url){
   const page=await browser.newPage({locale:'zh-CN',viewport:{width:1440,height:900}});
-  let readerEnabled=false,readerVersion=null;
+  let readerEnabled=false,readerVersion=null,translationModel=null;
+  const translationWrites=[];
   let plan='plus',usageFailure=false,full=false,retained=true,above=false,onlineEnabled=false;
   const errors=[];
   let deviceFixture=null;
@@ -22,6 +23,13 @@ export async function testConsoleLayout(browser,url){
       const path=new URL(route.request().url()).pathname;
       if(path==='/api/auth/get-session')return route.fulfill({json:{user:{id:'reader',name:'Reader',emailVerified:true}}});
       if(path.endsWith('/billing/v1/cloud-usage'))return route.fulfill(usageFailure?{status:503,json:{}}:{json:usage()});
+      if(path==='/api/products/orna/translation/config'){
+        const method=route.request().method();
+        if(method==='POST'){
+          const body=route.request().postDataJSON();translationWrites.push(body);translationModel=body.model;
+        }else if(method==='DELETE'){translationWrites.push('DELETE');translationModel=null;}
+        return route.fulfill({json:translationModel?{configured:true,model:translationModel}:{configured:false}});
+      }
       if(path.endsWith('/orna/settings')){
         if(route.request().method()==='POST'){
           const body=route.request().postDataJSON();
@@ -268,8 +276,33 @@ export async function testConsoleLayout(browser,url){
       await page.waitForFunction(value=>document.documentElement.dataset.theme===value,theme);
       for(const width of [1440,390]){
         await page.setViewportSize({width,height:900});
-        const card=page.locator('.settings-card'),info=page.locator('#reader-info'),hint=page.locator('#reader-hint');
+        const card=page.locator('.settings-card[aria-labelledby="reader-label"]'),info=page.locator('#reader-info'),hint=page.locator('#reader-hint');
+        const translation=page.locator('#translation-config');
+        await translation.locator('#translation-form').waitFor();
+        assert.equal(await translation.locator('#translation-key').inputValue(),'');
+        assert.equal(await translation.locator('#translation-model').inputValue(),'deepseek-flash');
         const before=await card.boundingBox();
+        const second=await translation.boundingBox();
+        assert.ok(second.y>=before.y+before.height-1,'Translation follows the Reader setting');
+        assert.ok(second.x>=0&&second.x+second.width<=width+1,'Translation card fits viewport');
+        const styled=await translation.evaluate((section)=>{
+          const reader=document.querySelector('.settings-card[aria-labelledby="reader-label"]');
+          const probe=document.createElement('input');probe.className='data-password';section.append(probe);
+          const primary=document.createElement('button');primary.className='primary';section.append(primary);
+          const cardStyle=el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.borderColor,s.borderRadius]};
+          const inputStyle=el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.borderColor,s.borderRadius,s.color]};
+          const buttonStyle=el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.color,s.borderRadius]};
+          const save=section.querySelector('[type=submit]'),model=section.querySelector('#translation-model'),key=section.querySelector('#translation-key');
+          const matches={
+            card:JSON.stringify(cardStyle(section))===JSON.stringify(cardStyle(reader)),
+            fields:[model,key].every(el=>JSON.stringify(inputStyle(el))===JSON.stringify(inputStyle(probe))),
+            action:JSON.stringify(buttonStyle(save))===JSON.stringify(buttonStyle(primary)),
+            fits:[model,key,save].every(el=>{const box=el.getBoundingClientRect();return box.left>=0&&box.right<=innerWidth+1;})
+          };
+          probe.remove();primary.remove();return matches;
+        });
+        assert.deepEqual(styled,{card:true,fields:true,action:true,fits:true},'Translation uses the Console design system');
+        if(width===1440)await page.screenshot({path:'artifacts/orna-reader-translation-'+theme+'.png',fullPage:true});
         const iconStyle=await info.evaluate(el=>{
           const icon=el.querySelector('svg'),style=getComputedStyle(el),rgb=value=>value.match(/[0-9.]+/g).slice(0,3).map(Number);
           const lum=values=>values.map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
@@ -313,6 +346,32 @@ export async function testConsoleLayout(browser,url){
     await page.reload();
     await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
     assert.ok(await page.locator('#reader-enabled').isChecked(),'Free preference survives reload');
+    // Free users can configure BYOK, switch models without re-entering the key,
+    // and remove it. A saved key is never reflected back into the form.
+    await page.locator('#translation-form').waitFor();
+    await page.locator('#translation-model').fill('deepseek-v4-pro');
+    await page.locator('#translation-key').fill('sk-test-reader-ui');
+    await page.locator('#translation-form [type=submit]').click();
+    await page.locator('#translation-remove:enabled').waitFor();
+    assert.deepEqual(translationWrites,[{model:'deepseek-v4-pro',api_key:'sk-test-reader-ui'}]);
+    assert.equal(await page.locator('#translation-key').inputValue(),'');
+    await page.locator('#translation-model').fill('deepseek-flash');
+    await page.locator('#translation-form [type=submit]').click();
+    await page.waitForFunction(()=>document.querySelector('#translation-form [type=submit]').disabled===false);
+    assert.deepEqual(translationWrites[1],{model:'deepseek-flash'});
+    const widths=await page.locator('#translation-form').evaluate(form=>[...form.querySelectorAll('.translation-actions button')].map(el=>el.getBoundingClientRect().width));
+    assert.ok(Math.abs(widths[0]-widths[1])<1,'Translation action buttons have equal widths');
+    await page.locator('#translation-remove').click();
+    await page.locator('#translation-remove').waitFor({state:'hidden'});
+    assert.deepEqual(translationWrites[2],'DELETE');
+    assert.ok(await page.locator('#translation-key').evaluate(el=>el.required));
+    // A response from the parallel translation card can arrive first.
+    for(const [status,destination] of [[401,'/account/?product=orna&view=reading'],[403,'/products/orna/activate/?continue=reading']]){
+      await page.route('**/api/products/orna/translation/config',r=>r.fulfill({status,json:{error:status===401?'sign_in_required':'orna_activation_required'}}));
+      const target=page.waitForURL(url+destination,{timeout:6000});
+      await page.goto(url+'/console/orna/reading/',{waitUntil:'commit'});
+      await target;
+    }
     assert.deepEqual(errors,[]);
   }finally{await page.close();}
 }

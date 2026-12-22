@@ -96,6 +96,12 @@ test('every canonical privacy paragraph has complete translations',async()=>{
   }
 });
 
+test('the Privacy Policy discloses direct translation and account key storage',async()=>{
+  const html=await readFile(new URL('../public/privacy/index.html',import.meta.url),'utf8');
+  assert.match(html,/SwordLab stores the key and selected model encrypted/);
+  assert.match(html,/selected for translation directly to DeepSeek/);
+});
+
 test('Chinese studio slogan matches the approved brand copy',async()=>{
   const context={};runInNewContext(await read('site-i18n-catalog.js'),context);
   const c=context.SwordLabTranslations;

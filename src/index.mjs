@@ -18,6 +18,7 @@ import {liveBillingAsset,getBillingUsage,getCloudUsage} from './products/orna/li
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import {getReaderPreference,setReaderPreference,validReaderPreference} from './products/orna/reader-preference.mjs';
 import {readingActivityRequest} from './products/orna/reading-activity.mjs';
+import {translationConfigRequest} from './products/orna/translation-config.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
 import {externalPdfUploadRequest,isExternalUploadOperation} from './products/orna/external-pdf-upload-api.mjs';
@@ -453,6 +454,20 @@ async function handle(request,env,ctx) {
     if(op==='preview'?(Object.keys(input).length!==1||!['plus','pro'].includes(input.to)):op==='change'?(Object.keys(input).length!==2||input.confirm!==true||!input.quote||typeof input.quote!=='object'):['cancel','resume'].includes(op)?(Object.keys(input).length!==1||input.confirm!==true):Object.keys(input).length!==0)return error(400,'invalid_request');
     try{return json(await ({portal:createLivePortal,cancel:cancelLiveSubscription,resume:resumeLiveSubscription,sync:syncLiveSubscription,preview:previewLivePlanChange,change:applyLivePlanChange}[op])(env,user.id,...(op==='preview'?[input.to]:op==='change'?[input.quote]:[])));}
     catch(e){const conflicts=['live_identity_required','live_mutation_pending','live_cancel_unavailable','live_cancel_unresolved','live_resume_unavailable','live_resume_unresolved','live_change_unavailable','live_quote_changed','live_change_unresolved'];return conflicts.includes(e.message)?error(409,e.message):error(503,'live_management_unavailable');}
+  }
+  // Account-owned translation credentials are independent of Cloud Sync and plan.
+  if(path==='/api/products/orna/translation/config'||path==='/api/orna/v1/translation/config'){
+    const extension=path.startsWith('/api/orna/');
+    if(url.search)return error(400,'invalid_request');
+    if(extension?request.method!=='GET':!['GET','POST','DELETE'].includes(request.method))return error(405,'method_not_allowed');
+    if(!extension&&request.method!=='GET'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
+    const user=extension?await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID):
+      (await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+    if(!user||(!extension&&!user.emailVerified))return error(401,'sign_in_required');
+    if(!extension&&!await productAccess(user.id))return activationDenied();
+    let body;
+    if(request.method==='POST'){try{body=await readBody(request,2048);}catch{return error(400,'invalid_request');}}
+    return translationConfigRequest({db:env.AUTH_DB,env,userId:user.id,method:request.method,body,extension});
   }
   // Read-only, versioned entitlement contracts for each existing auth path.
   // All future billing mutation and UI routes must share the release gate.
