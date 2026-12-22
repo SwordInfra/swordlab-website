@@ -78,6 +78,7 @@ All changes must use a dedicated branch and a pull request targeting `main`. Nev
 
 - [Orna Cloud progress sync protocol and D1 schema](docs/orna-cloud.md)
 - [Orna Cloud library synchronization API and D1 schema](docs/orna-library.md)
+- [Orna Reader PDF highlight synchronization](docs/orna-library.md#pdf-highlights)
 - [Orna Cloud metadata export and portability](docs/orna-cloud-export.md)
 - [Orna Cloud global reading activity](docs/orna-reading-activity.md)
 - [Clear all Orna reading data across devices](docs/orna-cloud-clear.md)

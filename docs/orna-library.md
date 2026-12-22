@@ -170,3 +170,62 @@ URLs; re-enrolling/importing the original record restores its matching progress.
 ### PDF metadata and cover synchronization
 
 Migration 0011 adds account-scoped PDF metadata (page_count and private R2 JPEG reference). Metadata updates advance the library sequence without changing the record CAS revision. Library list advertises pdf_metadata_supported and includes a pdf_metadata sidecar for known PDFs; existing payload shape is unchanged. Authenticated POST /api/orna/v1/pdf-metadata/:key fills missing page_count and/or a base64 JPEG (maximum 128 KiB). GET /api/orna/v1/pdf-metadata/:key/cover returns the private thumbnail. Both require enabled Cloud Sync, catalog consent, and a live PDF record, independently of full PDF upload preferences. Deletion or disabling sync removes the pointer and queues the immutable object for garbage collection. Account storage usage includes committed JPEG bytes.
+
+## PDF highlights
+
+Apply `migrations/auth/0053_orna_pdf_annotations.sql` to AUTH_DB before deploying
+the Worker. This migration adds one nullable `annotations` text column to
+`orna_library`. Existing rows start with NULL. No new table, index or backfill
+is required. Roll back the Worker without dropping the column.
+
+A signed-in extension with active Cloud Sync may read and write highlights on
+its own live online or local PDF records. Uploading the PDF file is optional.
+The API never creates a catalog record. It does not change the PDF, progress,
+catalog payload, revision, sequence or metadata export cursor. The metadata
+export format does not include highlights. A catalog tombstone erases the
+document. Deleting the row, including through a full account clear, removes it
+as well. Renaming a book preserves its highlights.
+
+Use `GET` or `PUT /api/orna/v1/annotations/{libraryKey}` with the existing
+extension bearer and `X-Orna-Reset-Version` semantics. Send
+`X-Orna-Record-Created-At` with the catalog payload's original integer
+`created_at` (required for PUT and checked when supplied for GET). This
+distinguishes an old local cache from a freshly re-added URL. Fetch only on
+document open, in parallel with page rendering. List and push do not include
+annotation data.
+
+GET returns `{"version":0,"items":[],"fingerprint":null}` for a PDF that has
+never been annotated. PUT accepts the complete JSON document with the
+last observed version, for example:
+
+```json
+{
+  "version": 0,
+  "fingerprint": "42579f870518429990ce8ddeb3cc4891",
+  "items": [
+    {
+      "id": "abb5cae4-ea44-413a-8903-99df872190ba",
+      "color": 1,
+      "rects": [[4, 28, 92.5, 95, 105]]
+    }
+  ]
+}
+```
+
+Use the PDF.js fingerprint (16–128 hexadecimal characters). A highlight uses
+one unique UUID v4, a color index from 0 to 3, and 1–512 rectangles. Each
+rectangle contains the one-based page (up to 10,000,000) and ordered
+`x1,y1,x2,y2` in PDF coordinates, each finite within ±10,000,000. No selected
+text, notes or extra fields are accepted. Both the request and the stored
+document are bounded to 32,768 UTF-8 bytes, with at most 100 highlights.
+Exceeding a size/count limit returns HTTP 413 `annotations_too_large`.
+
+A successful PUT returns the committed document with its version incremented.
+Use `items: []` to clear a PDF while preserving the version and fingerprint.
+Stale PUTs return HTTP 409 with `error: "annotations_conflict"` and the
+current `version`, `items` and `fingerprint` at the top level. Reapply pending
+edits by highlight ID before retrying. Do not replay old edits on
+`annotations_record_changed` or `annotations_fingerprint_mismatch` (409).
+GET consumers must check the fingerprint before painting. Missing, deleted,
+non-PDF and other users' records return 404 `annotations_not_found`.
+Cloud Sync and reading-reset failures use the existing 409 responses.
