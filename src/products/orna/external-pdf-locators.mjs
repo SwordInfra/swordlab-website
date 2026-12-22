@@ -83,7 +83,7 @@ export async function publishExternalPdf(db,b,file,now=Date.now(),operationId=nu
   const [, ,result]=await db.batch([
     db.prepare(`INSERT INTO orna_external_pdf_locations(user_id,record_key,provider,connection_id,object_id,object_version,filename,size_bytes,checksum,upload_id)
       SELECT user_id,record_key,provider,connection_id,?,?,filename,size_bytes,checksum,upload_id
-      FROM orna_external_pdf_uploads WHERE ${match} AND acknowledged_bytes=size_bytes AND ${allowed.sql} AND ${missing} AND ${operation.sql}
+      FROM orna_external_pdf_uploads WHERE ${match} AND acknowledged_bytes=size_bytes AND (provider<>'google_drive' OR (source_hashed_bytes=size_bytes AND source_checksum=checksum)) AND ${allowed.sql} AND ${missing} AND ${operation.sql}
       ON CONFLICT DO NOTHING`).bind(file.objectId,file.version,...matchArgs(b),...allowed.args,b.userId,b.recordKey,...operation.args),
     db.prepare(`DELETE FROM orna_external_pdf_uploads WHERE ${match} AND EXISTS(SELECT 1 FROM orna_external_pdf_locations WHERE ${exact})`)
       .bind(...matchArgs(b),...exactArgs),
@@ -137,4 +137,28 @@ export async function externalUploadPublished(db,input,now=Date.now()){
   return !!await db.prepare(`SELECT 1 AS published FROM orna_external_pdf_locations WHERE user_id=? AND record_key=?
     AND provider=? AND connection_id=? AND upload_id=? AND size_bytes=? AND checksum=? AND filename=? AND ${allowed.sql}`)
     .bind(b.userId,b.recordKey,b.provider,b.connectionId,b.uploadId,b.size,b.checksum,b.filename,...allowed.args).first();
+}
+
+// Hash progress is independent of provider acknowledgement, and is committed
+// before sending any newly hashed bytes. Only the current lease can advance it.
+export async function checkpointSourceHash(db,b,step,operationId,now=Date.now()){
+  if(!validBase(b)||!uuid(operationId)||!validCounter(now)||!validCounter(step?.expectedVersion)||!validCounter(step.offset)||
+    step.offset>b.size||!envelope(step.encryptedState)||(step.offset===b.size?step.checksum!==b.checksum:step.checksum!==null))return false;
+  const allowed=gate(b,now);
+  const result=await db.prepare(`UPDATE orna_external_pdf_uploads SET source_hashed_bytes=?,source_hash_state=?,source_checksum=?,checkpoint_version=checkpoint_version+1
+    WHERE ${match} AND checkpoint_version=? AND source_hashed_bytes<=? AND operation_id=? AND operation_until>?
+    AND ${allowed.sql} AND ${missing}`).bind(step.offset,step.encryptedState,step.checksum,...matchArgs(b),step.expectedVersion,step.offset,operationId,now,...allowed.args,b.userId,b.recordKey).run();
+  return result.meta.changes===1;
+}
+
+// Explicitly detach an abandoned attempt, not its user-owned remote object.
+// No live pointer or valid lease can be removed. Safe after downgrade/revoke.
+export async function abandonExternalUpload(db,user,key,upload,deviceScope,clientId,now=Date.now()){
+  if(!validText(user,1024)||!id(key)||!uuid(upload)||typeof deviceScope!=='string'||!deviceScope.startsWith('device:')||!validCounter(now))return false;
+  const result=await db.prepare(`DELETE FROM orna_external_pdf_uploads WHERE user_id=? AND record_key=? AND upload_id=?
+    AND (operation_until IS NULL OR operation_until<=?) AND ${missing}
+    AND EXISTS(SELECT 1 FROM orna_device_session d JOIN user u ON u.id=d.user_id WHERE d.id=? AND d.user_id=? AND d.client_id=? AND d.lease_expires_at>? AND u.emailVerified=1)
+    AND (NOT EXISTS(SELECT 1 FROM orna_membership_cutover WHERE id=1) OR EXISTS(SELECT 1 FROM orna_memberships WHERE user_id=?))`)
+    .bind(user,key,upload,now,user,key,deviceScope.slice(7),user,clientId,now,user).run();
+  return result.meta.changes===1;
 }

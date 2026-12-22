@@ -173,7 +173,7 @@ Migration 0011 adds account-scoped PDF metadata (page_count and private R2 JPEG 
 
 ## PDF highlights
 
-Apply `migrations/auth/0053_orna_pdf_annotations.sql` to AUTH_DB before deploying
+Apply `migrations/auth/0054_orna_pdf_annotations.sql` to AUTH_DB before deploying
 the Worker. This migration adds one nullable `annotations` text column to
 `orna_library`. Existing rows start with NULL. No new table, index or backfill
 is required. Roll back the Worker without dropping the column.

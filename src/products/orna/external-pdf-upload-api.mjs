@@ -1,3 +1,4 @@
+import {abandonExternalUpload} from './external-pdf-locators.mjs';
 import {createDriveUploadService} from './external-pdf-upload-service.mjs';
 import {createGoogleDrivePdfProvider} from './google-drive-pdf-provider.mjs';
 import {pdfStorageProviders} from './pdf-provider-selection.mjs';
@@ -15,7 +16,7 @@ const keyPattern=/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
 const error=(status,code)=>json({error:code},status);
 const invalid=()=>Error('invalid_request');
-export const isExternalUploadOperation=op=>op==='external-upload-start'||op==='external-upload-step';
+export const isExternalUploadOperation=op=>op==='external-upload-start'||op==='external-upload-step'||op==='external-upload-abandon';
 
 async function boundedBody(request,limit){
   const raw=request.headers.get('content-length');
@@ -56,7 +57,7 @@ async function recordSnapshot(db,user,key){
     JOIN orna_library_state c ON c.user_id=s.user_id WHERE s.user_id=? AND l.record_key=?`).bind(user,key).first();
 }
 
-const retryCodes=new Set(['pdf_upload_changed','pdf_upload_busy_or_changed','pdf_upload_offset_changed','storage_connection_changed','storage_connection_busy','drive_object_conflict','drive_integrity_mismatch','drive_object_missing','drive_object_mismatch','drive_object_changed','drive_quota_exceeded','storage_authorization_required','storage_connection_invalid','drive_permission_denied']);
+const retryCodes=new Set(['pdf_upload_changed','pdf_upload_busy_or_changed','pdf_upload_offset_changed','pdf_source_hash_invalid','storage_connection_changed','storage_connection_busy','drive_object_conflict','drive_integrity_mismatch','drive_object_missing','drive_object_mismatch','drive_object_changed','drive_quota_exceeded','storage_authorization_required','storage_connection_invalid','drive_permission_denied']);
 export async function externalPdfUploadRequest(env,request,key,op,user,token,{
   resetVersion=0,registry=pdfStorageProviders,scope=extensionSessionScope,access=refreshStorageAccess,adapter=createGoogleDrivePdfProvider,
   clock=Date.now,principal=extensionPrincipalByScope,productAccess=ornaProductAccessAllowed
@@ -67,6 +68,15 @@ export async function externalPdfUploadRequest(env,request,key,op,user,token,{
   if(new URL(request.url).search)return error(400,'invalid_request');
   const db=env.AUTH_DB,userId=user.id;
   try{
+    if(op==='external-upload-abandon'){
+      if(request.headers.get('content-type')?.split(';')[0]!=='application/json')throw invalid();
+      let input;try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await boundedBody(request,1024)));}catch{throw invalid();}
+      if(!input||Object.keys(input).length!==2||!uuid(input.upload_id)||input.confirm!==true)throw invalid();
+      const deviceScope=await scope(db,token,env.ORNA_CRX_EXTENSION_ID,clock());
+      if(!deviceScope?.startsWith('device:')||(await principal(db,deviceScope,env.ORNA_CRX_EXTENSION_ID,clock()))?.id!==userId)return error(401,'sign_in_required');
+      if(!await productAccess(env,userId))return error(403,'orna_activation_required');
+      return await abandonExternalUpload(db,userId,key,input.upload_id,deviceScope,env.ORNA_CRX_EXTENSION_ID,clock())?json({status:'abandoned'}):error(409,'pdf_upload_busy_or_changed');
+    }
     const input=op==='external-upload-start'?await startInput(request):await stepInput(request);
     if(!registry.some(p=>p.provider==='google_drive'&&p.available))return error(409,'pdf_provider_unavailable');
     const deviceScope=await scope(db,token,env.ORNA_CRX_EXTENSION_ID,clock());
@@ -90,7 +100,7 @@ export async function externalPdfUploadRequest(env,request,key,op,user,token,{
     let uploadId=input.upload_id,size=input.size_bytes,checksum=input.sha256;
     if(pending){
       if(pending.connection_id!==connection.connection_id||pending.settings_version!==row.settings_version||pending.pdf_generation!==row.generation||pending.filename!==filename||
-        (isStart&&(size!==pending.size_bytes||checksum!==pending.checksum))||(!isStart&&uploadId!==pending.upload_id))return error(409,'pdf_upload_changed');
+        (isStart&&(size!==pending.size_bytes||checksum!==pending.checksum))||(!isStart&&uploadId!==pending.upload_id))return isStart?json({error:'pdf_upload_restart_required',uploadId:pending.upload_id},409):error(409,'pdf_upload_changed');
       uploadId=pending.upload_id;size=pending.size_bytes;checksum=pending.checksum;
     }else if(live){
       if(live.connection_id!==connection.connection_id||live.filename!==filename||uploadId!==live.upload_id||
