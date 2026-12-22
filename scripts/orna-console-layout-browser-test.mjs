@@ -22,6 +22,7 @@ export async function testConsoleLayout(browser,url){
       const path=new URL(route.request().url()).pathname;
       if(path==='/api/auth/get-session')return route.fulfill({json:{user:{id:'reader',name:'Reader',emailVerified:true}}});
       if(path.endsWith('/billing/v1/cloud-usage'))return route.fulfill(usageFailure?{status:503,json:{}}:{json:usage()});
+      if(path==='/api/products/orna/translation/config')return route.fulfill({json:{configured:false}});
       if(path.endsWith('/orna/settings')){
         if(route.request().method()==='POST'){
           const body=route.request().postDataJSON();
@@ -268,8 +269,15 @@ export async function testConsoleLayout(browser,url){
       await page.waitForFunction(value=>document.documentElement.dataset.theme===value,theme);
       for(const width of [1440,390]){
         await page.setViewportSize({width,height:900});
-        const card=page.locator('.settings-card'),info=page.locator('#reader-info'),hint=page.locator('#reader-hint');
+        const card=page.locator('.settings-card[aria-labelledby="reader-label"]'),info=page.locator('#reader-info'),hint=page.locator('#reader-hint');
+        const translation=page.locator('#translation-config');
+        await translation.locator('#translation-form').waitFor();
+        assert.equal(await translation.locator('#translation-key').inputValue(),'');
+        assert.equal(await translation.locator('#translation-model').inputValue(),'deepseek-flash');
         const before=await card.boundingBox();
+        const second=await translation.boundingBox();
+        assert.ok(second.y>=before.y+before.height-1,'Translation follows the Reader setting');
+        assert.ok(second.x>=0&&second.x+second.width<=width+1,'Translation card fits viewport');
         const iconStyle=await info.evaluate(el=>{
           const icon=el.querySelector('svg'),style=getComputedStyle(el),rgb=value=>value.match(/[0-9.]+/g).slice(0,3).map(Number);
           const lum=values=>values.map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
@@ -313,6 +321,13 @@ export async function testConsoleLayout(browser,url){
     await page.reload();
     await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
     assert.ok(await page.locator('#reader-enabled').isChecked(),'Free preference survives reload');
+    // A response from the parallel translation card can arrive first.
+    for(const [status,destination] of [[401,'/account/?product=orna&view=reading'],[403,'/products/orna/activate/?continue=reading']]){
+      await page.route('**/api/products/orna/translation/config',r=>r.fulfill({status,json:{error:status===401?'sign_in_required':'orna_activation_required'}}));
+      const target=page.waitForURL(url+destination,{timeout:6000});
+      await page.goto(url+'/console/orna/reading/',{waitUntil:'commit'});
+      await target;
+    }
     assert.deepEqual(errors,[]);
   }finally{await page.close();}
 }

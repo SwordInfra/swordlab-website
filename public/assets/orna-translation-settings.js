@@ -13,8 +13,8 @@ function render(data){
 function refresh(){for(const el of form.querySelectorAll('input,button'))el.disabled=busy||!loaded;}
 async function request(method='GET',body){
  const response=await fetch(path,{method,credentials:'same-origin',cache:'no-store',redirect:'error',...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
- if(response.status===401){location.replace('/account/?product=orna');return null;}
- if(response.status===403&&(await response.clone().json().catch(()=>null))?.error==='orna_activation_required'){location.replace('/products/orna/activate/');return null;}
+ if(response.status===401){location.replace('/account/?product=orna&view=reading');return null;}
+ if(response.status===403&&(await response.clone().json().catch(()=>null))?.error==='orna_activation_required'){location.replace('/products/orna/activate/?continue=reading');return null;}
  if(!response.ok)throw Error(response.status===400?'invalid':'unavailable');
  return response.json();
 }
