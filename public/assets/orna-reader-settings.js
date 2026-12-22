@@ -13,8 +13,8 @@ function render(data){
 async function request(body){
   const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',
     ...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
-  if(response.status===401){location.replace('/account/?product=orna');return null;}
-  if(response.status===403&&(await response.clone().json().catch(()=>null))?.error==='orna_activation_required'){location.replace('/products/orna/activate/');return null;}
+  if(response.status===401){location.replace('/account/?product=orna&view=reading');return null;}
+  if(response.status===403&&(await response.clone().json().catch(()=>null))?.error==='orna_activation_required'){location.replace('/products/orna/activate/?continue=reading');return null;}
   if(!response.ok)throw Error('Reader unavailable');
   return response.json();
 }
