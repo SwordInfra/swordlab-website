@@ -53,7 +53,11 @@
       <section id="clear-card" class="settings-card data-management-card" aria-labelledby="clear-title" hidden>
         <div class="data-management-row">
           <div class="data-management-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/></svg></div>
-          <div class="data-management-copy"><h2 id="clear-title">Clear cloud data</h2><p>Remove reading data and PDF files stored in Orna Cloud. Local data is not deleted.</p></div>
+          <div class="data-management-copy">
+            <h2 id="clear-title"><span data-clear-scope="all_reading_data">Clear all reading data</span><span data-clear-scope="cloud_only" hidden>Clear cloud data</span></h2>
+            <p data-clear-scope="all_reading_data">Clear your library, categories, reading progress and Reading Activity for this account in the cloud and on your devices. PDFs stored in Orna Cloud will also be deleted.</p>
+            <p data-clear-scope="cloud_only" hidden>Remove reading data and PDF files stored in Orna Cloud. Local data is not deleted.</p>
+          </div>
           <button id="clear-action" class="primary" type="button">Clear</button>
         </div>
         <div id="clear-progress" class="clear-progress" hidden>
@@ -77,9 +81,13 @@
     </form>
   </dialog>
   <dialog id="clear-verify" class="sync-confirm-dialog" aria-labelledby="clear-verify-title">
-    <h2 id="clear-verify-title">Clear cloud data?</h2>
-    <p>Cloud Sync will be turned off. Clearing cannot be undone. PDFs stored only in the cloud will become unavailable.</p>
-    <p>Local data is kept. If you turn Cloud Sync on again, local data may be uploaded again. Reading Activity sync resumes automatically after clearing.</p>
+    <h2 id="clear-verify-title"><span data-clear-scope="all_reading_data">Clear all reading data?</span><span data-clear-scope="cloud_only" hidden>Finish clearing cloud data?</span></h2>
+    <div data-clear-scope="all_reading_data">
+      <p>Clear your library, categories, reading progress and Reading Activity for this account in the cloud and on your devices. PDFs stored in Orna Cloud will also be deleted.</p>
+      <p>This cannot be undone. Offline devices apply the change when they reconnect.</p>
+      <p>You keep the original PDF files on your computer and data added after clearing. Cloud Sync settings stay the same.</p>
+    </div>
+    <p data-clear-scope="cloud_only" hidden>This earlier request only clears cloud data. Local data is kept. Cloud Sync is off. This cannot be undone.</p>
     <form id="clear-form">
       <label class="data-password-label" for="clear-password">Password</label>
       <input class="data-password" id="clear-password" type="password" autocomplete="current-password" maxlength="128" required>

@@ -1,7 +1,7 @@
 import {SignJWT,jwtVerify} from 'jose';
 
-// Browser-driven clear only. The version is a destructive-capability replay
-// guard, not a sync epoch. Ordinary sync resumes after re-enable.
+// Only a browser-confirmed account clear may publish a device reset. Legacy
+// cloud-only operations keep their original scope through retries and replay.
 export const clearPath="/api/products/orna/data/v1/clear";
 export const CLEAR_BATCH_SIZE=100;
 const lifetime=15*60;
@@ -16,15 +16,17 @@ const binding=async s=>btoa(String.fromCharCode(...await digest(['orna-clear-ses
 const stateSql=`SELECT
   COALESCE((SELECT reset_version FROM orna_cloud_reset WHERE user_id=?),0) AS reset_version,
   COALESCE((SELECT clearing FROM orna_cloud_reset WHERE user_id=?),0) AS clearing,
+  (SELECT cleared_at FROM orna_cloud_reset WHERE user_id=?) AS cleared_at,
   (SELECT updated_at FROM orna_settings WHERE user_id=?) AS settings_updated_at`;
 const remainingSql=`SELECT
   (SELECT COUNT(*) FROM orna_library WHERE user_id=?) AS catalog,
   (SELECT COUNT(*) FROM orna_progress WHERE user_id=?) AS progress,
   (SELECT COUNT(*) FROM orna_pdf_objects WHERE user_id=? AND committed=0 AND upload_closed=0) AS uploads,
   (SELECT COUNT(*) FROM orna_reading_summary WHERE user_id=?)+(SELECT COUNT(*) FROM orna_reading_activity_receipt WHERE user_id=?) AS activity`;
-const state=(db,id)=>db.prepare(stateSql).bind(id,id,id);
+const state=(db,id)=>db.prepare(stateSql).bind(id,id,id,id);
 const remaining=(db,id)=>db.prepare(remainingSql).bind(id,id,id,id,id);
-const view=(s,r)=>({...s,clearing:!!s.clearing,remaining:{...r}});
+const operationScope=clearedAt=>clearedAt===null?'cloud_only':'all_reading_data';
+const view=(id,{cleared_at,...s},r)=>({user_id:id,...s,scope:s.clearing?operationScope(cleared_at):'all_reading_data',clearing:!!s.clearing,remaining:{...r}});
 const fence='EXISTS(SELECT 1 FROM orna_cloud_reset WHERE user_id=? AND reset_version=? AND clearing=1)';
 const zero=()=>({catalog:0,progress:0,uploads:0,activity:0});
 
@@ -32,7 +34,7 @@ export async function clearStatus(db,session){
   if(!validSession(session))throw invalid();
   const id=session.user.id;
   const [s,r]=await db.batch([state(db,id),remaining(db,id)]);
-  return view(s.results[0],r.results[0]);
+  return view(id,s.results[0],r.results[0]);
 }
 
 async function capability(secret,session,version,now){
@@ -48,38 +50,37 @@ async function capability(secret,session,version,now){
 // version, without starting another operation or extending an old token.
 export async function beginClear(db,secret,session,expected,now=Date.now()){
   if(!validSession(session)||!validCounter(now))throw invalid();
-  if(!expected||!validCounter(expected.reset_version)||
+  if(!expected||expected.expected_user_id!==session.user.id||!validCounter(expected.reset_version)||
      !(expected.settings_updated_at===null||validCounter(expected.settings_updated_at)))throw changed();
   const id=session.user.id;
   const previous=expected.reset_version,settings=expected.settings_updated_at;
   const current=await clearStatus(db,session);
-  if(current.reset_version!==previous||current.settings_updated_at!==settings)throw changed();
+  // A resume form can outlive the clear it saw. Treat completion as a
+  // conflict even when the settings and version have not changed.
+  if(current.clearing!==expected.expected_clearing||current.scope!==expected.scope||
+    current.reset_version!==previous||current.settings_updated_at!==settings)throw changed();
   if(current.clearing)return {...current,token:await capability(secret,session,previous,now)};
-  if(previous===Number.MAX_SAFE_INTEGER||settings===Number.MAX_SAFE_INTEGER)throw changed();
+  if(previous===Number.MAX_SAFE_INTEGER)throw changed();
   const version=previous+1;
-  // All three writes are in one transaction. The CAS on the existing
-  // settings version also prevents a duplicate start from applying them
-  // twice. Always invalidate old export cursors, even for an empty catalog.
-  const [started,,,s,r]=await db.batch([
-    db.prepare(`INSERT INTO orna_cloud_reset(user_id,reset_version,clearing)
-      SELECT ?,?,1 WHERE (SELECT updated_at FROM orna_settings WHERE user_id=?) IS ?
+  // The timestamp and version are committed atomically, even for an empty
+  // catalog or a Free account with no settings. Never rewrite user choices.
+  const [started,,s,r]=await db.batch([
+    db.prepare(`INSERT INTO orna_cloud_reset(user_id,reset_version,clearing,cleared_at)
+      SELECT ?,?,1,? WHERE (SELECT updated_at FROM orna_settings WHERE user_id=?) IS ?
         AND COALESCE((SELECT reset_version FROM orna_cloud_reset WHERE user_id=?),0)=?
         AND NOT EXISTS(SELECT 1 FROM orna_cloud_reset WHERE user_id=? AND clearing=1)
         AND EXISTS(SELECT 1 FROM user WHERE id=? AND emailVerified=1)
-      ON CONFLICT(user_id) DO UPDATE SET reset_version=excluded.reset_version,clearing=1
+      ON CONFLICT(user_id) DO UPDATE SET reset_version=excluded.reset_version,clearing=1,
+        cleared_at=MAX(COALESCE(orna_cloud_reset.cleared_at,0),excluded.cleared_at)
       WHERE orna_cloud_reset.reset_version=? AND orna_cloud_reset.clearing=0`)
-      .bind(id,version,id,settings,id,previous,id,id,previous),
+      .bind(id,version,now,id,settings,id,previous,id,id,previous),
     db.prepare(`INSERT INTO orna_export_state(user_id,revision) SELECT ?,1
-      WHERE ${fence} AND (SELECT updated_at FROM orna_settings WHERE user_id=?) IS ?
-      ON CONFLICT(user_id) DO UPDATE SET revision=revision+1`).bind(id,id,version,id,settings),
-    db.prepare(`INSERT INTO orna_settings(user_id,sync_mode,updated_at)
-      SELECT ?,'off',? WHERE ${fence} AND (SELECT updated_at FROM orna_settings WHERE user_id=?) IS ?
-      ON CONFLICT(user_id) DO UPDATE SET sync_mode='off',updated_at=MAX(orna_settings.updated_at+1,excluded.updated_at)
-      WHERE orna_settings.updated_at IS ?`).bind(id,now,id,version,id,settings,settings),
+      WHERE changes()=1 AND ${fence}
+      ON CONFLICT(user_id) DO UPDATE SET revision=revision+1`).bind(id,id,version),
     state(db,id),remaining(db,id)
   ]);
   if(started.meta.changes!==1)throw changed();
-  return {...view(s.results[0],r.results[0]),token:await capability(secret,session,version,now)};
+  return {...view(id,s.results[0],r.results[0]),token:await capability(secret,session,version,now)};
 }
 
 async function authorizedVersion(secret,session,token,now){
@@ -133,5 +134,5 @@ export async function clearBatch(db,secret,session,token,now=Date.now()){
   const current=s.results[0];
   if(current.reset_version!==version)throw changed();
   // Replay of a completed token cannot touch or report a newer live library.
-  return {reset_version:version,clearing:!!current.clearing,remaining:current.clearing?{...r.results[0]}:zero()};
+  return {user_id:id,scope:operationScope(current.cleared_at),reset_version:version,clearing:!!current.clearing,remaining:current.clearing?{...r.results[0]}:zero()};
 }
