@@ -146,6 +146,13 @@ export async function testSiteLocales(browser,url) {
         en:['stores the key and selected model encrypted','text selected for translation directly to DeepSeek']
       };
       assert.ok(paragraphs.some(p=>translationCopy[lang].every(copy=>p.includes(copy))),lang+' translation privacy');
+      const chatCopy={
+        'zh-CN':['PDF 片段','本地文件路径','聊天记录'],
+        'zh-TW':['PDF 片段','本機檔案路徑','聊天記錄'],
+        ja:['PDF の抜粋','ローカルファイルのパス','チャット履歴'],
+        en:['PDF excerpts','local file path','chat history']
+      };
+      assert.ok(paragraphs.some(p=>p.includes('AI Chat')&&chatCopy[lang].every(copy=>p.includes(copy))),lang+' AI Chat privacy');
       assert.deepEqual(await page.locator('#privacy-policy a').evaluateAll(links=>links.map(link=>link.getAttribute('href'))),['https://www.paddle.com/legal/privacy','mailto:contact@swordlab.dev']);
       const policy=await page.locator('#privacy-policy').textContent();
       // Reading Activity is a signed-in feature even on Free or with Cloud Sync Off.

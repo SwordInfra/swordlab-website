@@ -96,20 +96,32 @@ test('every canonical privacy paragraph has complete translations',async()=>{
   }
 });
 
-test('translation setup localizes provider, model, save and API key visibility controls',async()=>{
+test('Reader shares a localized model and key between translation and AI Chat',async()=>{
   const context={};
   runInNewContext(await read('site-i18n-catalog.js'),context);
-  const labels=['Provider','Model','Save','Show API key','Hide API key'];
+  const html=await readFile(new URL('../public/console/orna/reading/index.html',import.meta.url),'utf8');
+  const card=html.match(/<section id="ai-model"[\s\S]+?<\/section>/)?.[0];
+  assert.match(card,/id="translation-config"/,'existing Reader links still point to the model card');
+  assert.equal(card.match(/<form /g)?.length,1);
+  assert.match(card,/>AI model<\/h2>/);
+  const usage=card.match(/<small[^>]*>([^<]*AI Chat[^<]*)<\/small>/)?.[1];
+  assert.match(usage,/translation/i);
+  const labels=['AI model','About the AI model','Provider','Model','Save','Show API key','Hide API key'];
   const catalog=context.SwordLabTranslations;
-  assert.deepEqual(labels.map(label=>catalog['zh-CN'][label]),['服务商','模型','保存','显示 API Key','隐藏 API Key']);
-  for(const locale of ['zh-TW','ja']){
+  assert.deepEqual(labels.map(label=>catalog['zh-CN'][label]),['AI 模型','关于 AI 模型','服务商','模型','保存','显示 API Key','隐藏 API Key']);
+  for(const locale of ['zh-CN','zh-TW','ja']){
+    assert.match(catalog[locale][usage],/AI Chat/);
     for(const label of labels)assert.ok(catalog[locale][label]&&catalog[locale][label]!==label,locale+' '+label);
   }
 });
-test('the Privacy Policy discloses direct translation and account key storage',async()=>{
+test('the Privacy Policy covers AI Chat context, translation and shared key storage',async()=>{
   const html=await readFile(new URL('../public/privacy/index.html',import.meta.url),'utf8');
   assert.match(html,/SwordLab stores the key and selected model encrypted/);
   assert.match(html,/selected for translation directly to DeepSeek/);
+  assert.match(html,/When you start AI Chat,.*PDF excerpts.*page numbers.*source link/);
+  assert.match(html,/questions, quotes and relevant conversation history/);
+  assert.match(html,/does not send the PDF file or local file path/);
+  assert.match(html,/SwordLab does not receive or store.*chat history/);
 });
 
 test('Chinese studio slogan matches the approved brand copy',async()=>{
