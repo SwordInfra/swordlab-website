@@ -230,3 +230,25 @@ test('provider selection preserves previous value and prompts for authorization 
   ui.pdfProvider.value='google_drive';ui.change();ui.posts[2].complete();await tick();
   assert.equal(ui.pdfProvider.value,'google_drive');assert.equal(ui.nodes['pdf-provider-authorization'].hidden,true);
 });
+
+test('Off and its confirmation distinguish library sync from automatic Reading Activity',async()=>{
+  const ui=await setup();
+  ui.select('orna_cloud');
+  ui.nodes['sync-confirm-action'].onclick();
+  ui.posts[0].complete();await tick();
+  ui.select('off');
+  assert.equal(ui.nodes['sync-confirm'].open,true);
+  assert.equal(ui.posts.length,1);
+  const page=await read('console/orna/index.html');
+  const off=page.match(/value="off"[^]*?<small>([^<]+)<\/small>/)[1];
+  const confirm=ui.nodes['sync-confirm-copy'].textContent;
+  const {runInNewContext}=await import('node:vm');
+  const context={};runInNewContext(await read('assets/site-i18n-catalog.js'),context);
+  for(const text of [off,confirm]){
+    assert.match(text,/Reading Activity continues to sync while signed in/);
+    assert.match(text,/library/i);
+    for(const [locale,pattern] of [['zh-CN',/阅读足迹.*同步/],['zh-TW',/閱讀足跡.*同步/],['ja',/読書の記録.*同期/]]){
+      assert.match(context.SwordLabTranslations[locale][text],pattern,locale);
+    }
+  }
+});
