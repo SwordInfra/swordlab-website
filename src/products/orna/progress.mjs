@@ -1,3 +1,4 @@
+import {readingBatch,readingSnapshot} from './reading-reset.mjs';
 import {cloudAccessCondition} from './cloud-retention.mjs';
 import {modeStatement} from './settings.mjs';
 const keyPattern=/^[A-Za-z0-9_-]{43}$/;
@@ -14,11 +15,11 @@ const select=(db,userId,key)=>db.prepare(query).bind(userId,key);
 const enabled=result=>result.results[0]?.sync_mode==='orna_cloud';
 const disabled=()=>json({error:'sync_mode_inactive'},409);
 const json=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
-export async function progressRequest(db,userId,op,body,now=Date.now()){
+export async function progressRequest(db,userId,op,body,now=Date.now(),{resetVersion=0}={}){
   const gate=cloudAccessCondition(userId,now);
   if(op==='pull'){
     if(!exact(body,['keys'])||!batchValid(body.keys)||!body.keys.every(validKey)||!distinct(body.keys))return json({error:'invalid_request'},400);
-    const [mode,...rows]=await db.batch([modeStatement(db,userId,now),...body.keys.map(key=>select(db,userId,key))]);
+    const [mode,...rows]=await readingSnapshot(db,userId,resetVersion,[modeStatement(db,userId,now),...body.keys.map(key=>select(db,userId,key))]);
     if(!enabled(mode))return disabled();
     return json({records:rows.flatMap(r=>r.results)});
   }
@@ -43,7 +44,7 @@ export async function progressRequest(db,userId,op,body,now=Date.now()){
         .bind(userId,c.key,c.page,c.device_id,c.mutation_id,now,c.operation_at??null,userId,...gate.args,userId,c.key,c.base_revision,c.base_revision),
       select(db,userId,c.key)
     ]);
-    const [mode,...rows]=await db.batch([modeStatement(db,userId,now),...statements]);
+    const [mode,...rows]=await readingBatch(db,userId,resetVersion,[modeStatement(db,userId,now),...statements]);
     if(!enabled(mode))return disabled();
     return json({results:body.changes.map((c,i)=>{
       const record=rows[2*i+1].results[0]||null;

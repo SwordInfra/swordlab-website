@@ -5,7 +5,7 @@
   <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
   <title>Orna Reader — SwordLab</title><link rel="icon" href="/assets/orna.png">
   <script src="/assets/site-i18n-catalog.js"></script><script src="/assets/site-i18n.js"></script><script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css">
-  <link rel="stylesheet" href="/assets/account.css"><link rel="stylesheet" href="/assets/orna-billing.css"><script type="module" src="/assets/orna-reader-settings.js"></script>
+  <link rel="stylesheet" href="/assets/account.css"><link rel="stylesheet" href="/assets/orna-billing.css"><script type="module" src="/assets/orna-reader-settings.js"></script><script type="module" src="/assets/orna-translation-settings.js"></script>
   <script src="/assets/site.js" defer></script>
 </head>
 <body class="account-page">
@@ -56,6 +56,21 @@
         </section>
         <p id="reader-message" role="status" aria-live="polite">Loading settings…</p>
         <button id="reader-retry" class="secondary" type="button" hidden>Retry</button>
+        <section id="translation-config" class="settings-card translation-config" aria-labelledby="translation-title">
+          <h2 id="translation-title">Translation</h2>
+          <p>Use your own DeepSeek API key. Selected text is sent directly to DeepSeek, which bills your API usage.</p>
+          <form id="translation-form" hidden>
+            <label for="translation-model">Model</label>
+            <input id="translation-model" list="translation-models" maxlength="96" required autocomplete="off" spellcheck="false">
+            <datalist id="translation-models"><option value="deepseek-flash" label="Flash"><option value="deepseek-v4-pro" label="Pro"></datalist>
+            <label for="translation-key">DeepSeek API key</label>
+            <input id="translation-key" aria-describedby="translation-key-hint" type="password" maxlength="256" autocomplete="new-password" spellcheck="false">
+            <small id="translation-key-hint"></small>
+            <div class="translation-actions"><button class="primary" type="submit">Save</button><button class="secondary" id="translation-remove" type="button" hidden>Remove key</button></div>
+          </form>
+          <p id="translation-message" role="status" aria-live="polite">Loading settings…</p>
+          <button id="translation-retry" type="button" class="secondary" hidden>Retry</button>
+        </section>
       </section>
     </main>
   </div>

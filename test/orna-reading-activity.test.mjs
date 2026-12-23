@@ -15,13 +15,14 @@ async function fixture(){
  CREATE TABLE orna_cloud_reset(user_id TEXT PRIMARY KEY,reset_version INTEGER,clearing INTEGER);
  CREATE TABLE orna_export_state(user_id TEXT PRIMARY KEY,revision INTEGER);`);
  db.exec(await readFile(new URL('../migrations/auth/0050_orna_reading_activity.sql',import.meta.url),'utf8'));
+ db.exec(await readFile(new URL('../migrations/auth/0052_orna_account_reading_reset.sql',import.meta.url),'utf8'));
  for(const id of ['a','b','free']){
   db.prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,1,1)').run(id,id,id+'@test.invalid');
   db.prepare("INSERT INTO orna_settings VALUES (?,'orna_cloud',1)").run(id);
   if(id!=='free')db.prepare("INSERT INTO orna_subscriptions VALUES (?,'active',?,?)").run(id,now-1,now+1);
  }
  const adapter={prepare(sql){return {bind(...args){return {sql,args,async first(){return db.prepare(sql).get(...args)||null;}};}};},async batch(stmts){db.exec('BEGIN');try{const rows=stmts.map(({sql,args})=>{const stmt=db.prepare(sql);return {results:stmt.all(...args)};});db.exec('COMMIT');return rows;}catch(e){db.exec('ROLLBACK');throw e;}}};
- const call=(body,id='a')=>readingActivityRequest(adapter,id,body,now);
+ const call=(body,id='a',resetVersion=0)=>readingActivityRequest(adapter,id,body,{resetVersion});
  const push=(deltas,mutation_id=crypto.randomUUID(),reset_version=0)=>({date,mutation_id,reset_version,deltas});
  const value=async(body,id)=>{const res=await call(body,id);assert.equal(res.status,200,await res.clone().text());return res.json();};
  return {db,call,push,value};
@@ -48,7 +49,7 @@ test('account-level daily batches, ISO/calendar/lifetime summaries, exact once, 
   assert.deepEqual(row(await value({date}),'ALL'),row(last,'ALL'));
   db.prepare("DELETE FROM orna_reading_summary WHERE user_id='a'").run();
   db.prepare("DELETE FROM orna_reading_activity_receipt WHERE user_id='a'").run();
-  db.prepare("INSERT INTO orna_cloud_reset VALUES ('a',1,0)").run();
+  db.prepare("INSERT INTO orna_cloud_reset(user_id,reset_version,clearing) VALUES ('a',1,0)").run();
   assert.equal((await call(first)).status,409);
   assert.equal((await (await call(first)).json()).error,'activity_reset');
   assert.equal((await value({date})).reset_version,1);
@@ -75,7 +76,7 @@ test('every authenticated account can sync without settings, subscription or Clo
   db.prepare("INSERT INTO orna_settings VALUES ('free','off',1)").run();
   const second=push([{date,seconds:10}]);
   assert.equal((await value(second,'free')).summaries.find(x=>x.period==='ALL').read_seconds,30);
-  db.prepare("INSERT INTO orna_cloud_reset VALUES ('free',1,1)").run();
+  db.prepare("INSERT INTO orna_cloud_reset(user_id,reset_version,clearing) VALUES ('free',1,1)").run();
   assert.equal((await call({date},'free')).status,409);
   assert.equal((await call(push([{date,seconds:30}],crypto.randomUUID(),1),'free')).status,409);
   assert.equal(db.prepare("SELECT read_seconds FROM orna_reading_summary WHERE user_id='free' AND period='ALL'").get().read_seconds,30);
@@ -95,5 +96,15 @@ test('snapshot includes the previous year portion of the latest 30 days without 
   const days=snapshot.summaries.filter(row=>row.period.length===10);
   assert.deepEqual(days.map(row=>row.period),['2026-12-07','2026-12-31','2027-01-05']);
   assert.equal(snapshot.summaries.some(row=>row.period==='2026-12'),false);
+ }finally{db.close();}
+});
+
+test('a delayed activity request cannot use a fresh body version with a stale account reset header',async()=>{
+ const {db,call,push}=await fixture();try{
+  db.prepare("INSERT INTO orna_cloud_reset VALUES ('a',3,0,?)").run(now);
+  const body=push([{date,seconds:20}],crypto.randomUUID(),3);
+  assert.equal((await (await call(body,'a',2)).json()).error,'reading_reset_required');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM orna_reading_activity_receipt').get().n,0);
+  assert.equal((await call(body,'a',3)).status,200);
  }finally{db.close();}
 });
