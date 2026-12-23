@@ -96,6 +96,16 @@ test('every canonical privacy paragraph has complete translations',async()=>{
   }
 });
 
+test('translation setup localizes provider, model, save and API key visibility controls',async()=>{
+  const context={};
+  runInNewContext(await read('site-i18n-catalog.js'),context);
+  const labels=['Provider','Model','Save','Show API key','Hide API key'];
+  const catalog=context.SwordLabTranslations;
+  assert.deepEqual(labels.map(label=>catalog['zh-CN'][label]),['服务商','模型','保存','显示 API Key','隐藏 API Key']);
+  for(const locale of ['zh-TW','ja']){
+    for(const label of labels)assert.ok(catalog[locale][label]&&catalog[locale][label]!==label,locale+' '+label);
+  }
+});
 test('the Privacy Policy discloses direct translation and account key storage',async()=>{
   const html=await readFile(new URL('../public/privacy/index.html',import.meta.url),'utf8');
   assert.match(html,/SwordLab stores the key and selected model encrypted/);

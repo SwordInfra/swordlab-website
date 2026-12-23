@@ -7,7 +7,8 @@ import {createAuth} from '../src/shared/auth/auth.mjs';
 import {digest} from '../src/shared/auth/extension.mjs';
 const origin='https://swordlab.dev',client='hmbfclcffagnfncehlkdmfmiocdnkkge';
 const web='/api/products/orna/translation/config',ext='/api/orna/v1/translation/config';
-test('verified Free account configures BYOK, admitted extension gets only its own key, web never exposes key',async()=>{
+const reveal=web+'/reveal';
+test('verified Free account manages BYOK and reveals its own key only on explicit request',async()=>{
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'translation-auth'},compatibilityDate:'2026-11-28'}));
  try{
   const db=await mf.getD1Database('AUTH_DB');
@@ -35,6 +36,18 @@ test('verified Free account configures BYOK, admitted extension gets only its ow
   assert.deepEqual(await (await req(web,'GET',undefined,session)).json(),{configured:false});
   const saved=await req(web,'POST',{model:'deepseek-flash',api_key:key},session);assert.equal(saved.status,200,await saved.clone().text());
   assert.deepEqual(await saved.json(),{configured:true,model:'deepseek-flash'});
+  const visible=await req(reveal,'POST',{},session);
+  assert.equal(visible.status,200);
+  assert.equal(visible.headers.get('cache-control'),'no-store');
+  assert.equal(visible.headers.get('x-content-type-options'),'nosniff');
+  assert.deepEqual(await visible.json(),{api_key:key});
+  for(const method of ['GET','DELETE'])assert.equal((await req(reveal,method,undefined,session)).status,405);
+  for(const headers of [{},header])assert.equal((await req(reveal,'POST',{},headers)).status,401);
+  for(const other of ['https://evil.test','null',''])assert.equal((await req(reveal,'POST',{},{cookie,origin:other})).status,403);
+  for(const bad of [undefined,[],null,{user_id:'other'},{reveal:true}])assert.equal((await req(reveal,'POST',bad,session)).status,400);
+  assert.equal((await req(reveal,'POST',{},{cookie,'content-type':'text/plain'})).status,400);
+  assert.equal((await req(reveal+'?user_id=other','POST',{},session)).status,400);
+  assert.equal((await req(web,'POST',{reveal:true,model:'deepseek-flash'},session)).status,400);
   const retrieved=await req(ext,'GET',undefined,header);assert.equal(retrieved.status,200,await retrieved.clone().text());
   assert.equal(retrieved.headers.get('cache-control'),'no-store');
   assert.deepEqual(await retrieved.json(),{configured:true,model:'deepseek-flash',api_key:key});
@@ -46,5 +59,21 @@ test('verified Free account configures BYOK, admitted extension gets only its ow
   assert.equal((await req(web,'DELETE',undefined,{cookie,origin:'https://evil.test'})).status,403);
   assert.equal((await req(web,'DELETE',undefined,session)).status,200);
   assert.deepEqual(await (await req(ext,'GET',undefined,header)).json(),{configured:false});
+  assert.equal((await req(reveal,'POST',{},session)).status,404);
+  // Losing access after the page loads must also prevent a reveal.
+  assert.equal((await req(web,'POST',{model:'deepseek-flash',api_key:key},session)).status,200);
+  await db.prepare('CREATE TABLE orna_membership_cutover(id INTEGER PRIMARY KEY)').run();
+  await db.prepare('CREATE TABLE orna_memberships(user_id TEXT PRIMARY KEY)').run();
+  await db.prepare('INSERT INTO orna_membership_cutover VALUES (1)').run();
+  const inactive=await req(reveal,'POST',{},session);
+  assert.equal(inactive.status,403);
+  assert.equal((await inactive.json()).error,'orna_activation_required');
+  await db.prepare('INSERT INTO orna_memberships VALUES (?)').bind(id).run();
+  assert.deepEqual(await (await req(reveal,'POST',{},session)).json(),{api_key:key});
+  await db.prepare('UPDATE user SET emailVerified=0 WHERE id=?').bind(id).run();
+  assert.equal((await req(reveal,'POST',{},session)).status,401);
+  await db.prepare('UPDATE user SET emailVerified=1 WHERE id=?').bind(id).run();
+  await db.prepare('DELETE FROM session WHERE userId=?').bind(id).run();
+  assert.equal((await req(reveal,'POST',{},session)).status,401);
  }finally{await mf.dispose();}
 });
