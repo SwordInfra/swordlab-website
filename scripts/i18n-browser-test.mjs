@@ -1,3 +1,4 @@
+import {checkBrandSelect} from './brand-select-browser-test.mjs';
 import assert from 'node:assert/strict';
 import {ORNA_CRX_ID} from '../public/assets/orna-crx-install.js';
 
@@ -36,6 +37,10 @@ export async function testSiteLocales(browser,url) {
     assert.deepEqual(missing,[],'Public UI text missing from locale catalog');
     const picker=page.locator('.site-language select'),label=page.locator('.site-language-current');
     assert.equal(await picker.inputValue(),'auto');
+    for(const width of [320,768]){
+      await page.setViewportSize({width,height:900});
+      await checkBrandSelect(picker,'locale-picker-'+width);
+    }
     assert.equal(await label.textContent(),'简体中文');
     assert.match(await page.locator('footer').textContent(),/以人为本，设计有温度的软件/);
     assert.equal(await page.locator('#brand-story-title').textContent(),'每一页，皆有迹可循');

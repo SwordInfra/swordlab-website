@@ -1,3 +1,4 @@
+import {checkBrandSelect} from './brand-select-browser-test.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import worker from '../src/index.mjs';
@@ -150,11 +151,8 @@ export async function testConsoleLayout(browser,url){
           const marker=el.querySelector('.pdf-subsetting-marker'),copy=el.querySelector('.pdf-setting-copy'),parent=el.parentElement.querySelector('label.pdf-setting');
           return el.getBoundingClientRect().top>=parent.getBoundingClientRect().bottom-1&&marker.getBoundingClientRect().right<copy.getBoundingClientRect().left&&el.getBoundingClientRect().right<=el.parentElement.getBoundingClientRect().right+1;
         }));
-        assert.ok(await preferred.evaluate(el=>CSS.supports('appearance:base-select')&&getComputedStyle(el).appearance==='base-select'&&getComputedStyle(el,'::picker(select)').borderRadius==='10px'));
-        await preferred.focus();await preferred.press('Space');
-        await page.locator('select[name=online_pdf_preference]:open').waitFor();
-        if(width===1440)await page.screenshot({path:'artifacts/orna-pdf-picker-'+theme+'.png',fullPage:true});
-        await preferred.press('Escape');
+        await checkBrandSelect(page.locator('#pdf-provider'),width===320?'orna-provider-mobile-'+theme:null);
+        await checkBrandSelect(preferred,width===1440?'orna-pdf-picker-'+theme:null);
         assert.equal(await preferred.inputValue(),'source');
         if(width===1440)await page.screenshot({path:'artifacts/orna-pdf-nested-'+theme+'.png',fullPage:true});
       }

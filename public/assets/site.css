@@ -107,6 +107,7 @@ svg, img { display: block; max-width: 100%; }
 .menu-toggle { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: inherit; padding: 10px 0; font-weight: inherit; }
 .menu-toggle svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform .16s; }
 .menu-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+.menu-toggle[aria-expanded=true]:not([aria-current=page]) { color:var(--accent); }
 .dropdown { position: absolute; z-index: 5; top: calc(100% + 8px); left: 0; width: 290px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); box-shadow: 0 18px 50px var(--shadow); }
 .menu-caption { display: block; font: 600 10px/1.5 var(--mono); letter-spacing: 1.3px; color: var(--muted); padding: 3px 8px 10px; }
 .product-link { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-radius: 8px; color: var(--ink); }
@@ -521,14 +522,61 @@ html:lang(ja) .benefit-copy h3 { white-space: normal; text-wrap: balance; overfl
 .crx-policy-names { display:grid; gap:5px; margin-top:9px; }
 .crx-policy-names code { font-size:11px; overflow-wrap:anywhere; color:var(--ink); }
 
+/* Single-choice controls share the Reader palette. Preserve the platform
+   keyboard, form, validation and mobile picker behavior. */
+select {
+  appearance:none; min-width:0; max-width:100%; border:1px solid var(--line-strong); border-radius:10px;
+  padding:8px 34px 8px 12px; color:var(--ink); font:inherit; font-size:14px; line-height:1.45; cursor:pointer;
+  background:var(--surface-raised) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238050c4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 10px center / 16px no-repeat;
+}
+select:disabled { cursor:not-allowed; opacity:.6; }
+select:enabled:hover { border-color:var(--accent); }
+select:is(:focus-visible,:open),.site-language:focus-within { outline:0; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+select option { background:var(--surface); color:var(--ink); }
+select option:disabled { color:var(--muted); cursor:not-allowed; }
+@supports (appearance:base-select) and selector(select::picker(select)) {
+  select,select::picker(select) { appearance:base-select; }
+  select { background-image:none; padding-right:13px; display:flex; align-items:center; gap:8px; justify-content:space-between; }
+  select::picker-icon {
+    content:""; flex:none; width:7px; height:7px; margin:-3px 2px 0; color:var(--accent);
+    border:solid currentColor; border-width:0 1.7px 1.7px 0; transform:rotate(45deg); transition:rotate .16s;
+  }
+  select:open::picker-icon { rotate:180deg; }
+  select::picker(select) {
+    background:var(--surface); color:var(--ink); border:1px solid var(--line-strong); border-radius:12px;
+    margin-block:6px; padding:5px; width:max-content; max-width:calc(100vw - 16px); max-height:min(360px,55vh);
+    box-shadow:0 10px 28px var(--shadow); overflow:auto; overscroll-behavior:contain;
+  }
+  select option {
+    display:flex; align-items:center; gap:10px; min-height:36px; padding:7px 9px; border-radius:7px;
+    font-size:14px; font-weight:400; line-height:1.45; white-space:normal; overflow-wrap:anywhere; cursor:pointer;
+  }
+  select option:checked { background:var(--accent-soft); color:var(--accent); font-weight:600; }
+  select option:is(:hover,:focus-visible):enabled { outline:0; background:color-mix(in srgb,var(--accent) 14%,transparent); color:var(--accent); }
+  select option::checkmark {
+    content:""; order:1; flex:none; width:6px; height:11px; margin-left:auto; border:solid currentColor;
+    border-width:0 2px 2px 0; transform:translate(-3px,-1px) rotate(45deg);
+  }
+}
+@media (forced-colors:active) {
+  select:focus-visible,.site-language:focus-within,select option:focus-visible { outline:2px solid Highlight; }
+}
+
 /* Shared locale picker. Keep the native select keyboard and screen-reader accessible. */
 .site-language { position: relative; display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 0; border: 1px solid var(--line-strong); border-radius: 10px; padding: 0 8px; height: 40px; background: var(--surface); color: var(--muted-strong); }
 .site-language:focus-within, .site-language:hover { border-color: var(--accent); color: var(--accent); }
 .site-language svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; flex: none; }
 .site-language-current { white-space: nowrap; }
-.site-language-chevron { width: 7px; height: 7px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(45deg); margin: -3px 2px 0; }
+.site-language-chevron { width: 7px; height: 7px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(45deg); margin: -3px 2px 0; color:var(--accent); transition:rotate .16s; }
 .site-language select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font: inherit; cursor: pointer; }
-.site-language select option { color: var(--ink); background: var(--surface); }
+/* The compact trigger displays the resolved locale, even on Browser default.
+   The picker itself must remain opaque in the top layer. */
+.site-language:has(select:open) .site-language-chevron { rotate:180deg; }
+@supports (appearance:base-select) and selector(select::picker(select)) {
+  .site-language select { opacity:1; color:transparent; background:transparent; border:0; padding:0; box-shadow:none; }
+  .site-language select::picker-icon { display:none; }
+  .site-language select::picker(select) { min-width:168px; }
+}
 @media (max-width: 600px) { .nav nav { flex-wrap: wrap; } .site-language { height: 36px; padding-inline: 6px; } }
 @media (max-width: 440px) { .site-language { height: 32px; gap: 3px; } .site-language svg { width: 15px; height: 15px; } }
 

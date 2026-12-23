@@ -40,8 +40,10 @@ test('PDF URL is a nested themed select and entitlement visibility remains dynam
   }
   assert.match(html,/<div class="online-pdf-group" role="group" aria-labelledby="online-pdf-label">[\s\S]*?id="online-pdf-label"[\s\S]*?id="online-pdf-preference"[\s\S]*?class="pdf-subsetting-marker"[\s\S]*?name="online_pdf_preference"[\s\S]*?<\/div>/);
   const css=await read('public/assets/account.css');
-  assert.match(css,/\.online-pdf-preference select::picker\(select\)/);
-  assert.match(css,/appearance:base-select/);
+  const shared=await read('public/assets/site.css');
+  assert.match(shared,/select::picker\(select\)/);
+  assert.match(shared,/appearance:base-select/);
+  assert.match(shared,/option::checkmark/);
   assert.match(css,/\.sync-panel \.entitlement-hint\{[^}]*color:var\(--accent\)/);
 });
 

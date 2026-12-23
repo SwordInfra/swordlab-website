@@ -1,3 +1,4 @@
+import {checkBrandSelect} from './brand-select-browser-test.mjs';
 import {testAuthorizationManagement} from './orna-authorization-browser-test.mjs';
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
@@ -110,6 +111,7 @@ try {
     assert.ok(controls.every(r=>r.height===40),'form controls have a consistent height');
     if(width===1440)assert.ok(controls.every(r=>Math.abs(r.bottom-controls[0].bottom)<1),'desktop controls align');
     assert.ok(await expiry.isDisabled());
+    await checkBrandSelect(plan);
     await plan.selectOption('pro');
     assert.ok(await expiry.isEnabled());
     const future=new Date(Date.now()+30*86400000);

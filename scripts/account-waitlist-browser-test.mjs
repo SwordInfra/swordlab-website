@@ -1,3 +1,4 @@
+import {checkBrandSelect} from './brand-select-browser-test.mjs';
 import assert from 'node:assert/strict';
 export async function testWaitlistAdmin(browser,url){
  for(const width of [1440,375]){
@@ -39,6 +40,7 @@ export async function testWaitlistAdmin(browser,url){
    assert.equal(await page.locator('#waitlist-rows tr').count(),4);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await page.screenshot({path:'artifacts/admin-waitlist-'+width+'.png',fullPage:true});
+   await checkBrandSelect(page.locator('#waitlist-filter'),'waitlist-picker-'+width);
    await page.getByRole('checkbox',{name:'选择本页可审批申请'}).check();
    assert.equal(await page.locator('#waitlist-rows input:checked').count(),2);
    page.once('dialog',d=>d.accept());
