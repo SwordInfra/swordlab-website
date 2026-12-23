@@ -24,6 +24,7 @@ import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna
 import {externalPdfUploadRequest,isExternalUploadOperation} from './products/orna/external-pdf-upload-api.mjs';
 import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
 import { libraryRequest } from './products/orna/library.mjs';
+import {annotationsRequest,annotationBytes} from './products/orna/annotations.mjs';
 import {checkoutEnabled,getEntitlements,getTrialStatus} from './products/orna/billing.mjs';
 import {cloudAccess} from './products/orna/cloud-retention.mjs';
 import { createAuth } from './shared/auth/auth.mjs';
@@ -592,6 +593,21 @@ async function handle(request,env,ctx) {
     if(reset?.error)return error(409,reset.error);
     try{if(isExternalUploadOperation(pdfPath[2]))return await externalPdfUploadRequest(env,request,pdfPath[1],pdfPath[2],user,token,{resetVersion:reset?.version});
       return await pdfRequest(env,request,pdfPath[1],pdfPath[2],user,token,reset?.version);}catch(e){return syncFailure(e,'pdf_storage_unavailable');}
+  }
+  if(path.startsWith('/api/orna/v1/annotations/')){
+    if(url.search)return error(400,'invalid_request');
+    if(request.method!=='GET'&&request.method!=='PUT')return error(405,'method_not_allowed');
+    const key=path.slice('/api/orna/v1/annotations/'.length),write=request.method==='PUT';
+    const reset=await readingAccess(env.AUTH_DB,admitted.id,request,write);
+    if(reset.error)return error(409,reset.error);
+    let body;
+    if(write){
+      try{body=await readBody(request,annotationBytes);}
+      catch(e){return e.message==='too_large'?error(413,'annotations_too_large'):error(400,'invalid_request');}
+    }
+    try{
+      return await annotationsRequest(env.AUTH_DB,admitted.id,key,request.headers.get('X-Orna-Record-Created-At'),body,reset.version);
+    }catch(e){return syncFailure(e,'annotations_unavailable');}
   }
   if(path.startsWith('/api/orna/v1/library/')){
     const op=path.slice('/api/orna/v1/library/'.length);
