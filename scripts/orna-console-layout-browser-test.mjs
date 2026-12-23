@@ -5,7 +5,7 @@ import worker from '../src/index.mjs';
 export async function testConsoleLayout(browser,url){
   const page=await browser.newPage({locale:'zh-CN',viewport:{width:1440,height:900}});
   let readerEnabled=false,readerVersion=null,translationModel=null;
-  const translationWrites=[];
+  const translationWrites=[],reveals=[];
   let plan='plus',usageFailure=false,full=false,retained=true,above=false,onlineEnabled=false;
   const errors=[];
   let deviceFixture=null;
@@ -23,6 +23,10 @@ export async function testConsoleLayout(browser,url){
       const path=new URL(route.request().url()).pathname;
       if(path==='/api/auth/get-session')return route.fulfill({json:{user:{id:'reader',name:'Reader',emailVerified:true}}});
       if(path.endsWith('/billing/v1/cloud-usage'))return route.fulfill(usageFailure?{status:503,json:{}}:{json:usage()});
+      if(path==='/api/products/orna/translation/config/reveal'){
+        reveals.push([route.request().method(),route.request().postDataJSON()]);
+        return route.fulfill({json:{api_key:'sk-saved-revealed-key'}});
+      }
       if(path==='/api/products/orna/translation/config'){
         const method=route.request().method();
         if(method==='POST'){
@@ -266,43 +270,82 @@ export async function testConsoleLayout(browser,url){
     await page.goto(url+'/console/orna/reading/');
     await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
     assert.equal(await page.locator('#reader-entitlement').count(),0,'Reader has no paid entitlement badge');
+    const translation=page.locator('#translation-config');
+    const provider=translation.locator('#translation-provider'),model=translation.locator('#translation-model');
+    const apiKey=translation.locator('#translation-key'),toggle=translation.locator('#translation-key-toggle');
+    const save=translation.locator('[type=submit]');
+    await translation.locator('#translation-form').waitFor();
     for(const [locale,title] of [['en','Reader'],['zh-CN','阅读器'],['zh-TW','閱讀器'],['ja','リーダー']]){
       await page.evaluate(value=>SwordLabI18n.setPreference(value),locale);
       await page.waitForFunction(value=>document.querySelector('h1').textContent.trim()===value,title);
       assert.equal(await page.locator('.settings-nav-item[aria-current="page"]').innerText(),title);
+      const labels=await page.evaluate(()=>['Provider','Model','Save','Show API key'].map(s=>SwordLabI18n.t(s)));
+      assert.deepEqual([await translation.locator('#translation-provider-label').innerText(),
+        await translation.locator('#translation-model-label').innerText(),await save.innerText(),await toggle.getAttribute('aria-label')],labels);
     }
+    await page.evaluate(()=>SwordLabI18n.setPreference('zh-CN'));
+    assert.equal(await save.innerText(),'保存');
+    assert.equal(await translation.locator('select,datalist,#translation-key-hint,p:visible').count(),0);
+    const details=translation.locator('#translation-hint');
+    assert.ok(await details.isHidden());
+    await translation.locator('#translation-info').click();
+    await details.waitFor();
+    assert.equal(await details.innerText(),await page.evaluate(()=>SwordLabI18n.t('Selected text goes directly to your provider. Its API rates apply.')));
+    await page.keyboard.press('Escape');
+    await details.waitFor({state:'hidden'});
+    const openPicker=async trigger=>{
+      await trigger.click();
+      assert.equal(await trigger.getAttribute('aria-expanded'),'true');
+      const list=page.locator('#'+await trigger.getAttribute('aria-controls'));
+      assert.equal(await list.getAttribute('role'),'listbox');
+      assert.ok(await list.isVisible());
+      return list;
+    };
     for(const theme of ['light','dark']){
       await page.emulateMedia({colorScheme:theme});
       await page.waitForFunction(value=>document.documentElement.dataset.theme===value,theme);
       for(const width of [1440,390]){
         await page.setViewportSize({width,height:900});
         const card=page.locator('.settings-card[aria-labelledby="reader-label"]'),info=page.locator('#reader-info'),hint=page.locator('#reader-hint');
-        const translation=page.locator('#translation-config');
-        await translation.locator('#translation-form').waitFor();
-        assert.equal(await translation.locator('#translation-key').inputValue(),'');
-        assert.equal(await translation.locator('#translation-model').inputValue(),'deepseek-flash');
+        assert.equal(await apiKey.inputValue(),'');
+        assert.equal((await provider.innerText()).trim(),'DeepSeek');
+        assert.equal((await model.innerText()).trim(),'Flash');
         const before=await card.boundingBox();
         const second=await translation.boundingBox();
         assert.ok(second.y>=before.y+before.height-1,'Translation follows the Reader setting');
         assert.ok(second.x>=0&&second.x+second.width<=width+1,'Translation card fits viewport');
         const styled=await translation.evaluate((section)=>{
           const reader=document.querySelector('.settings-card[aria-labelledby="reader-label"]');
-          const probe=document.createElement('input');probe.className='data-password';section.append(probe);
           const primary=document.createElement('button');primary.className='primary';section.append(primary);
           const cardStyle=el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.borderColor,s.borderRadius]};
-          const inputStyle=el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.borderColor,s.borderRadius,s.color]};
+          const inputStyle=el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.borderRadius,s.color,s.height]};
           const buttonStyle=el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.color,s.borderRadius]};
           const save=section.querySelector('[type=submit]'),model=section.querySelector('#translation-model'),key=section.querySelector('#translation-key');
+          const provider=section.querySelector('#translation-provider'),toggle=section.querySelector('#translation-key-toggle');
           const matches={
             card:JSON.stringify(cardStyle(section))===JSON.stringify(cardStyle(reader)),
-            fields:[model,key].every(el=>JSON.stringify(inputStyle(el))===JSON.stringify(inputStyle(probe))),
+            fields:JSON.stringify(inputStyle(model))===JSON.stringify(inputStyle(provider))&&
+              [model,provider].every(el=>el.matches('button[aria-haspopup=listbox]')&&parseFloat(getComputedStyle(el).borderRadius)>0),
             action:JSON.stringify(buttonStyle(save))===JSON.stringify(buttonStyle(primary)),
-            fits:[model,key,save].every(el=>{const box=el.getBoundingClientRect();return box.left>=0&&box.right<=innerWidth+1;})
+            fits:[provider,model,key,toggle,save].every(el=>{const box=el.getBoundingClientRect();return box.width>0&&box.left>=0&&box.right<=innerWidth+1;})
           };
-          probe.remove();primary.remove();return matches;
+          primary.remove();return matches;
         });
         assert.deepEqual(styled,{card:true,fields:true,action:true,fits:true},'Translation uses the Console design system');
         if(width===1440)await page.screenshot({path:'artifacts/orna-reader-translation-'+theme+'.png',fullPage:true});
+        const initialHeight=second.height;
+        const menu=await openPicker(model);
+        assert.equal((await translation.boundingBox()).height,initialHeight,'Model menu overlays the form without pushing controls down');
+        assert.equal(await menu.locator('[aria-selected=true]').innerText(),'Flash');
+        assert.deepEqual((await menu.getByRole('option').allInnerTexts()).slice(0,2),['Flash','Pro']);
+        const bounds=await menu.boundingBox();
+        assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width+1,'Model menu fits viewport');
+        // Capture the open picker before any key is entered or retrieved.
+        const variant=width===1440?'':'mobile-';
+        await page.screenshot({path:'artifacts/orna-reader-model-menu-'+variant+theme+'.png',fullPage:true,animations:'disabled'});
+        await page.keyboard.press('Escape');
+        assert.equal(await model.getAttribute('aria-expanded'),'false');
+        assert.ok(await model.evaluate(el=>el===document.activeElement));
         const iconStyle=await info.evaluate(el=>{
           const icon=el.querySelector('svg'),style=getComputedStyle(el),rgb=value=>value.match(/[0-9.]+/g).slice(0,3).map(Number);
           const lum=values=>values.map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
@@ -347,24 +390,95 @@ export async function testConsoleLayout(browser,url){
     await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
     assert.ok(await page.locator('#reader-enabled').isChecked(),'Free preference survives reload');
     // Free users can configure BYOK, switch models without re-entering the key,
-    // and remove it. A saved key is never reflected back into the form.
+    // and remove it. Only an explicit reveal may retrieve a stored key.
     await page.locator('#translation-form').waitFor();
-    await page.locator('#translation-model').fill('deepseek-v4-pro');
-    await page.locator('#translation-key').fill('sk-test-reader-ui');
-    await page.locator('#translation-form [type=submit]').click();
+    const providers=await openPicker(provider);
+    assert.equal(await providers.locator('[aria-selected=true]').innerText(),'DeepSeek');
+    await translation.locator('h2').click();
+    assert.ok(await providers.isHidden(),'Outside click closes provider menu');
+    await (await openPicker(model)).getByRole('option',{name:'Pro',exact:true}).click();
+    assert.equal((await model.innerText()).trim(),'Pro');
+    const assertMasked=async(configured=false)=>{
+      assert.equal(await apiKey.inputValue(),'');
+      assert.equal(await apiKey.getAttribute('type'),'password');
+      assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+      assert.equal(await toggle.isEnabled(),configured);
+      assert.ok(await apiKey.isEditable());
+    };
+    await assertMasked();
+    await apiKey.fill('sk-test-reader-ui');
+    await toggle.click();
+    assert.equal(await apiKey.getAttribute('type'),'text');
+    assert.equal(await toggle.getAttribute('aria-pressed'),'true');
+    assert.equal(await toggle.getAttribute('aria-label'),'隐藏 API Key');
+    await toggle.click();
+    assert.equal(await apiKey.getAttribute('type'),'password');
+    assert.equal(await apiKey.inputValue(),'sk-test-reader-ui');
+    await toggle.click();
+    await save.click();
     await page.locator('#translation-remove:enabled').waitFor();
     assert.deepEqual(translationWrites,[{model:'deepseek-v4-pro',api_key:'sk-test-reader-ui'}]);
-    assert.equal(await page.locator('#translation-key').inputValue(),'');
-    await page.locator('#translation-model').fill('deepseek-flash');
-    await page.locator('#translation-form [type=submit]').click();
+    await assertMasked(true);
+    await page.reload();
+    await page.locator('#translation-remove:enabled').waitFor();
+    await assertMasked(true);
+    assert.match(await apiKey.getAttribute('placeholder'),/^•+$/);
+    assert.deepEqual(reveals,[],'Editing a draft and reloading never requests a saved key');
+    const revealSavedKey=async()=>{
+      await toggle.click();
+      await page.waitForFunction(()=>document.querySelector('#translation-key-toggle').getAttribute('aria-pressed')==='true');
+      assert.equal(await apiKey.getAttribute('type'),'text');
+      assert.ok(!await apiKey.isEditable());
+      assert.equal(await apiKey.inputValue(),'sk-saved-revealed-key');
+    };
+    await revealSavedKey();
+    assert.deepEqual(reveals,[['POST',{}]]);
+    await toggle.click();
+    await assertMasked(true);
+    // Cancel a slow reveal. Finishing the old request cannot expose the key.
+    const delayed=Promise.withResolvers();
+    await page.route('**/api/products/orna/translation/config/reveal',route=>delayed.resolve(route),{times:1});
+    await toggle.click();
+    const request=await delayed.promise;
+    assert.equal(await toggle.getAttribute('aria-busy'),'true');
+    await toggle.click();
+    await assertMasked(true);
+    await request.fulfill({json:{api_key:'sk-delayed-revealed-key'}});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    await assertMasked(true);
+    await revealSavedKey();
+    assert.equal((await model.innerText()).trim(),'Pro');
+    await openPicker(model);
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    assert.equal((await model.innerText()).trim(),'Flash');
+    await save.click();
     await page.waitForFunction(()=>document.querySelector('#translation-form [type=submit]').disabled===false);
     assert.deepEqual(translationWrites[1],{model:'deepseek-flash'});
+    await assertMasked(true);
     const widths=await page.locator('#translation-form').evaluate(form=>[...form.querySelectorAll('.translation-actions button')].map(el=>el.getBoundingClientRect().width));
     assert.ok(Math.abs(widths[0]-widths[1])<1,'Translation action buttons have equal widths');
     await page.locator('#translation-remove').click();
     await page.locator('#translation-remove').waitFor({state:'hidden'});
     assert.deepEqual(translationWrites[2],'DELETE');
-    assert.ok(await page.locator('#translation-key').evaluate(el=>el.required));
+    await assertMasked();
+    assert.ok(await apiKey.evaluate(el=>el.required));
+    // Preserve existing IDs, even when their friendly label is shared.
+    const custom=translation.locator('#translation-custom-model');
+    for(const saved of ['deepseek-v4-flash','deepseek-example']){
+      translationModel=saved;
+      await page.reload();
+      await page.locator('#translation-remove:enabled').waitFor();
+      await assertMasked(true);
+      if(saved==='deepseek-v4-flash')assert.equal((await model.innerText()).trim(),'Flash');
+      else assert.equal(await custom.inputValue(),saved);
+      await revealSavedKey();
+      await save.click();
+      await page.locator('#translation-remove:enabled').waitFor();
+      assert.deepEqual(translationWrites.at(-1),{model:saved});
+      await assertMasked(true);
+    }
+    translationModel=null;
     // A response from the parallel translation card can arrive first.
     for(const [status,destination] of [[401,'/account/?product=orna&view=reading'],[403,'/products/orna/activate/?continue=reading']]){
       await page.route('**/api/products/orna/translation/config',r=>r.fulfill({status,json:{error:status===401?'sign_in_required':'orna_activation_required'}}));

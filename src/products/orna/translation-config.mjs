@@ -14,22 +14,27 @@ async function decode(ring,id,row){
 }
 // No document text, provider URL or client-supplied account IDs are accepted here.
 // The caller authenticates the principal.
-export async function translationConfigRequest({db,env,userId,method,body,extension=false}){
+export async function translationConfigRequest({db,env,userId,method,body,extension=false,reveal=false}){
  if(!['GET','POST','DELETE'].includes(method)||extension&&method!=='GET')return err(405,'method_not_allowed');
+ if(reveal&&(extension||method!=='POST'))return err(405,'method_not_allowed');
+ // Only the dedicated website route can set reveal. Do not infer it from user input.
+ if(reveal&&(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length))return err(400,'invalid_request');
  try{
   if(method==='DELETE'){
    await db.prepare('DELETE FROM orna_translation_config WHERE user_id=?').bind(userId).run();
    return json({configured:false});
   }
   const row=await get(db,userId);
-  if(method==='GET'&&!row)return json(extension?{configured:false}:{configured:false});
-  if(method==='POST'){
+  if(reveal&&!row)return err(404,'translation_not_configured');
+  if(method==='GET'&&!row)return json({configured:false});
+  if(method==='POST'&&!reveal){
    if(!body||!validModel(body.model)||Object.keys(body).some(k=>!['model','api_key'].includes(k))||
      (Object.hasOwn(body,'api_key')?!validKey(body.api_key):!row))return err(400,'invalid_translation_config');
   }
   const ring=keyring(env);if(!ring)return err(503,'translation_config_unavailable');
-  if(method==='GET'){
+  if(method==='GET'||reveal){
    const value=await decode(ring,userId,row);
+   if(reveal)return json({api_key:value.api_key});
    return json(extension?{configured:true,...value}:{configured:true,model:value.model});
   }
   const api_key=body.api_key??(await decode(ring,userId,row)).api_key;

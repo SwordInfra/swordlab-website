@@ -39,3 +39,20 @@ test('all signed-in plans can configure and retrieve; invalid shapes and missing
  assert.equal(db.prepare('SELECT COUNT(*) n FROM orna_translation_config').get().n,0);
  }finally{db.close();}
 });
+
+test('reveal reads only the owner and fails closed on missing, copied or deleted credentials',async()=>{
+ const {db,call}=fixture();try{
+  const reveal=(options={})=>call('POST',{},{reveal:true,...options});
+  assert.equal((await call('POST',{model:'deepseek-flash',api_key:key})).status,200);
+  assert.equal((await reveal({extension:true})).status,405);
+  assert.equal((await reveal({userId:'b'})).status,404);
+  assert.deepEqual(await (await reveal()).json(),{api_key:key});
+  db.exec("INSERT INTO orna_translation_config SELECT 'b',encrypted_config FROM orna_translation_config WHERE user_id='a'");
+  const denied=await reveal({userId:'b'});
+  assert.equal(denied.status,503);
+  assert.deepEqual(await denied.json(),{error:'translation_config_unavailable'});
+  assert.equal((await reveal({env:{}})).status,503);
+  assert.equal((await call('DELETE')).status,200);
+  assert.equal((await reveal()).status,404);
+ }finally{db.close();}
+});

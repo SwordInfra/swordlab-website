@@ -1,6 +1,6 @@
 import {setCopy} from './site-copy.mjs';
 const $=id=>document.getElementById(id);
-const toggle=$('reader-enabled'),message=$('reader-message'),retry=$('reader-retry'),info=$('reader-info'),hint=$('reader-hint');
+const toggle=$('reader-enabled'),message=$('reader-message'),retry=$('reader-retry');
 const path='/api/products/orna/settings';
 let version=null,enabled=false,loaded=false,busy=false;
 function say(text){setCopy(message,text);message.hidden=!text;}
@@ -35,18 +35,22 @@ toggle.onchange=async()=>{
   finally{busy=false;refresh();}
 };
 // A non-modal, top-layer popover with native click-away and Escape dismissal.
-function positionHint(){
-  if(!hint.matches(':popover-open'))return;
-  const anchor=info.getBoundingClientRect(),gap=8,margin=12;
-  const width=hint.offsetWidth,height=hint.offsetHeight;
-  hint.style.left=Math.max(margin,Math.min(anchor.left+(anchor.width-width)/2,window.innerWidth-width-margin))+'px';
-  hint.style.top=Math.max(margin,anchor.bottom+gap+height<=window.innerHeight-margin?anchor.bottom+gap:anchor.top-height-gap)+'px';
+function bindInfo(info){
+  const hint=document.getElementById(info.getAttribute('popovertarget'));
+  function positionHint(){
+    if(!hint.matches(':popover-open'))return;
+    const anchor=info.getBoundingClientRect(),gap=8,margin=12;
+    const width=hint.offsetWidth,height=hint.offsetHeight;
+    hint.style.left=Math.max(margin,Math.min(anchor.left+(anchor.width-width)/2,window.innerWidth-width-margin))+'px';
+    hint.style.top=Math.max(margin,anchor.bottom+gap+height<=window.innerHeight-margin?anchor.bottom+gap:anchor.top-height-gap)+'px';
+  }
+  hint.addEventListener('toggle',event=>{
+    info.setAttribute('aria-expanded',String(event.newState==='open'));
+    positionHint();
+  });
+  window.addEventListener('resize',positionHint);
+  window.addEventListener('scroll',positionHint,{passive:true,capture:true});
 }
-hint.addEventListener('toggle',event=>{
-  info.setAttribute('aria-expanded',String(event.newState==='open'));
-  positionHint();
-});
-window.addEventListener('resize',positionHint);
-window.addEventListener('scroll',positionHint,{passive:true,capture:true});
+document.querySelectorAll('.reader-info[popovertarget]').forEach(bindInfo);
 retry.onclick=load;
 await load();

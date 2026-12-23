@@ -457,9 +457,12 @@ async function handle(request,env,ctx) {
     catch(e){const conflicts=['live_identity_required','live_mutation_pending','live_cancel_unavailable','live_cancel_unresolved','live_resume_unavailable','live_resume_unresolved','live_change_unavailable','live_quote_changed','live_change_unresolved'];return conflicts.includes(e.message)?error(409,e.message):error(503,'live_management_unavailable');}
   }
   // Account-owned translation credentials are independent of Cloud Sync and plan.
-  if(path==='/api/products/orna/translation/config'||path==='/api/orna/v1/translation/config'){
+  const translationPath='/api/products/orna/translation/config';
+  const reveal=path===translationPath+'/reveal';
+  if(path===translationPath||reveal||path==='/api/orna/v1/translation/config'){
     const extension=path.startsWith('/api/orna/');
     if(url.search)return error(400,'invalid_request');
+    if(reveal&&request.method!=='POST')return error(405,'method_not_allowed');
     if(extension?request.method!=='GET':!['GET','POST','DELETE'].includes(request.method))return error(405,'method_not_allowed');
     if(!extension&&request.method!=='GET'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     const user=extension?await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID):
@@ -468,7 +471,7 @@ async function handle(request,env,ctx) {
     if(!extension&&!await productAccess(user.id))return activationDenied();
     let body;
     if(request.method==='POST'){try{body=await readBody(request,2048);}catch{return error(400,'invalid_request');}}
-    return translationConfigRequest({db:env.AUTH_DB,env,userId:user.id,method:request.method,body,extension});
+    return translationConfigRequest({db:env.AUTH_DB,env,userId:user.id,method:request.method,body,extension,reveal});
   }
   // Read-only, versioned entitlement contracts for each existing auth path.
   // All future billing mutation and UI routes must share the release gate.

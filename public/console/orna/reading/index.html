@@ -57,16 +57,44 @@
         <p id="reader-message" role="status" aria-live="polite">Loading settings…</p>
         <button id="reader-retry" class="secondary" type="button" hidden>Retry</button>
         <section id="translation-config" class="settings-card translation-config" aria-labelledby="translation-title">
-          <h2 id="translation-title">Translation</h2>
-          <p>Use your own DeepSeek API key. Selected text is sent directly to DeepSeek, which bills your API usage.</p>
+          <div class="translation-heading">
+            <span class="pdf-setting-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h12M9 3v2m4 0c-1.3 5-4.2 8.6-9 11m2-8c1.2 2.6 3 4.7 5.5 6.2M12 21l4.5-11L21 21m-7.2-4.5h5.4"/></svg></span>
+            <h2 id="translation-title">Translation</h2>
+            <button type="button" class="reader-info" id="translation-info" aria-label="About translation" popovertarget="translation-hint" aria-expanded="false" aria-controls="translation-hint"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6" stroke-linecap="round"/><circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none"/></svg></button>
+          </div>
+          <div id="translation-hint" class="reader-hint" popover="auto" role="note">Selected text goes directly to your provider. Its API rates apply.</div>
           <form id="translation-form" hidden>
-            <label for="translation-model">Model</label>
-            <input id="translation-model" list="translation-models" maxlength="96" required autocomplete="off" spellcheck="false">
-            <datalist id="translation-models"><option value="deepseek-flash" label="Flash"><option value="deepseek-v4-pro" label="Pro"></datalist>
-            <label for="translation-key">DeepSeek API key</label>
-            <input id="translation-key" aria-describedby="translation-key-hint" type="password" maxlength="256" autocomplete="new-password" spellcheck="false">
-            <small id="translation-key-hint"></small>
-            <div class="translation-actions"><button class="primary" type="submit">Save</button><button class="secondary" id="translation-remove" type="button" hidden>Remove key</button></div>
+            <div class="translation-picker">
+              <label id="translation-provider-label" for="translation-provider">Provider</label>
+              <button id="translation-provider" type="button" class="translation-trigger" aria-haspopup="listbox" aria-controls="translation-providers" aria-expanded="false" aria-labelledby="translation-provider-label translation-provider-value">
+                <span id="translation-provider-value"></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div class="translation-menu" id="translation-providers" role="listbox" aria-labelledby="translation-provider-label" hidden></div>
+            </div>
+            <div class="translation-picker">
+              <label id="translation-model-label" for="translation-model">Model</label>
+              <button id="translation-model" type="button" class="translation-trigger" aria-haspopup="listbox" aria-controls="translation-models" aria-expanded="false" aria-labelledby="translation-model-label translation-model-value">
+                <span id="translation-model-value"></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div class="translation-menu" id="translation-models" role="listbox" aria-labelledby="translation-model-label" hidden></div>
+            </div>
+            <div class="translation-custom" hidden>
+              <label for="translation-custom-model">Model ID</label>
+              <input id="translation-custom-model" maxlength="96" autocomplete="off" spellcheck="false" autocapitalize="none" dir="ltr">
+            </div>
+            <div class="translation-secret">
+              <label for="translation-key">API key</label>
+              <div class="translation-key-box">
+                <input id="translation-key" type="password" maxlength="256" autocomplete="new-password" spellcheck="false" autocapitalize="none" dir="ltr">
+                <button type="button" id="translation-key-toggle" aria-label="Show API key" aria-pressed="false" aria-controls="translation-key" disabled>
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="translation-eye-slash" d="M3 3l18 18"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="translation-actions">
+              <button class="secondary" id="translation-remove" type="button" hidden>Remove key</button>
+              <button class="primary" type="submit">Save</button>
+            </div>
           </form>
           <p id="translation-message" role="status" aria-live="polite">Loading settings…</p>
           <button id="translation-retry" type="button" class="secondary" hidden>Retry</button>

@@ -1,8 +1,10 @@
 # Orna translation (BYOK)
 
-All signed-in, activated Orna accounts (Free, Plus, Pro) can configure a user-owned DeepSeek API key in Console → Orna → Reader. Model identifiers are configurable; the provider is fixed to DeepSeek. The service stores a single encrypted key/model payload per user; no text, translation history, subscription-specific gate, or device fields. Configuration is independent of Cloud Sync.
+All signed-in, activated Orna accounts (Free, Plus, Pro) can configure a user-owned DeepSeek API key in Console → Orna → Reader. The Console lists providers and their models separately. DeepSeek is the only active provider. Its menu offers Flash, Pro and a custom model ID. The service stores a single encrypted key/model payload per user; no text, translation history, subscription-specific gate, or device fields. Configuration is independent of Cloud Sync.
 
-Web config GET/POST/DELETE: /api/products/orna/translation/config (verified session, same-origin mutations). GET/POST only return configured state and model, never a key. Extension config GET: /api/orna/v1/translation/config (authenticated admitted extension session); only retrieves the caller's credential. Responses are no-store. Model-only updates preserve the key. Disabling or deleting the saved key affects future requests; revoke the key at DeepSeek to invalidate previously obtained credentials.
+The Console reads, saves and deletes the configuration at `/api/products/orna/translation/config`. Reading or saving returns only the configured state and model. Model-only updates preserve the key. To show the saved key, the Console explicitly sends a same-origin `POST` with an empty JSON object to `/api/products/orna/translation/config/reveal`. This requires a verified session with Orna access and returns only the current user's API key. The authenticated extension still uses `GET /api/orna/v1/translation/config`. All responses use `Cache-Control: no-store`. Deleting a saved key affects future requests. Revoke the key at DeepSeek to invalidate previously obtained credentials.
+
+The key field starts masked. Selecting the eye icon shows either the unsaved draft or a read-only copy of the saved key. Hiding the field, switching tabs, leaving the page or reaching the 30-second display limit clears a revealed server value. A model change or save also clears the revealed copy. Only a key typed by the user can replace a saved key.
 
 ## Deployment
 
