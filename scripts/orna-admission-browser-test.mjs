@@ -104,6 +104,32 @@ export async function testOrnaAdmission(browser,url){
     await page.route('**/api/products/orna/billing/v1/trial',r=>r.fulfill({status:403,json:{error:'orna_activation_required'}}));
     await page.route('**/api/products/orna/billing/v1/checkout',r=>r.fulfill({status:403,json:{error:'orna_activation_required'}}));
     await page.goto(url+'/console/orna/subscription/?plan=plus');await page.waitForURL('**/products/orna/activate/?continue=subscription&plan=plus');
+    // A Reader deep link can require both sign-in and product activation.
+    user=null;state='approved';
+    await page.route('**/api/auth/sign-in/email',r=>{
+     user={id:'reader',name:'Reader',email,emailVerified:true};
+     return r.fulfill({json:{user}});
+    });
+    await page.route('**/api/products/orna/settings',r=>{
+     if(!user)return r.fulfill({status:401,json:{error:'sign_in_required'}});
+     if(state!=='activated')return r.fulfill({status:403,json:{error:'orna_activation_required'}});
+     return r.fulfill({json:{reader_enabled:true,reader_preference_updated_at:1}});
+    });
+    await page.goto(url+'/console/orna/reading/');
+    await page.locator('#account-form').waitFor();
+    assert.equal(page.url(),url+'/account/?product=orna&view=reading');
+    await page.locator('#account-form [name=email]').fill(email);
+    await page.locator('#account-form [name=password]').fill('fixture-only');
+    await page.locator('#account-form button[type=submit]').click();
+    await page.locator('#admission-activate').waitFor();
+    assert.equal(page.url(),url+'/products/orna/activate/?continue=reading');
+    await page.locator('#admission-activate').click();
+    await page.locator('#admission-manage').click();
+    await page.locator('#reader-enabled:checked').waitFor({state:'attached'});
+    assert.equal(page.url(),url+'/console/orna/reading/');
+    await page.goto(url+'/products/orna/activate/?continue=reading%2Fother');
+    await page.locator('[data-state="activated"]').waitFor();
+    assert.equal(await page.locator('#admission-manage').getAttribute('href'),'/console/orna/');
     assert.deepEqual(errors,[]);
    }finally{await page.close();}
   }
