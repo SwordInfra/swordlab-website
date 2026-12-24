@@ -1,0 +1,146 @@
+import {seedDevice} from './device-session-fixture.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
+import worker from '../src/index.mjs';
+import {hashPassword} from 'better-auth/crypto';
+import {randomToken} from '../src/shared/auth/extension.mjs';
+
+test('mobile Reader uses real verified login, restricted leases and the shared PDF catalog and progress',async()=>{
+  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},r2Buckets:['ORNA_STORAGE'],compatibilityDate:'2026-10-26'}));
+  try{
+    const db=await mf.getD1Database('AUTH_DB'),bucket=await mf.getR2Bucket('ORNA_STORAGE');
+    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0043_orna_reader_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0045_orna_pdf_provider_settings','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0021_orna_cloud_retention','0034_orna_cloud_datasets','0035_orna_retention_deadline','0023_orna_paddle_live_management','0025_orna_admin_grants','0028_orna_pdf_upload_reservations','0029_orna_online_leases','0042_orna_cloud_reset','0052_orna_account_reading_reset','0031_orna_automatic_trial','0039_orna_memberships']){
+      const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
+      for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
+    }
+    const env={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:'a'.repeat(32),ORNA_STORAGE:bucket,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()};
+    const now=Date.now(),iso=new Date(now).toISOString(),password=crypto.randomUUID(),email='reader@example.com';
+    const run=(sql,...args)=>db.prepare(sql).bind(...args).run();
+    await run('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)','a','Reader',email,iso,iso);
+    await run("INSERT INTO account(id,accountId,providerId,userId,password,createdAt,updatedAt) VALUES ('a','a','credential','a',?,?,?)",await hashPassword(password),iso,iso);
+    const request=(path,token,body,headers={})=>worker.fetch(new Request('https://swordlab.dev/api/orna/v1/'+path,{
+      method:body?'POST':'GET',headers:{'content-type':'application/json','cf-connecting-ip':'192.0.2.11',...(token?{authorization:'Bearer '+token}:{}),...headers},
+      body:body?JSON.stringify(body):undefined}),env,{waitUntil(){}});
+    const login=()=>request('mobile/session',null,{email,password,platform:'ipados'});
+    const accepted=async res=>{assert.equal(res.status,200,await res.clone().text());return res.json();};
+    const reason=async(res,error)=>assert.equal((await res.json()).error,error);
+    await reason(await request('mobile/session',null,{email,password:'wrong credentials',platform:'ios'}),'invalid_credentials');
+    await reason(await request('mobile/session',null,{email,password,platform:'ios'},{origin:'https://evil.test'}),'invalid_origin');
+    await run('UPDATE user SET emailVerified=0');
+    await reason(await login(),'email_not_verified');
+    await run('UPDATE user SET emailVerified=1');
+    await reason(await login(),'cloud_sync_not_entitled');
+    await run("INSERT INTO orna_subscriptions(user_id,plan,status,period_start_at,period_end_at,cancel_at_period_end,updated_at) VALUES ('a','plus','active',?,?,0,?)",now-1000,now+3600000,now);
+    await reason(await login(),'sync_mode_inactive');
+    await run("INSERT INTO orna_settings(user_id,sync_mode,updated_at,sync_local_pdfs,store_online_pdfs) VALUES ('a','orna_cloud',?,1,1)",now);
+    await reason(await login(),'library_consent_required');
+    const desktop=randomToken();
+    await seedDevice(db,desktop,env.ORNA_CRX_EXTENSION_ID,'a',now+3600000);
+    await accepted(await request('library/consent',desktop,{version:1}));
+    const signed=await login();
+    assert.equal(signed.headers.get('set-cookie'),null);
+    const user=await accepted(signed);
+    assert.equal(user.plan,'plus');
+    const access=user.access_token;
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM session').first()).n,0);
+    for(const op of ['library/push','progress/push','settings','pdf/anything/upload-start','translation/config','account/me']){
+      assert.equal((await request(op,access,{})).status,401,op);
+    }
+    const other=await seedDevice(db,randomToken(),env.ORNA_CRX_EXTENSION_ID,'a',now+3600000);
+    await reason(await login(),'device_limit_reached');
+    await run('DELETE FROM orna_device_session WHERE id=?',other);
+    assert.equal((await request('mobile/library',desktop)).status,401);
+    assert.equal((await request('mobile/library/push',access,{changes:[]})).status,404);
+    const hash=parts=>createHash('sha256').update(JSON.stringify(parts)).digest('base64url');
+    const local=crypto.randomUUID();
+    const changes=['local_pdf','online_pdf','web'].map(source=>{
+      const url=source==='local_pdf'?'file:///private/book.pdf':'https://example.org/book.pdf';
+      const key=hash(['orna-library-v1','a',source,source==='local_pdf'?local:url]);
+      return {key,mutation_id:crypto.randomUUID(),base_revision:0,payload:{kind:'record',title:source,url,source,
+        local_id:source==='local_pdf'?local:null,content_hash:null,category_id:null,reading_status:'reading',created_at:100}};
+    });
+    await accepted(await request('library/push',desktop,{changes}));
+    const shelf=await accepted(await request('mobile/library?after=0',access));
+    assert.equal(shelf.records.length,2);
+    assert.equal(JSON.stringify(shelf).includes('file:///'),false);
+    assert.equal(shelf.records[0].revision,0);
+    const headers={'X-Orna-Reset-Version':'0','X-Orna-Record-Created-At':'100'};
+    const pdf='mobile/pdf/'+changes[0].key+'/content';
+    await reason(await request(pdf,access,null,headers),'pdf_storage_not_entitled');
+    const key=changes[1].key;
+    const lookup=async key=>accepted(await request('mobile/library?key='+key,access));
+    assert.deepEqual((await lookup(key)).records.map(r=>r.key),[key]);
+    assert.deepEqual((await lookup(changes[2].key)).records,[]);
+    const jpeg=Buffer.from([255,216,255,224,0,4,255,217]);
+    await accepted(await request('pdf-metadata/'+key,desktop,{page_count:100,cover:jpeg.toString('base64')}));
+    assert.equal((await lookup(key)).records[0].cover,true);
+    const coverPath='mobile/pdf/'+key+'/cover';
+    assert.deepEqual(Buffer.from(await (await request(coverPath,access,null,headers)).arrayBuffer()),jpeg);
+    await reason(await request(coverPath,access,null,{...headers,'X-Orna-Record-Created-At':'101'}),'record_unavailable');
+    const push={key,page:42,operation_at:now,base_revision:0,created_at:100,mutation_id:crypto.randomUUID()};
+    const send=change=>request('mobile/progress',access,change,headers);
+    assert.equal((await accepted(await send(push))).status,'applied');
+    assert.equal((await accepted(await send(push))).record.revision,1);
+    const desktopProgress=await accepted(await request('progress/pull',desktop,{keys:[hash(['orna-progress-v1','a',changes[1].payload.url])]}));
+    assert.equal(desktopProgress.records[0].page,42);
+    assert.equal((await accepted(await send({...push,page:1,mutation_id:crypto.randomUUID()}))).status,'conflict');
+    await reason(await send({...push,created_at:99}),'record_unavailable');
+    await reason(await send({...push,page:101}),'invalid_request');
+    const newer={...push,page:18,base_revision:1,operation_at:now+1000,mutation_id:crypto.randomUUID()};
+    assert.equal((await accepted(await send(newer))).record.page,18);
+    assert.equal((await lookup(key)).records[0].page,18);
+    await reason(await request('mobile/progress',access,push,{'X-Orna-Reset-Version':'3'}),'reading_reset_required');
+    await run("UPDATE orna_library SET payload=NULL WHERE record_key=?",key);
+    await reason(await send(push),'record_unavailable');
+    await run('UPDATE orna_library SET payload=? WHERE record_key=?',JSON.stringify({...changes[1].payload,created_at:500}),key);
+    await reason(await send(newer),'record_unavailable');
+    await run("UPDATE orna_subscriptions SET plan='pro'");
+    const archive=await worker.fetch(new Request('https://swordlab.dev/api/orna/v1/pdf/'+changes[0].key,{
+      method:'PUT',headers:{authorization:'Bearer '+desktop,'content-type':'application/pdf'},body:'%PDF-1.7 test'}),env,{});
+    assert.equal(archive.status,200,await archive.text());
+    assert.equal(await (await request(pdf,access,null,headers)).text(),'%PDF-1.7 test');
+    // Replacing a PDF while the bucket read is in flight must not return
+    // content from a different generation to a stale catalog view.
+    const localPayload=changes[0].payload;
+    const setLocalGeneration=created_at=>run('UPDATE orna_library SET payload=? WHERE record_key=?',
+      JSON.stringify({...localPayload,created_at}),changes[0].key);
+    env.ORNA_STORAGE={head:bucket.head.bind(bucket),get:async(...args)=>{
+      await setLocalGeneration(101);
+      return bucket.get(...args);
+    }};
+    await reason(await request(pdf,access,null,headers),'record_unavailable');
+    env.ORNA_STORAGE=bucket;
+    await setLocalGeneration(100);
+    const localPush={...push,key:changes[0].key,mutation_id:crypto.randomUUID()};
+    await accepted(await send(localPush));
+    const localProgress=await accepted(await request('progress/pull',desktop,{keys:[hash(['orna-progress-v1','a','local:'+local])]}));
+    assert.equal(localProgress.records[0].page,42);
+    await run("UPDATE orna_subscriptions SET plan='plus'");
+    await reason(await request(pdf,access,null,headers),'pdf_storage_not_entitled');
+    await reason(await send(localPush),'pdf_storage_not_entitled');
+    assert.equal((await lookup(changes[0].key)).records[0].page,42);
+    await run("INSERT INTO orna_membership_cutover (id,cutover_at) VALUES (1,?)",now);
+    await run("DELETE FROM orna_memberships WHERE user_id='a'");
+    await reason(await request('mobile/library',access),'orna_activation_required');
+    await run("INSERT INTO orna_memberships(user_id,activated_at,source) VALUES ('a',?,'grandfathered')",now);
+    await run("UPDATE orna_subscriptions SET status='canceled'");
+    await reason(await request('mobile/heartbeat',access),'cloud_sync_not_entitled');
+    await run("UPDATE orna_subscriptions SET status='active',plan='pro'");
+    const refresh={refresh_token:user.refresh_token,next_refresh_token:randomToken(),next_access_token:randomToken()};
+    const rotated=await accepted(await request('mobile/refresh',null,refresh));
+    assert.deepEqual(await accepted(await request('mobile/refresh',null,refresh)),rotated);
+    await reason(await request('mobile/refresh',null,{...refresh,next_refresh_token:randomToken()}),'sign_in_required');
+    await reason(await request('mobile/refresh',null,{...refresh,refresh_token:desktop}),'sign_in_required');
+    assert.equal((await request('mobile/heartbeat',access)).status,401);
+    assert.equal((await accepted(await request('mobile/heartbeat',rotated.access_token))).plan,'pro');
+    await accepted(await request('mobile/logout',null,{refresh_token:rotated.refresh_token}));
+    assert.equal((await request('mobile/heartbeat',rotated.access_token)).status,401);
+    const removed=await accepted(await login());
+    await run('DELETE FROM orna_device_session WHERE id=?',removed.device_id);
+    await reason(await request('mobile/heartbeat',removed.access_token),'sign_in_required');
+    await reason(await request('mobile/refresh',null,{...refresh,refresh_token:removed.refresh_token}),'sign_in_required');
+  }finally{await mf.dispose();}
+});
