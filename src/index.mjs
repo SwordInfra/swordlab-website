@@ -1,3 +1,4 @@
+import {mobilePrefix,mobileRequest} from './products/orna/mobile.mjs';
 import {readingReset,readingAccess} from './products/orna/reading-reset.mjs';
 import {preparePdfProviderSelection} from './products/orna/pdf-provider-selection.mjs';
 import {storageAuthPath,storageAuthorizationRequest} from './products/orna/storage-auth-api.mjs';
@@ -242,6 +243,10 @@ async function handle(request,env,ctx) {
   if(!accountAvailable)return error(503,'account_unavailable');
   // Do not trust arbitrary Host headers for auth links. Preview requires an explicitly configured origin.
   if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
+  if(path.startsWith(mobilePrefix)){
+    try{return await mobileRequest(request,env,ctx,{readBody,bearer});}
+    catch(e){return syncFailure(e,'mobile_unavailable');}
+  }
   if(storageAuthPath(path))return storageAuthorizationRequest(request,env,{
     getSession:()=>createAuth(env,origin,ctx).api.getSession({headers:request.headers}),productAccess
   });

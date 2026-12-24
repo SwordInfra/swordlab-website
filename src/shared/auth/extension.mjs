@@ -98,7 +98,16 @@ export async function upgradeDevice(db,token,input,officialId,now=Date.now(),des
 // rotates once; retry of exactly the same proposal returns the same credentials
 // and expiry, even after a long outage. Previous refresh alone is never valid.
 export async function refreshDevice(db,input,officialId,now=Date.now(),description=null,authorize=null){
-  if(!approvedClient(input?.client_id,officialId)||!validToken(input.refresh_token)||!proposed(input)||
+  if(!approvedClient(input?.client_id,officialId))return null;
+  return rotateDevice(db,input,officialId,now,description,authorize);
+}
+// This non-CRX audience is never accepted by approvedClient or extension tickets.
+export const mobileClient='orna-ios-v1';
+export function refreshMobileDevice(db,input,now,description,authorize){
+  return rotateDevice(db,input,mobileClient,now,description,authorize);
+}
+async function rotateDevice(db,input,officialId,now,description,authorize){
+  if(!validToken(input?.refresh_token)||!proposed(input)||
     input.refresh_token===input.next_refresh_token||input.refresh_token===input.next_access_token)return null;
   const [old,access,refresh]=await Promise.all([digest(input.refresh_token),digest(input.next_access_token),digest(input.next_refresh_token)]);
   const candidate=await db.prepare(`SELECT d.id,d.user_id FROM orna_device_session d JOIN user u ON u.id=d.user_id
