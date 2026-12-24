@@ -165,7 +165,7 @@ async function run(method,body){
       if(method!=='GET')statusTimer=setTimeout(()=>say(''),3000);
     }
   }catch(error){
-    say(error.message==='invalid'?'Check the API key and model name.':'Unable to save or load translation settings. Please retry.');
+    say(error.message==='invalid'?'Check the API key and model name.':'Unable to save or load AI model settings. Please retry.');
     retry.hidden=method!=='GET';
   }finally{busy=false;refresh();}
 }

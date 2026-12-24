@@ -268,7 +268,11 @@ export async function testConsoleLayout(browser,url){
     await page.goto(url+'/console/orna/reading/');
     await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
     assert.equal(await page.locator('#reader-entitlement').count(),0,'Reader has no paid entitlement badge');
-    const translation=page.locator('#translation-config');
+    const translation=page.locator('#ai-model');
+    for(const fragment of ['translation-config','ai-model']){
+      await page.goto(url+'/console/orna/reading/#'+fragment);
+      assert.equal(await translation.evaluate(card=>card.contains(document.querySelector(':target'))),true);
+    }
     const provider=translation.locator('#translation-provider'),model=translation.locator('#translation-model');
     const apiKey=translation.locator('#translation-key'),toggle=translation.locator('#translation-key-toggle');
     const save=translation.locator('[type=submit]');
@@ -277,6 +281,8 @@ export async function testConsoleLayout(browser,url){
       await page.evaluate(value=>SwordLabI18n.setPreference(value),locale);
       await page.waitForFunction(value=>document.querySelector('h1').textContent.trim()===value,title);
       assert.equal(await page.locator('.settings-nav-item[aria-current="page"]').innerText(),title);
+      assert.equal(await translation.locator('h2').innerText(),await page.evaluate(()=>SwordLabI18n.t('AI model')));
+      assert.match(await translation.locator('small').innerText(),/AI Chat/);
       const labels=await page.evaluate(()=>['Provider','Model','Save','Show API key'].map(s=>SwordLabI18n.t(s)));
       assert.deepEqual([await translation.locator('#translation-provider-label').innerText(),
         await translation.locator('#translation-model-label').innerText(),await save.innerText(),await toggle.getAttribute('aria-label')],labels);
@@ -284,11 +290,11 @@ export async function testConsoleLayout(browser,url){
     await page.evaluate(()=>SwordLabI18n.setPreference('zh-CN'));
     assert.equal(await save.innerText(),'保存');
     assert.equal(await translation.locator('select,datalist,#translation-key-hint,p:visible').count(),0);
-    const details=translation.locator('#translation-hint');
+    const details=translation.locator('#ai-model-hint');
     assert.ok(await details.isHidden());
-    await translation.locator('#translation-info').click();
+    await translation.locator('#ai-model-info').click();
     await details.waitFor();
-    assert.equal(await details.innerText(),await page.evaluate(()=>SwordLabI18n.t('Selected text goes directly to your provider. Its API rates apply.')));
+    assert.match(await details.innerText(),/选中.*AI Chat.*PDF.*服务商/);
     await page.keyboard.press('Escape');
     await details.waitFor({state:'hidden'});
     const openPicker=async trigger=>{
@@ -310,8 +316,8 @@ export async function testConsoleLayout(browser,url){
         assert.equal((await model.innerText()).trim(),'Flash');
         const before=await card.boundingBox();
         const second=await translation.boundingBox();
-        assert.ok(second.y>=before.y+before.height-1,'Translation follows the Reader setting');
-        assert.ok(second.x>=0&&second.x+second.width<=width+1,'Translation card fits viewport');
+        assert.ok(second.y>=before.y+before.height-1,'AI model follows the Reader setting');
+        assert.ok(second.x>=0&&second.x+second.width<=width+1,'AI model card fits viewport');
         const styled=await translation.evaluate((section)=>{
           const reader=document.querySelector('.settings-card[aria-labelledby="reader-label"]');
           const primary=document.createElement('button');primary.className='primary';section.append(primary);
@@ -329,7 +335,7 @@ export async function testConsoleLayout(browser,url){
           };
           primary.remove();return matches;
         });
-        assert.deepEqual(styled,{card:true,fields:true,action:true,fits:true},'Translation uses the Console design system');
+        assert.deepEqual(styled,{card:true,fields:true,action:true,fits:true},'AI model uses the Console design system');
         if(width===1440)await page.screenshot({path:'artifacts/orna-reader-translation-'+theme+'.png',fullPage:true});
         const initialHeight=second.height;
         const menu=await openPicker(model);

@@ -56,13 +56,18 @@
         </section>
         <p id="reader-message" role="status" aria-live="polite">Loading settings…</p>
         <button id="reader-retry" class="secondary" type="button" hidden>Retry</button>
-        <section id="translation-config" class="settings-card translation-config" aria-labelledby="translation-title">
-          <div class="translation-heading">
-            <span class="pdf-setting-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h12M9 3v2m4 0c-1.3 5-4.2 8.6-9 11m2-8c1.2 2.6 3 4.7 5.5 6.2M12 21l4.5-11L21 21m-7.2-4.5h5.4"/></svg></span>
-            <h2 id="translation-title">Translation</h2>
-            <button type="button" class="reader-info" id="translation-info" aria-label="About translation" popovertarget="translation-hint" aria-expanded="false" aria-controls="translation-hint"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6" stroke-linecap="round"/><circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none"/></svg></button>
+        <section id="ai-model" class="settings-card ai-model" aria-labelledby="ai-model-title" aria-describedby="ai-model-usage">
+          <div class="ai-model-heading" id="translation-config">
+            <span class="pdf-setting-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4c1 6 3 8 8 9-5 1-7 3-8 9-1-6-3-8-8-9 5-1 7-3 8-9ZM19 2v6m-3-3h6"/></svg></span>
+            <div class="pdf-setting-copy">
+              <div class="reader-setting-title">
+                <h2 id="ai-model-title">AI model</h2>
+                <button type="button" class="reader-info" id="ai-model-info" aria-label="About the AI model" popovertarget="ai-model-hint" aria-expanded="false" aria-controls="ai-model-hint"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6" stroke-linecap="round"/><circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none"/></svg></button>
+              </div>
+              <small id="ai-model-usage">Translation and AI Chat use the same model and API key.</small>
+            </div>
           </div>
-          <div id="translation-hint" class="reader-hint" popover="auto" role="note">Selected text goes directly to your provider. Its API rates apply.</div>
+          <div id="ai-model-hint" class="reader-hint" popover="auto" role="note">Translation sends selected text to your provider. Starting AI Chat shares PDF excerpts and a source link when available. Messages go directly to your provider. API charges may apply.</div>
           <form id="translation-form" hidden>
             <div class="translation-picker">
               <label id="translation-provider-label" for="translation-provider">Provider</label>
