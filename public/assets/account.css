@@ -250,7 +250,7 @@
 .clear-progress p{margin:5px 0}
 #clear-verify-message[data-tone="error"]{color:var(--error)}
 
-/* Reader preference is independent of Cloud Sync. */
+/* Reader AI model information popover. */
 .reader-setting-title{display:flex;align-items:center;gap:6px}
 .reader-info{display:inline-grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:var(--accent-soft);color:var(--accent);cursor:pointer}
 .reader-info:hover,.reader-info[aria-expanded=true]{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent)}

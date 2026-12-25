@@ -222,10 +222,7 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
 
     assert.ok(Number.isSafeInteger(apiSaved.updated_at));
     const {capabilities,...webSaved}=await (await request(webSettings,undefined,{cookie})).json();
-    const {entitlement_limits,reader_enabled,reader_preference_updated_at,reader_entitled_until,...pluginSaved}=apiSaved;
-    assert.equal(reader_enabled,true);
-    assert.equal(reader_preference_updated_at,null);
-    assert.equal(reader_entitled_until,Number.MAX_SAFE_INTEGER);
+    const {entitlement_limits,...pluginSaved}=apiSaved;
     assert.deepEqual(webSaved,pluginSaved);
     assert.equal(capabilities.local_pdf_storage,true);
     assert.equal(entitlement_limits.storage_bytes,100_000_000_000);

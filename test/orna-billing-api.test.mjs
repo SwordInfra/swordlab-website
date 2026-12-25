@@ -19,7 +19,7 @@ test('authenticated billing API isolates accounts, validates migration and alway
       const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for (const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean)) await db.prepare(stmt).run();
     };
-    for (const file of ['0001_auth.sql','0002_extension.sql','0004_orna_settings.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0045_orna_pdf_provider_settings.sql','0043_orna_reader_preference.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0021_orna_cloud_retention.sql','0034_orna_cloud_datasets.sql','0035_orna_retention_deadline.sql','0023_orna_paddle_live_management.sql','0025_orna_admin_grants.sql','0029_orna_online_leases.sql','0008_orna_pdf_objects.sql','0028_orna_pdf_upload_reservations.sql','0042_orna_cloud_reset.sql','0052_orna_account_reading_reset.sql']) await migrate(file);
+    for (const file of ['0001_auth.sql','0002_extension.sql','0004_orna_settings.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0045_orna_pdf_provider_settings.sql','0012_orna_device_sessions.sql','0013_orna_billing.sql','0014_orna_payment_reconciliation.sql','0021_orna_cloud_retention.sql','0034_orna_cloud_datasets.sql','0035_orna_retention_deadline.sql','0023_orna_paddle_live_management.sql','0025_orna_admin_grants.sql','0029_orna_online_leases.sql','0008_orna_pdf_objects.sql','0028_orna_pdf_upload_reservations.sql','0042_orna_cloud_reset.sql','0052_orna_account_reading_reset.sql']) await migrate(file);
     const now=Date.now(), expires=new Date(now+3600000).toISOString(), env={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:'a'.repeat(32),BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()};
     for (const user of ['a','b']) {
       await db.prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)').bind(user,user,user+'@example.test',expires,expires).run();
@@ -28,16 +28,8 @@ test('authenticated billing API isolates accounts, validates migration and alway
     }
     await db.prepare("INSERT INTO orna_settings (user_id,sync_mode,updated_at,sync_local_pdfs,store_online_pdfs) VALUES ('a','orna_cloud',?,1,1)").bind(now).run();
     const fetch=(path,user='a',method='GET',host=origin)=>worker.fetch(request(path,user?user.repeat(43):null,method,host),env,{});
-    // A disabled preference from an older Edge client must have no effect.
-    await db.prepare("INSERT INTO orna_reader_preferences VALUES ('a',0,42)").run();
     const unentitled=await (await fetch('/api/orna/v1/settings')).json();
-    assert.equal(unentitled.reader_enabled,true);
-    assert.equal(unentitled.reader_preference_updated_at,null);
-    const retired=await worker.fetch(new Request(origin+'/api/orna/v1/settings',{method:'POST',
-      headers:{authorization:'Bearer '+'a'.repeat(43),'Content-Type':'application/json'},
-      body:JSON.stringify({reader_enabled:false,expected_reader_updated_at:42})}),env,{});
-    assert.equal(retired.status,400);
-    assert.equal((await db.prepare("SELECT updated_at FROM orna_reader_preferences WHERE user_id='a'").first()).updated_at,42);
+    assert.ok(!Object.keys(unentitled).some(key=>key.startsWith('reader_')));
     assert.equal(unentitled.sync_mode,'off');
     assert.equal(unentitled.sync_local_pdfs,false);
     assert.deepEqual(unentitled.entitlement_limits,{synced_records:0,storage_bytes:0});
@@ -64,9 +56,6 @@ test('authenticated billing API isolates accounts, validates migration and alway
     assert.equal(plusSettingsResponse.status,200,await plusSettingsResponse.clone().text());
     const plusSettings=await plusSettingsResponse.json();
     assert.equal(plusSettings.local_pdf_progress_sync,true);
-    assert.equal(plusSettings.reader_enabled,true);
-    assert.equal(plusSettings.reader_entitled_until,Number.MAX_SAFE_INTEGER);
-    assert.equal(plusSettings.reader_preference_updated_at,null);
     assert.equal(plusSettings.sync_local_pdfs,false);
     assert.deepEqual(plusSettings.entitlement_limits,{synced_records:1000,storage_bytes:20_000_000_000});
     assert.deepEqual(plusSettings.providers.filter(p=>p.available).map(p=>p.mode),['off','orna_cloud']);
@@ -75,12 +64,10 @@ test('authenticated billing API isolates accounts, validates migration and alway
     const upgraded=await (await fetch('/api/orna/v1/settings')).json();
     assert.equal(upgraded.updated_at,plusSettings.updated_at,'entitlements are independent of preference CAS');
     assert.equal(upgraded.sync_local_pdfs,true);
-    assert.equal(upgraded.reader_enabled,true);
     assert.deepEqual(upgraded.entitlement_limits,{synced_records:null,storage_bytes:100_000_000_000});
     await db.prepare("UPDATE orna_subscriptions SET status='canceled' WHERE user_id='a'").run();
     const free=await (await fetch('/api/orna/v1/settings')).json();
     assert.equal(free.sync_mode,'off');
-    assert.equal(free.reader_entitled_until,Number.MAX_SAFE_INTEGER);
     assert.deepEqual(free.entitlement_limits,{synced_records:0,storage_bytes:0});
     await db.prepare("UPDATE orna_subscriptions SET plan='plus',status='active' WHERE user_id='a'").run();
     await db.prepare("INSERT INTO orna_settings(user_id,sync_mode,updated_at) VALUES ('b','orna_cloud',?)").bind(now).run();

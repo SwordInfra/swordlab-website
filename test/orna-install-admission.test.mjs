@@ -14,7 +14,7 @@ test('initial installation requires verified membership after durable cutover; n
  const originalFetch=globalThis.fetch;
  try{
   const db=await mf.getD1Database('AUTH_DB'),messages=[],tasks=[],objects=[];
-  for(const file of ['0001_auth.sql','0004_orna_settings.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0045_orna_pdf_provider_settings.sql','0043_orna_reader_preference.sql','0013_orna_billing.sql','0021_orna_cloud_retention.sql','0034_orna_cloud_datasets.sql','0025_orna_admin_grants.sql','0031_orna_automatic_trial.sql','0035_orna_retention_deadline.sql','0036_orna_trial_retention_deadline.sql','0037_orna_disable_retention_scheduling.sql','0038_account_waitlist.sql','0039_orna_memberships.sql','0040_orna_product_waitlist.sql']){
+  for(const file of ['0001_auth.sql','0004_orna_settings.sql','0006_orna_pdf_storage.sql','0007_orna_online_pdf_preference.sql','0045_orna_pdf_provider_settings.sql','0013_orna_billing.sql','0021_orna_cloud_retention.sql','0034_orna_cloud_datasets.sql','0025_orna_admin_grants.sql','0031_orna_automatic_trial.sql','0035_orna_retention_deadline.sql','0036_orna_trial_retention_deadline.sql','0037_orna_disable_retention_scheduling.sql','0038_account_waitlist.sql','0039_orna_memberships.sql','0040_orna_product_waitlist.sql']){
    const sql=(await readFile(new URL('../migrations/auth/'+file,import.meta.url),'utf8')).replace(/^--.*$/gm,'');
    for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
   }
@@ -80,13 +80,7 @@ test('initial installation requires verified membership after durable cutover; n
   assert.equal(settings.status,200,await settings.clone().text());
   const before=await settings.json();
   assert.equal(before.sync_mode,'off');
-  for(const key of ['reader_enabled','reader_preference_updated_at','reader_entitled_until'])assert.ok(!Object.hasOwn(before,key));
-  for(const input of [{reader_enabled:true,expected_reader_updated_at:null},{reader_enabled:false,sync_mode:'orna_cloud'}]){
-    const stale=await worker.fetch(new Request(origin+settingsPath,{method:'POST',headers:{cookie:next.cookie,origin,'Content-Type':'application/json'},body:JSON.stringify(input)}),env,ctx);
-    assert.equal(stale.status,400);
-  }
-  assert.equal(await db.prepare('SELECT enabled FROM orna_reader_preferences WHERE user_id=?').bind(next.id).first(),null);
-  assert.deepEqual(await (await req(settingsPath,next.cookie)).json(),before);
+  assert.ok(!Object.keys(before).some(key=>key.startsWith('reader_')));
   // Existing active Pro trial and an independent Plus grant are eligible.
   const now=Date.now();
   await db.prepare('INSERT OR REPLACE INTO orna_trials(user_id,started_at,ends_at) VALUES (?,?,?)').bind(old.id,now-1000,now-1000+7*86400000).run();

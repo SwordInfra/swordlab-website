@@ -65,15 +65,13 @@ async function settingsRequest(request,env,userId,requireVersion=false){
   const access=await cloudAccess(env.AUTH_DB,userId);
   const allowed=capabilities.cloud_sync&&access.allowed;
   const canStart=allowed;
-  // Older extensions check both a preference and an entitlement before opening Reader.
   const view=(settings,current=access)=>({...settings,...(reset?.version?{reading_reset:reset}:{}),
     providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||capabilities.cloud_sync&&current.allowed)})),
     pdf_storage_providers:settings.pdf_storage_providers.map(provider=>({...provider,implemented:provider.available,available:provider.available&&capabilities.cloud_sync&&current.allowed&&(provider.provider==='orna_cloud'||billing.effective_plan==='pro')})),
     sync_mode:current.allowed?settings.sync_mode:'off',
     store_online_pdfs:current.allowed&&settings.store_online_pdfs&&capabilities.online_pdf_storage,
     sync_local_pdfs:current.allowed&&settings.sync_local_pdfs&&capabilities.local_pdf_storage,
-    ...(!requireVersion?{capabilities}:{reader_enabled:true,reader_preference_updated_at:null,reader_entitled_until:Number.MAX_SAFE_INTEGER,
-      entitlement_limits:{synced_records:entitlement.limits.synced_records,storage_bytes:entitlement.limits.storage_bytes}}),
+    ...(!requireVersion?{capabilities}:{entitlement_limits:{synced_records:entitlement.limits.synced_records,storage_bytes:entitlement.limits.storage_bytes}}),
     local_pdf_progress_sync:current.allowed&&settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync});
   if(request.method==='GET')return json(view(await getSettings(env.AUTH_DB,userId)));
   let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}

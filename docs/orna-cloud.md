@@ -156,9 +156,3 @@ existing progress operations and keys unchanged.
 Orna Reader is available on every plan and runs independently of Cloud Sync.
 The Console Reader page manages the model used for translation and AI Chat.
 It does not request or update Cloud Sync settings.
-
-For older extensions, the authenticated extension settings response includes
-`reader_enabled: true`, `reader_preference_updated_at: null`, and
-`reader_entitled_until: Number.MAX_SAFE_INTEGER`. The Console settings API
-omits these fields. Both endpoints reject preference writes. The Worker no
-longer queries the old preference table. Migration 0043 and its data remain intact.

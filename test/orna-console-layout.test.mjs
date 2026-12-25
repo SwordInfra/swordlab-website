@@ -76,5 +76,5 @@ test('Reader settings keep the AI model and omit browser-specific preferences',a
   const css=await read('public/assets/account.css');
   assert.match(css,/\.reader-info\{[^}]*width:28px[^}]*height:28px[^}]*color:var\(--accent\)/);
   const js=await read('public/assets/orna-translation-settings.js');
-  assert.doesNotMatch(js,/reader_entitled_until|reader_enabled|\/api\/products\/orna\/settings/);
+  assert.doesNotMatch(js,/\/api\/products\/orna\/settings/);
 });
