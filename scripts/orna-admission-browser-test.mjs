@@ -110,10 +110,10 @@ export async function testOrnaAdmission(browser,url){
      user={id:'reader',name:'Reader',email,emailVerified:true};
      return r.fulfill({json:{user}});
     });
-    await page.route('**/api/products/orna/settings',r=>{
+    await page.route('**/api/products/orna/translation/config',r=>{
      if(!user)return r.fulfill({status:401,json:{error:'sign_in_required'}});
      if(state!=='activated')return r.fulfill({status:403,json:{error:'orna_activation_required'}});
-     return r.fulfill({json:{reader_enabled:true,reader_preference_updated_at:1}});
+     return r.fulfill({json:{configured:false}});
     });
     await page.goto(url+'/console/orna/reading/');
     await page.locator('#account-form').waitFor();
@@ -125,7 +125,7 @@ export async function testOrnaAdmission(browser,url){
     assert.equal(page.url(),url+'/products/orna/activate/?continue=reading');
     await page.locator('#admission-activate').click();
     await page.locator('#admission-manage').click();
-    await page.locator('#reader-enabled:checked').waitFor({state:'attached'});
+    await page.locator('#translation-form').waitFor();
     assert.equal(page.url(),url+'/console/orna/reading/');
     await page.goto(url+'/products/orna/activate/?continue=reading%2Fother');
     await page.locator('[data-state="activated"]').waitFor();

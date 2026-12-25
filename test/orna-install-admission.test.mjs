@@ -79,13 +79,14 @@ test('initial installation requires verified membership after durable cutover; n
   const settings=await req(settingsPath,next.cookie);
   assert.equal(settings.status,200,await settings.clone().text());
   const before=await settings.json();
-  assert.equal(before.reader_enabled,false);assert.equal(before.sync_mode,'off');
-  const save=async (enabled,version)=>worker.fetch(new Request(origin+settingsPath,{method:'POST',headers:{cookie:next.cookie,origin,'Content-Type':'application/json'},body:JSON.stringify({reader_enabled:enabled,expected_reader_updated_at:version})}),env,ctx);
-  const enabled=await save(true,null);
-  assert.equal(enabled.status,200,await enabled.clone().text());
-  const preference=await enabled.json();assert.equal(preference.reader_enabled,true);assert.equal(preference.sync_mode,'off');
-  assert.equal((await save(false,null)).status,409);
-  assert.equal((await (await save(false,preference.reader_preference_updated_at)).json()).reader_enabled,false);
+  assert.equal(before.sync_mode,'off');
+  for(const key of ['reader_enabled','reader_preference_updated_at','reader_entitled_until'])assert.ok(!Object.hasOwn(before,key));
+  for(const input of [{reader_enabled:true,expected_reader_updated_at:null},{reader_enabled:false,sync_mode:'orna_cloud'}]){
+    const stale=await worker.fetch(new Request(origin+settingsPath,{method:'POST',headers:{cookie:next.cookie,origin,'Content-Type':'application/json'},body:JSON.stringify(input)}),env,ctx);
+    assert.equal(stale.status,400);
+  }
+  assert.equal(await db.prepare('SELECT enabled FROM orna_reader_preferences WHERE user_id=?').bind(next.id).first(),null);
+  assert.deepEqual(await (await req(settingsPath,next.cookie)).json(),before);
   // Existing active Pro trial and an independent Plus grant are eligible.
   const now=Date.now();
   await db.prepare('INSERT OR REPLACE INTO orna_trials(user_id,started_at,ends_at) VALUES (?,?,?)').bind(old.id,now-1000,now-1000+7*86400000).run();

@@ -107,3 +107,17 @@ test('the guide and privacy policy explain the scope of Reading Activity',async(
     assert.match(html,/regardless of subscription or Cloud Sync settings/);
   }
 });
+
+test('Orna Reader opens browser PDFs without automatically adding unsaved files',async()=>{
+  const obsolete=/browser’s own PDF reader|native PDF reader|In Edge,|only applies to Edge|PDFs opened through Orna|pdfSQLite|About Orna Reader/i;
+  for(const file of ['index.html','products/orna/index.html','products/orna/documentation/index.html','privacy/index.html','privacy/en/index.html','assets/site-i18n-catalog.js']){
+    const html=await read(file);
+    assert.doesNotMatch(html,obsolete,file);
+    assert.match(html,/Orna Reader/,file);
+  }
+  const guide=await read('products/orna/documentation/index.html');
+  assert.match(guide,/PDFs open automatically in Orna Reader/);
+  assert.match(guide,/embedded.*downloads/i);
+  const privacy=await read('privacy/en/index.html');
+  assert.match(privacy,/unsaved PDF.*locally.*library.*upload/i);
+});

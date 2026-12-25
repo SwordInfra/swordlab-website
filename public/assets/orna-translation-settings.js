@@ -5,6 +5,25 @@ const key=$('translation-key'),toggle=$('translation-key-toggle');
 const message=$('translation-message'),retry=$('translation-retry'),remove=$('translation-remove');
 const path='/api/products/orna/translation/config';
 
+// A non-modal, top-layer popover with native click-away and Escape dismissal.
+function bindInfo(info){
+  const hint=document.getElementById(info.getAttribute('popovertarget'));
+  function positionHint(){
+    if(!hint.matches(':popover-open'))return;
+    const anchor=info.getBoundingClientRect(),gap=8,margin=12;
+    const width=hint.offsetWidth,height=hint.offsetHeight;
+    hint.style.left=Math.max(margin,Math.min(anchor.left+(anchor.width-width)/2,window.innerWidth-width-margin))+'px';
+    hint.style.top=Math.max(margin,anchor.bottom+gap+height<=window.innerHeight-margin?anchor.bottom+gap:anchor.top-height-gap)+'px';
+  }
+  hint.addEventListener('toggle',event=>{
+    info.setAttribute('aria-expanded',String(event.newState==='open'));
+    positionHint();
+  });
+  window.addEventListener('resize',positionHint);
+  window.addEventListener('scroll',positionHint,{passive:true,capture:true});
+}
+bindInfo($('ai-model-info'));
+
 // The current API has one implicit provider. Keep display names, wire IDs
 // and legacy aliases out of the form and preserve existing model IDs.
 const providers=[{

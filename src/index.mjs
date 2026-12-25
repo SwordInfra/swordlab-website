@@ -17,7 +17,6 @@ import {liveRetainInitialization,liveConfiguration} from './products/orna/paddle
 import {monitorLivePayments} from './products/orna/payment-alerts.mjs';
 import {liveBillingAsset,getBillingUsage,getCloudUsage} from './products/orna/live-billing-ui.mjs';
 import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
-import {getReaderPreference,setReaderPreference,validReaderPreference} from './products/orna/reader-preference.mjs';
 import {readingActivityRequest} from './products/orna/reading-activity.mjs';
 import {translationConfigRequest} from './products/orna/translation-config.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
@@ -61,29 +60,23 @@ async function readBody(request,maxBytes=16384) {
 async function settingsRequest(request,env,userId,requireVersion=false){
   const billing=await getEntitlements(env.AUTH_DB,userId);
   const entitlement=billing.entitlements;
-  let [reader,reset]=await Promise.all([getReaderPreference(env.AUTH_DB,userId),requireVersion?readingReset(env.AUTH_DB,userId):null]);
+  const reset=requireVersion?await readingReset(env.AUTH_DB,userId):null;
   const capabilities=entitlement?.capabilities;
   const access=await cloudAccess(env.AUTH_DB,userId);
   const allowed=capabilities.cloud_sync&&access.allowed;
   const canStart=allowed;
-  // Legacy clients interpret this timestamp as an entitlement. Reader is
-  // now available for every plan; new clients read only reader_enabled.
-  const view=(settings,current=access)=>({...settings,...reader,...(reset?.version?{reading_reset:reset}:{}),reader_entitled_until:Number.MAX_SAFE_INTEGER,
+  // Older extensions check both a preference and an entitlement before opening Reader.
+  const view=(settings,current=access)=>({...settings,...(reset?.version?{reading_reset:reset}:{}),
     providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||capabilities.cloud_sync&&current.allowed)})),
     pdf_storage_providers:settings.pdf_storage_providers.map(provider=>({...provider,implemented:provider.available,available:provider.available&&capabilities.cloud_sync&&current.allowed&&(provider.provider==='orna_cloud'||billing.effective_plan==='pro')})),
     sync_mode:current.allowed?settings.sync_mode:'off',
     store_online_pdfs:current.allowed&&settings.store_online_pdfs&&capabilities.online_pdf_storage,
     sync_local_pdfs:current.allowed&&settings.sync_local_pdfs&&capabilities.local_pdf_storage,
-    ...(!requireVersion?{capabilities}:{entitlement_limits:{synced_records:entitlement.limits.synced_records,storage_bytes:entitlement.limits.storage_bytes}}),
+    ...(!requireVersion?{capabilities}:{reader_enabled:true,reader_preference_updated_at:null,reader_entitled_until:Number.MAX_SAFE_INTEGER,
+      entitlement_limits:{synced_records:entitlement.limits.synced_records,storage_bytes:entitlement.limits.storage_bytes}}),
     local_pdf_progress_sync:current.allowed&&settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync});
   if(request.method==='GET')return json(view(await getSettings(env.AUTH_DB,userId)));
   let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-  if(Object.hasOwn(input,'reader_enabled')){
-    if(requireVersion||!validReaderPreference(input))return error(400,'invalid_reader_preference');
-    if(!await setReaderPreference(env.AUTH_DB,userId,input))return error(409,'reader_preference_changed');
-    reader=await getReaderPreference(env.AUTH_DB,userId);
-    return json(view(await getSettings(env.AUTH_DB,userId)));
-  }
   if(!(requireVersion?validVersionedSettings(input):validSettings(input)))return error(400,'invalid_sync_mode');
   if(input.sync_mode==='orna_cloud'&&!canStart)
     return error(403,'cloud_sync_not_entitled');

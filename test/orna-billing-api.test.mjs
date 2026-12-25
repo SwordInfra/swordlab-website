@@ -28,7 +28,16 @@ test('authenticated billing API isolates accounts, validates migration and alway
     }
     await db.prepare("INSERT INTO orna_settings (user_id,sync_mode,updated_at,sync_local_pdfs,store_online_pdfs) VALUES ('a','orna_cloud',?,1,1)").bind(now).run();
     const fetch=(path,user='a',method='GET',host=origin)=>worker.fetch(request(path,user?user.repeat(43):null,method,host),env,{});
+    // A disabled preference from an older Edge client must have no effect.
+    await db.prepare("INSERT INTO orna_reader_preferences VALUES ('a',0,42)").run();
     const unentitled=await (await fetch('/api/orna/v1/settings')).json();
+    assert.equal(unentitled.reader_enabled,true);
+    assert.equal(unentitled.reader_preference_updated_at,null);
+    const retired=await worker.fetch(new Request(origin+'/api/orna/v1/settings',{method:'POST',
+      headers:{authorization:'Bearer '+'a'.repeat(43),'Content-Type':'application/json'},
+      body:JSON.stringify({reader_enabled:false,expected_reader_updated_at:42})}),env,{});
+    assert.equal(retired.status,400);
+    assert.equal((await db.prepare("SELECT updated_at FROM orna_reader_preferences WHERE user_id='a'").first()).updated_at,42);
     assert.equal(unentitled.sync_mode,'off');
     assert.equal(unentitled.sync_local_pdfs,false);
     assert.deepEqual(unentitled.entitlement_limits,{synced_records:0,storage_bytes:0});
@@ -55,7 +64,7 @@ test('authenticated billing API isolates accounts, validates migration and alway
     assert.equal(plusSettingsResponse.status,200,await plusSettingsResponse.clone().text());
     const plusSettings=await plusSettingsResponse.json();
     assert.equal(plusSettings.local_pdf_progress_sync,true);
-    assert.equal(plusSettings.reader_enabled,false);
+    assert.equal(plusSettings.reader_enabled,true);
     assert.equal(plusSettings.reader_entitled_until,Number.MAX_SAFE_INTEGER);
     assert.equal(plusSettings.reader_preference_updated_at,null);
     assert.equal(plusSettings.sync_local_pdfs,false);
@@ -66,6 +75,7 @@ test('authenticated billing API isolates accounts, validates migration and alway
     const upgraded=await (await fetch('/api/orna/v1/settings')).json();
     assert.equal(upgraded.updated_at,plusSettings.updated_at,'entitlements are independent of preference CAS');
     assert.equal(upgraded.sync_local_pdfs,true);
+    assert.equal(upgraded.reader_enabled,true);
     assert.deepEqual(upgraded.entitlement_limits,{synced_records:null,storage_bytes:100_000_000_000});
     await db.prepare("UPDATE orna_subscriptions SET status='canceled' WHERE user_id='a'").run();
     const free=await (await fetch('/api/orna/v1/settings')).json();
