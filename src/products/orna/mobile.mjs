@@ -17,7 +17,9 @@ const leaseDenied=()=>error(409,'device_limit_reached');
 const unavailable=()=>error(409,'record_unavailable');
 const keyPattern=/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 const validKey=k=>typeof k==='string'&&keyPattern.test(k);
-const batchSize=20;
+// Leave headroom for D1's bind limit in the batched position lookup.
+const batchSize=80;
+const hintLimit=8;
 
 // Check live access on each operation. The effective plan includes active
 // subscriptions, trials and grants. Disabled sync must not look like an empty shelf.
@@ -27,7 +29,9 @@ async function permission(env,id,request){
   const reset=await readingAccess(db,id,request,false);
   if(reset.error)return error(409,reset.error);
   const row=await db.prepare(`SELECT (${effectivePlanSql}) AS plan,s.sync_mode,s.store_online_pdfs,
-    s.sync_local_pdfs,s.online_pdf_preference,c.consent_version FROM user u
+    s.sync_local_pdfs,s.online_pdf_preference,c.consent_version,c.sequence AS catalog_cursor,
+    coalesce(e.revision,0) AS shelf_version FROM user u
+    LEFT JOIN orna_export_state e ON e.user_id=u.id
     LEFT JOIN orna_settings s ON s.user_id=u.id
     LEFT JOIN orna_library_state c ON c.user_id=u.id WHERE u.id=? AND u.emailVerified=1`)
     .bind(id,Date.now(),id).first();
@@ -35,7 +39,8 @@ async function permission(env,id,request){
   if(!['plus','pro'].includes(row.plan))return error(403,'cloud_sync_not_entitled');
   if(row.sync_mode!=='orna_cloud')return error(409,'sync_mode_inactive');
   if(row.consent_version!==1)return error(403,'library_consent_required');
-  return {plan:row.plan,reset_version:reset.version,sync_local_pdfs:row.plan==='pro'&&row.sync_local_pdfs===1,
+  return {catalog_cursor:row.catalog_cursor,shelf_version:row.shelf_version,
+    plan:row.plan,reset_version:reset.version,sync_local_pdfs:row.plan==='pro'&&row.sync_local_pdfs===1,
     store_online_pdfs:row.store_online_pdfs===1,online_pdf_preference:row.online_pdf_preference};
 }
 
@@ -91,22 +96,51 @@ async function refresh(env,request,body,ip){
 const progressKey=(id,payload)=>digest(JSON.stringify(['orna-progress-v1',id,
   payload.source==='local_pdf'?'local:'+payload.local_id:payload.url]));
 
-async function catalog(db,id,version,key,after=0){
+async function catalog(db,id,version,key,after=0,ceiling=null){
+  const delta=ceiling!==null;
   const [rows]=await readingSnapshot(db,id,version,[db.prepare(`SELECT l.record_key AS key,l.payload,l.sequence,
     m.cover_key,m.page_count,p.object_id FROM orna_library l
     LEFT JOIN orna_pdf_metadata m ON m.user_id=l.user_id AND m.record_key=l.record_key
     LEFT JOIN orna_pdf_locations p ON p.user_id=l.user_id AND p.record_key=l.record_key AND p.provider='orna_cloud'
-    WHERE l.user_id=? AND ${key?'l.record_key=?':'l.sequence>?'}
-    AND json_extract(l.payload,'$.source') IN ('online_pdf','local_pdf')
-    ORDER BY l.sequence LIMIT ?`).bind(id,key??after,batchSize+1)]);
+    WHERE l.user_id=? AND ${key?'l.record_key=?':delta?'l.sequence>? AND l.sequence<=?':'l.sequence>?'}
+    ${delta?'':"AND json_extract(l.payload,'$.source') IN ('online_pdf','local_pdf')"}
+    ORDER BY l.sequence LIMIT ?`).bind(id,key??after,...(delta?[ceiling]:[]),batchSize+1)]);
   return rows.results;
 }
 
 async function library(db,id,settings,params){
   const key=params.get('key'),raw=params.get('after')??'0',after=Number(raw);
   if(key!==null&&!validKey(key)||!/^\d+$/.test(raw)||!Number.isSafeInteger(after))return invalid();
-  const rows=await catalog(db,id,settings.reset_version,key,after);
-  const items=rows.slice(0,batchSize);
+  const since=params.get('since');
+  if(since!==null&&(key!==null||!params.has('after')||!/^\d+$/.test(since)||!Number.isSafeInteger(Number(since))))return invalid();
+  // Export revision advances on both catalog and progress writes. Sequence
+  // covers catalog rows only. A large or inconsistent gap restarts at zero.
+  const gap=settings.shelf_version-Number(since);
+  let delta=since!==null&&gap>=0&&gap<=batchSize&&after<=settings.catalog_cursor;
+  let rows=[],progress_hints=[];
+  if(delta&&gap){
+    rows=await catalog(db,id,settings.reset_version,null,after,settings.catalog_cursor);
+    const remaining=gap-rows.length;
+    delta=remaining>=0&&remaining<=hintLimit;
+    if(delta&&remaining){
+      // Hints are opaque account-scoped identifiers, never web positions or
+      // paths. Time only ranks candidates. Clients must account for the entire
+      // revision gap against their checkpoint or request a full snapshot.
+      const [latest,fence]=await readingSnapshot(db,id,settings.reset_version,[
+        db.prepare('SELECT record_key AS key,revision FROM orna_progress WHERE user_id=? ORDER BY updated_at DESC LIMIT ?')
+          .bind(id,remaining),
+        db.prepare('SELECT revision FROM orna_export_state WHERE user_id=?').bind(id)
+      ]);
+      // A concurrent write must not stand in for an earlier missing change.
+      delta=fence.results[0]?.revision===settings.shelf_version;
+      if(delta)progress_hints=latest.results;
+    }
+  }
+  const cursor=since!==null&&!delta?0:after;
+  if(!delta)rows=await catalog(db,id,settings.reset_version,key,cursor);
+  const page=rows.slice(0,batchSize);
+  const items=delta?page.filter(r=>['online_pdf','local_pdf'].includes(JSON.parse(r.payload)?.source)):page;
+  const removed_keys=delta?page.filter(r=>r.payload===null).map(r=>r.key):[];
   const keys=await Promise.all(items.map(row=>progressKey(id,JSON.parse(row.payload))));
   const progress=new Map();
   if(keys.length){
@@ -115,14 +149,18 @@ async function library(db,id,settings,params){
     ).bind(id,...keys)]);
     for(const record of result.results)progress.set(record.record_key,record);
   }
-  const records=items.map((item,i)=>{
+  const records=await Promise.all(items.map(async(item,i)=>{
     const {source,url,title,created_at}=JSON.parse(item.payload),pos=progress.get(keys[i]);
     const online=source==='online_pdf';
-    return {key:item.key,title,created_at,source,url:online?url:null,page_count:item.page_count,
-      cover:!!item.cover_key,stored:!!item.object_id&&(online?settings.store_online_pdfs:settings.sync_local_pdfs),
+    const stored=!!item.object_id&&(online?settings.store_online_pdfs:settings.sync_local_pdfs);
+    return {key:item.key,progress_key:keys[i],title,created_at,source,url:online?url:null,page_count:item.page_count,
+      cover:!!item.cover_key,stored,
+      cover_version:item.cover_key?await digest(item.cover_key):null,
+      file_version:stored?await digest(item.object_id):null,
       page:pos?.page??null,operation_at:pos?.operation_at??null,revision:pos?.revision??0};
-  });
-  return json({...settings,records,next_cursor:items.at(-1)?.sequence??after,has_more:rows.length>batchSize});
+  }));
+  return json({...settings,records,delta,removed_keys,progress_hints,catalog_changes:delta?page.length:0,
+    next_cursor:page.at(-1)?.sequence??cursor,has_more:rows.length>batchSize});
 }
 
 // A record may be removed and recreated under the same key while R2 is

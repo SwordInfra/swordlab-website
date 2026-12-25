@@ -12,7 +12,7 @@ test('mobile Reader uses real verified login, restricted leases and the shared P
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},r2Buckets:['ORNA_STORAGE'],compatibilityDate:'2026-10-26'}));
   try{
     const db=await mf.getD1Database('AUTH_DB'),bucket=await mf.getR2Bucket('ORNA_STORAGE');
-    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0043_orna_reader_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0045_orna_pdf_provider_settings','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0021_orna_cloud_retention','0034_orna_cloud_datasets','0035_orna_retention_deadline','0023_orna_paddle_live_management','0025_orna_admin_grants','0028_orna_pdf_upload_reservations','0029_orna_online_leases','0042_orna_cloud_reset','0052_orna_account_reading_reset','0031_orna_automatic_trial','0039_orna_memberships']){
+    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0043_orna_reader_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0045_orna_pdf_provider_settings','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0021_orna_cloud_retention','0034_orna_cloud_datasets','0035_orna_retention_deadline','0023_orna_paddle_live_management','0025_orna_admin_grants','0028_orna_pdf_upload_reservations','0029_orna_online_leases','0042_orna_cloud_reset','0052_orna_account_reading_reset','0031_orna_automatic_trial','0039_orna_memberships','0041_orna_cloud_export']){
       const sql=(await readFile(new URL('../migrations/auth/'+name+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
       for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
     }
@@ -67,6 +67,19 @@ test('mobile Reader uses real verified login, restricted leases and the shared P
     assert.equal(shelf.records.length,2);
     assert.equal(JSON.stringify(shelf).includes('file:///'),false);
     assert.equal(shelf.records[0].revision,0);
+    const beat=()=>acceptedRequest('mobile/heartbeat');
+    const acceptedRequest=async path=>accepted(await request(path,access));
+    const diff=base=>acceptedRequest('mobile/library?after='+base.catalog_cursor+'&since='+base.shelf_version);
+    assert.ok(shelf.shelf_version>0);
+    assert.ok(shelf.catalog_cursor>shelf.next_cursor); // trailing web record
+    assert.equal((await beat()).shelf_version,shelf.shelf_version);
+    const unchanged=await diff(shelf);
+    assert.equal(unchanged.delta,true);
+    assert.deepEqual(unchanged.records,[]);
+    assert.deepEqual(unchanged.progress_hints,[]);
+    assert.equal((await request('mobile/library?since=-1&after=1',access)).status,400);
+    assert.equal((await request('mobile/library?since=1&key='+changes[1].key,access)).status,400);
+    assert.equal((await diff({...shelf,shelf_version:999})).records.length,2);
     const headers={'X-Orna-Reset-Version':'0','X-Orna-Record-Created-At':'100'};
     const pdf='mobile/pdf/'+changes[0].key+'/content';
     await reason(await request(pdf,access,null,headers),'pdf_storage_not_entitled');
@@ -77,6 +90,10 @@ test('mobile Reader uses real verified login, restricted leases and the shared P
     const jpeg=Buffer.from([255,216,255,224,0,4,255,217]);
     await accepted(await request('pdf-metadata/'+key,desktop,{page_count:100,cover:jpeg.toString('base64')}));
     assert.equal((await lookup(key)).records[0].cover,true);
+    const updated=await diff(shelf);
+    assert.deepEqual(updated.records.map(r=>r.key),[key]);
+    assert.equal(updated.records[0].cover_version.length,43);
+    assert.deepEqual(updated.removed_keys,[]);
     const coverPath='mobile/pdf/'+key+'/cover';
     assert.deepEqual(Buffer.from(await (await request(coverPath,access,null,headers)).arrayBuffer()),jpeg);
     await reason(await request(coverPath,access,null,{...headers,'X-Orna-Record-Created-At':'101'}),'record_unavailable');
@@ -84,6 +101,11 @@ test('mobile Reader uses real verified login, restricted leases and the shared P
     const send=change=>request('mobile/progress',access,change,headers);
     assert.equal((await accepted(await send(push))).status,'applied');
     assert.equal((await accepted(await send(push))).record.revision,1);
+    const flipped=await diff(updated);
+    assert.equal(flipped.delta,true);
+    assert.deepEqual(flipped.progress_hints,[{key:updated.records[0].progress_key,revision:1}]);
+    assert.deepEqual(flipped.records,[]);
+    assert.equal(flipped.shelf_version,updated.shelf_version+1);
     const desktopProgress=await accepted(await request('progress/pull',desktop,{keys:[hash(['orna-progress-v1','a',changes[1].payload.url])]}));
     assert.equal(desktopProgress.records[0].page,42);
     assert.equal((await accepted(await send({...push,page:1,mutation_id:crypto.randomUUID()}))).status,'conflict');
@@ -93,15 +115,25 @@ test('mobile Reader uses real verified login, restricted leases and the shared P
     assert.equal((await accepted(await send(newer))).record.page,18);
     assert.equal((await lookup(key)).records[0].page,18);
     await reason(await request('mobile/progress',access,push,{'X-Orna-Reset-Version':'3'}),'reading_reset_required');
-    await run("UPDATE orna_library SET payload=NULL WHERE record_key=?",key);
+    const beforeDelete=await beat();
+    await run("UPDATE orna_library_state SET sequence=sequence+1 WHERE user_id='a'");
+    await run("UPDATE orna_library SET payload=NULL,sequence=(SELECT sequence FROM orna_library_state WHERE user_id='a') WHERE record_key=?",key);
+    assert.deepEqual((await diff(beforeDelete)).removed_keys,[key]);
     await reason(await send(push),'record_unavailable');
     await run('UPDATE orna_library SET payload=? WHERE record_key=?',JSON.stringify({...changes[1].payload,created_at:500}),key);
     await reason(await send(newer),'record_unavailable');
     await run("UPDATE orna_subscriptions SET plan='pro'");
+    const preUpload=await beat();
     const archive=await worker.fetch(new Request('https://swordlab.dev/api/orna/v1/pdf/'+changes[0].key,{
       method:'PUT',headers:{authorization:'Bearer '+desktop,'content-type':'application/pdf'},body:'%PDF-1.7 test'}),env,{});
     assert.equal(archive.status,200,await archive.text());
     assert.equal(await (await request(pdf,access,null,headers)).text(),'%PDF-1.7 test');
+    const stored=await diff(preUpload);
+    assert.equal(stored.delta,true);
+    assert.equal(stored.records.length,1);
+    assert.equal(stored.records[0].stored,true);
+    assert.equal(stored.records[0].file_version.length,43);
+    assert.equal((await lookup(changes[0].key)).records[0].revision,0);
     // Replacing a PDF while the bucket read is in flight must not return
     // content from a different generation to a stale catalog view.
     const localPayload=changes[0].payload;

@@ -128,7 +128,16 @@ async function commitObject(db,provider,user,key,row,candidate,size,resetVersion
         OR EXISTS (SELECT 1 FROM orna_pdf_storage WHERE user_id=? AND record_key=? AND object_key=?))
       ON CONFLICT(user_id,record_key) DO UPDATE SET object_key=excluded.object_key,filename=excluded.filename
       WHERE orna_pdf_storage.object_key=?`).bind(user,key,candidate,row.desired,user,key,generation,row.revision,row.mutation_id,generation,row.settings_version,Number(rename),...entitlementArgs,...gate.args,...capacity.args,candidate,user,key,now-STALE,row.object_key??null,user,key,user,key,row.object_key??null,row.object_key??null),
-    db.prepare('UPDATE orna_pdf_objects SET committed=1,size_bytes=? WHERE object_key=? AND EXISTS (SELECT 1 FROM orna_pdf_storage WHERE object_key=?)').bind(size,candidate,candidate)
+    db.prepare('UPDATE orna_pdf_objects SET committed=1,size_bytes=? WHERE object_key=? AND EXISTS (SELECT 1 FROM orna_pdf_storage WHERE object_key=?)').bind(size,candidate,candidate),
+    // Publish the immutable file pointer like metadata. Do not alter catalog
+    // CAS revision or publish a rejected upload. All steps share one batch.
+    db.prepare(`UPDATE orna_library_state SET sequence=sequence+1 WHERE user_id=?
+      AND EXISTS (SELECT 1 FROM orna_pdf_storage WHERE user_id=? AND record_key=? AND object_key=?)`)
+      .bind(user,user,key,candidate),
+    db.prepare(`UPDATE orna_library SET sequence=(SELECT sequence FROM orna_library_state WHERE user_id=?)
+      WHERE user_id=? AND record_key=?
+      AND EXISTS (SELECT 1 FROM orna_pdf_storage WHERE user_id=? AND record_key=? AND object_key=?)`)
+      .bind(user,user,key,user,key,candidate)
   ]);
   if(write.meta.changes!==1){await removeObject(db,provider,candidate);return checked.results[0]?.allowed===0?'quota':false;}
   if(row.object_key)await removeObject(db,provider,row.object_key).catch(()=>{});
