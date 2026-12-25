@@ -37,7 +37,6 @@ See the [security policy](SECURITY.md) for private vulnerability reporting and t
 
 The current implementation contains the public website, product navigation, Orna landing page and its localized privacy policy. Shared account authentication is implemented with Better Auth and a dedicated D1 schema. Production account bindings are declared in Wrangler; independent Worker secrets must be configured before account services are available. Orna Cloud record and progress sync and optional online PDF storage are available. See [shared account setup](docs/account.md).
 
-The Evernote mark used to illustrate the planned integration is the unmodified icon from the [official Evernote website](https://evernote.com/images/evernote-logo-icon.svg).
 
 The public [Orna Documentation](https://swordlab.dev/products/orna/documentation/) is a task-based user guide. Its illustrative UI figures use example records and the current extension interface; keep them and the capability descriptions aligned with released features.
 
