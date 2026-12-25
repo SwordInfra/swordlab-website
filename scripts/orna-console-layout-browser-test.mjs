@@ -5,7 +5,7 @@ import worker from '../src/index.mjs';
 
 export async function testConsoleLayout(browser,url){
   const page=await browser.newPage({locale:'zh-CN',viewport:{width:1440,height:900}});
-  let readerEnabled=false,readerVersion=null,translationModel=null;
+  let settingsRequests=0,translationModel=null;
   const translationWrites=[],reveals=[];
   let plan='plus',usageFailure=false,full=false,retained=true,above=false,onlineEnabled=false;
   const errors=[];
@@ -36,12 +36,8 @@ export async function testConsoleLayout(browser,url){
         return route.fulfill({json:translationModel?{configured:true,model:translationModel}:{configured:false}});
       }
       if(path.endsWith('/orna/settings')){
-        if(route.request().method()==='POST'){
-          const body=route.request().postDataJSON();
-          assert.deepEqual(body,{reader_enabled:!readerEnabled,expected_reader_updated_at:readerVersion});
-          readerEnabled=body.reader_enabled;readerVersion=Date.now();
-        }
-        return route.fulfill({json:{reader_enabled:readerEnabled,reader_preference_updated_at:readerVersion,reader_entitled_until:Number.MAX_SAFE_INTEGER,sync_mode:plan==='free'?'off':'orna_cloud',sync_local_pdfs:false,store_online_pdfs:onlineEnabled,online_pdf_preference:'source',updated_at:100,capabilities:capabilities(),providers:[{mode:'off',available:true},{mode:'orna_cloud',available:plan!=='free'}]}});
+        settingsRequests++;
+        return route.fulfill({json:{sync_mode:plan==='free'?'off':'orna_cloud',sync_local_pdfs:false,store_online_pdfs:onlineEnabled,online_pdf_preference:'source',updated_at:100,capabilities:capabilities(),providers:[{mode:'off',available:true},{mode:'orna_cloud',available:plan!=='free'}]}});
       }
       if(path.endsWith('/orna/devices')){
         if(route.request().method()==='POST'){
@@ -264,9 +260,11 @@ export async function testConsoleLayout(browser,url){
     assert.deepEqual(removed,['device-0']);assert.match(await page.locator('#device-count').innerText(),/1 \/ 10/);
     // Reader settings must not reuse the "Reading" record-status translation.
     plan='plus';
+    const syncRequests=settingsRequests;
     await page.setViewportSize({width:1440,height:900});
     await page.goto(url+'/console/orna/reading/');
-    await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
+    await page.locator('#translation-form').waitFor();
+    assert.equal(await page.locator('#reader-enabled,#reader-hint,#reader-info').count(),0);
     assert.equal(await page.locator('#reader-entitlement').count(),0,'Reader has no paid entitlement badge');
     const translation=page.locator('#ai-model');
     for(const fragment of ['translation-config','ai-model']){
@@ -310,16 +308,16 @@ export async function testConsoleLayout(browser,url){
       await page.waitForFunction(value=>document.documentElement.dataset.theme===value,theme);
       for(const width of [1440,390]){
         await page.setViewportSize({width,height:900});
-        const card=page.locator('.settings-card[aria-labelledby="reader-label"]'),info=page.locator('#reader-info'),hint=page.locator('#reader-hint');
+        const info=page.locator('#ai-model-info'),hint=page.locator('#ai-model-hint');
         assert.equal(await apiKey.inputValue(),'');
         assert.equal((await provider.innerText()).trim(),'DeepSeek');
         assert.equal((await model.innerText()).trim(),'Flash');
-        const before=await card.boundingBox();
-        const second=await translation.boundingBox();
-        assert.ok(second.y>=before.y+before.height-1,'AI model follows the Reader setting');
-        assert.ok(second.x>=0&&second.x+second.width<=width+1,'AI model card fits viewport');
+        const before=await translation.boundingBox();
+        assert.equal(await page.locator('.settings-card').count(),1);
+        assert.ok(before.x>=0&&before.x+before.width<=width+1,'AI model card fits viewport');
         const styled=await translation.evaluate((section)=>{
-          const reader=document.querySelector('.settings-card[aria-labelledby="reader-label"]');
+          const reference=document.createElement('section');reference.className='settings-card';reference.hidden=true;
+          section.after(reference);
           const primary=document.createElement('button');primary.className='primary';section.append(primary);
           const cardStyle=el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.borderColor,s.borderRadius]};
           const inputStyle=el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.borderRadius,s.color,s.height]};
@@ -327,17 +325,17 @@ export async function testConsoleLayout(browser,url){
           const save=section.querySelector('[type=submit]'),model=section.querySelector('#translation-model'),key=section.querySelector('#translation-key');
           const provider=section.querySelector('#translation-provider'),toggle=section.querySelector('#translation-key-toggle');
           const matches={
-            card:JSON.stringify(cardStyle(section))===JSON.stringify(cardStyle(reader)),
+            card:JSON.stringify(cardStyle(section))===JSON.stringify(cardStyle(reference)),
             fields:JSON.stringify(inputStyle(model))===JSON.stringify(inputStyle(provider))&&
               [model,provider].every(el=>el.matches('button[aria-haspopup=listbox]')&&parseFloat(getComputedStyle(el).borderRadius)>0),
             action:JSON.stringify(buttonStyle(save))===JSON.stringify(buttonStyle(primary)),
             fits:[provider,model,key,toggle,save].every(el=>{const box=el.getBoundingClientRect();return box.width>0&&box.left>=0&&box.right<=innerWidth+1;})
           };
-          primary.remove();return matches;
+          primary.remove();reference.remove();return matches;
         });
         assert.deepEqual(styled,{card:true,fields:true,action:true,fits:true},'AI model uses the Console design system');
         if(width===1440)await page.screenshot({path:'artifacts/orna-reader-translation-'+theme+'.png',fullPage:true});
-        const initialHeight=second.height;
+        const initialHeight=before.height;
         const menu=await openPicker(model);
         assert.equal((await translation.boundingBox()).height,initialHeight,'Model menu overlays the form without pushing controls down');
         assert.equal(await menu.locator('[aria-selected=true]').innerText(),'Flash');
@@ -358,41 +356,26 @@ export async function testConsoleLayout(browser,url){
         });
         assert.ok(iconStyle.width>=28&&iconStyle.height>=28&&iconStyle.icon>=20&&iconStyle.contrast>=3,JSON.stringify(iconStyle));
         await info.click();
-        await page.waitForFunction(()=>document.getElementById('reader-info').getAttribute('aria-expanded')==='true');
+        await page.waitForFunction(()=>document.getElementById('ai-model-info').getAttribute('aria-expanded')==='true');
         assert.ok(await hint.isVisible());
-        assert.deepEqual(await card.boundingBox(),before,'Popover must not shift layout');
+        assert.deepEqual(await translation.boundingBox(),before,'Popover must not shift layout');
         const box=await hint.boundingBox();
         assert.ok(box.x>=0&&box.x+box.width<=width+1&&box.y>=0&&box.y+box.height<=901,'Popover fits viewport');
         if(width===1440)await page.screenshot({path:'artifacts/orna-reader-info-'+theme+'.png',fullPage:true});
         await page.keyboard.press('Escape');
-        await page.waitForFunction(()=>!document.getElementById('reader-hint').matches(':popover-open'));
+        await page.waitForFunction(()=>!document.getElementById('ai-model-hint').matches(':popover-open'));
         await info.click();
         await page.locator('h1').click();
-        await page.waitForFunction(()=>!document.getElementById('reader-hint').matches(':popover-open'));
+        await page.waitForFunction(()=>!document.getElementById('ai-model-hint').matches(':popover-open'));
       }
     }
-    await page.locator('#reader-enabled').check();
-    await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
-    assert.equal(readerEnabled,true);
-    assert.equal(await page.locator('#reader-entitlement').count(),0,'Reader has no paid entitlement badge');
-    plan='pro';
-    await page.reload();
-    await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
-    assert.equal(await page.locator('#reader-entitlement').count(),0,'Reader has no paid entitlement badge');
-    plan='free';
-    await page.reload();
-    await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
-    assert.equal(await page.locator('#reader-entitlement').count(),0,'Free has no paid entitlement badge');
-    assert.ok(await page.locator('#reader-enabled').isChecked(),'downgrade preserves the saved preference');
-    await page.locator('#reader-enabled').uncheck();
-    await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
-    assert.equal(readerEnabled,false,'Free user can disable Edge Reader');
-    await page.locator('#reader-enabled').check();
-    await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
-    assert.equal(readerEnabled,true,'Free user can enable Edge Reader');
-    await page.reload();
-    await page.waitForFunction(()=>!document.getElementById('reader-enabled').disabled);
-    assert.ok(await page.locator('#reader-enabled').isChecked(),'Free preference survives reload');
+    for(const nextPlan of ['pro','free']){
+      plan=nextPlan;
+      await page.reload();
+      await translation.locator('#translation-form').waitFor();
+      assert.equal(await page.locator('#reader-enabled,#reader-entitlement').count(),0);
+    }
+    assert.equal(settingsRequests,syncRequests,'Reader needs only the model configuration endpoint');
     // Free users can configure BYOK, switch models without re-entering the key,
     // and remove it. Only an explicit reveal may retrieve a stored key.
     await page.locator('#translation-form').waitFor();
@@ -483,7 +466,7 @@ export async function testConsoleLayout(browser,url){
       await assertMasked(true);
     }
     translationModel=null;
-    // A response from the parallel translation card can arrive first.
+    // The model settings request handles both sign-in and activation.
     for(const [status,destination] of [[401,'/account/?product=orna&view=reading'],[403,'/products/orna/activate/?continue=reading']]){
       await page.route('**/api/products/orna/translation/config',r=>r.fulfill({status,json:{error:status===401?'sign_in_required':'orna_activation_required'}}));
       const target=page.waitForURL(url+destination,{timeout:6000});

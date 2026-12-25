@@ -5,7 +5,7 @@
   <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
   <title>Orna Reader — SwordLab</title><link rel="icon" href="/assets/orna.png">
   <script src="/assets/site-i18n-catalog.js"></script><script src="/assets/site-i18n.js"></script><script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css">
-  <link rel="stylesheet" href="/assets/account.css"><link rel="stylesheet" href="/assets/orna-billing.css"><script type="module" src="/assets/orna-reader-settings.js"></script><script type="module" src="/assets/orna-translation-settings.js"></script>
+  <link rel="stylesheet" href="/assets/account.css"><link rel="stylesheet" href="/assets/orna-billing.css"><script type="module" src="/assets/orna-translation-settings.js"></script>
   <script src="/assets/site.js" defer></script>
 </head>
 <body class="account-page">
@@ -43,19 +43,6 @@
     <main class="orna-settings-main">
       <section class="sync-panel" aria-labelledby="reading-title">
         <h1 id="reading-title">Reader</h1>
-        <section class="settings-card" aria-labelledby="reader-label">
-          <div class="pdf-setting">
-            <span class="pdf-setting-icon"><img src="/assets/orna-reader.svg" width="19" height="19" alt=""></span>
-            <div class="pdf-setting-copy">
-              <div class="reader-setting-title"><strong id="reader-label">Orna Reader</strong><button type="button" class="reader-info" id="reader-info" aria-label="About Orna Reader" popovertarget="reader-hint" aria-expanded="false" aria-controls="reader-hint"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6" stroke-linecap="round"/><circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none"/></svg></button></div>
-              <small>Use the dedicated Orna PDF reader in Microsoft Edge.</small>
-            </div>
-            <input id="reader-enabled" type="checkbox" class="pdf-switch" role="switch" aria-labelledby="reader-label" disabled>
-          </div>
-          <div id="reader-hint" class="reader-hint" popover="auto" role="note">Orna Reader is always on in Chrome to support reading progress. This switch only applies to Edge.</div>
-        </section>
-        <p id="reader-message" role="status" aria-live="polite">Loading settings…</p>
-        <button id="reader-retry" class="secondary" type="button" hidden>Retry</button>
         <section id="ai-model" class="settings-card ai-model" aria-labelledby="ai-model-title" aria-describedby="ai-model-usage">
           <div class="ai-model-heading" id="translation-config">
             <span class="pdf-setting-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4c1 6 3 8 8 9-5 1-7 3-8 9-1-6-3-8-8-9 5-1 7-3 8-9ZM19 2v6m-3-3h6"/></svg></span>

@@ -151,19 +151,8 @@ The separate [library sync v1 API](orna-library.md) extends the progress-only
 scope with explicit expanded consent and recoverable metadata. It leaves all
 existing progress operations and keys unchanged.
 
-## Orna Reader account preference
+## Orna Reader
 
-Apply additive migration `0043_orna_reader_preference.sql` before deploying this API.
-The Console Reader page reads and updates the account preference independently
-of Cloud Sync. The existing authenticated settings GET also returns
-`reader_enabled` and `reader_preference_updated_at`. A missing preference is false (Edge default).
-Chrome always uses Reader for enrolled PDFs, regardless of plan. The legacy
-`reader_entitled_until` field is returned as an unrestricted safe integer for
-already deployed clients; new clients do not use it.
-The Console POST accepts only `reader_enabled` (boolean) and
-`expected_reader_updated_at` (null or the last reader preference version).
-All activated accounts may write. The database checks the preference version
-atomically. Plan changes preserve the saved preference. No Cloud Sync state
-or reset/version is modified.
-The extension must separately verify its runtime browser and capability; the
-Console browser is irrelevant. Chrome release remains gated by Orna #267.
+Orna Reader is available on every plan and runs independently of Cloud Sync.
+The Console Reader page manages the model used for translation and AI Chat.
+It does not request or update Cloud Sync settings.

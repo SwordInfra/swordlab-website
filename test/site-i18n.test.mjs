@@ -183,10 +183,10 @@ test('approved landing copy stays consistent across all four languages',async()=
     "専用リーダーは不要"
   ],
   [
-    "Read webpages and PDFs in your familiar browser without installing a separate app or replacing its native PDF reader.",
-    "在熟悉的浏览器中直接阅读网页与 PDF，无需另装应用或替换原生 PDF 阅读器。",
-    "在熟悉的瀏覽器中直接閱讀網頁與 PDF，無需另裝應用程式或替換原生 PDF 閱讀器。",
-    "使い慣れたブラウザーで、専用アプリの追加や標準の PDF リーダーの置き換えをせずに、ウェブページも PDF もそのまま読めます。"
+    "Open a PDF link or a local file in your browser and start reading in Orna Reader.",
+    "在浏览器中打开 PDF 链接或本地文件，即可用 Orna Reader 阅读。",
+    "在瀏覽器中開啟 PDF 連結或本機檔案，即可用 Orna Reader 閱讀。",
+    "ブラウザーで PDF のリンクやローカルファイルを開くと、Orna Reader でそのまま読めます。"
   ],
   [
     "Read on Windows and macOS",
