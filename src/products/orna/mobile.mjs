@@ -20,6 +20,7 @@ const validKey=k=>typeof k==='string'&&keyPattern.test(k);
 // Leave headroom for D1's bind limit in the batched position lookup.
 const batchSize=80;
 const hintLimit=8;
+const mobileV2=request=>request.headers.get('X-Orna-Mobile-Version')==='2';
 
 // Check live access on each operation. The effective plan includes active
 // subscriptions, trials and grants. Disabled sync must not look like an empty shelf.
@@ -28,9 +29,10 @@ async function permission(env,id,request){
   const db=env.AUTH_DB;
   const reset=await readingAccess(db,id,request,false);
   if(reset.error)return error(409,reset.error);
+  // c.* lets a Worker deployed before migration 0055 read the same small
+  // account row. Only the explicitly selected response fields leave the API.
   const row=await db.prepare(`SELECT (${effectivePlanSql}) AS plan,s.sync_mode,s.store_online_pdfs,
-    s.sync_local_pdfs,s.online_pdf_preference,c.consent_version,c.sequence AS catalog_cursor,
-    coalesce(e.revision,0) AS shelf_version FROM user u
+    s.sync_local_pdfs,s.online_pdf_preference,c.*,coalesce(e.revision,0) AS export_revision FROM user u
     LEFT JOIN orna_export_state e ON e.user_id=u.id
     LEFT JOIN orna_settings s ON s.user_id=u.id
     LEFT JOIN orna_library_state c ON c.user_id=u.id WHERE u.id=? AND u.emailVerified=1`)
@@ -39,7 +41,9 @@ async function permission(env,id,request){
   if(!['plus','pro'].includes(row.plan))return error(403,'cloud_sync_not_entitled');
   if(row.sync_mode!=='orna_cloud')return error(409,'sync_mode_inactive');
   if(row.consent_version!==1)return error(403,'library_consent_required');
-  return {catalog_cursor:row.catalog_cursor,shelf_version:row.shelf_version,
+  const versioned=mobileV2(request),independent=versioned&&row.shelf_revision!=null;
+  return {catalog_cursor:row.sequence,shelf_version:independent?row.shelf_revision:row.export_revision,
+    ...(versioned?{shelf_scope:independent?'library':'export'}:{}),
     plan:row.plan,reset_version:reset.version,sync_local_pdfs:row.plan==='pro'&&row.sync_local_pdfs===1,
     store_online_pdfs:row.store_online_pdfs===1,online_pdf_preference:row.online_pdf_preference};
 }
@@ -113,10 +117,11 @@ async function library(db,id,settings,params){
   if(key!==null&&!validKey(key)||!/^\d+$/.test(raw)||!Number.isSafeInteger(after))return invalid();
   const since=params.get('since');
   if(since!==null&&(key!==null||!params.has('after')||!/^\d+$/.test(since)||!Number.isSafeInteger(Number(since))))return invalid();
-  // Export revision advances on both catalog and progress writes. Sequence
-  // covers catalog rows only. A large or inconsistent gap restarts at zero.
+  // A checkpoint from another counter cannot explain changes, even when
+  // both counters happen to match. Legacy clients omit the scope entirely.
+  const sameScope=params.get('scope')===(settings.shelf_scope??null);
   const gap=settings.shelf_version-Number(since);
-  let delta=since!==null&&gap>=0&&gap<=batchSize&&after<=settings.catalog_cursor;
+  let delta=since!==null&&sameScope&&gap>=0&&gap<=batchSize&&after<=settings.catalog_cursor;
   let rows=[],progress_hints=[];
   if(delta&&gap){
     rows=await catalog(db,id,settings.reset_version,null,after,settings.catalog_cursor);
@@ -129,7 +134,9 @@ async function library(db,id,settings,params){
       const [latest,fence]=await readingSnapshot(db,id,settings.reset_version,[
         db.prepare('SELECT record_key AS key,revision FROM orna_progress WHERE user_id=? ORDER BY updated_at DESC LIMIT ?')
           .bind(id,remaining),
-        db.prepare('SELECT revision FROM orna_export_state WHERE user_id=?').bind(id)
+        db.prepare(settings.shelf_scope==='library'
+          ?'SELECT shelf_revision AS revision FROM orna_library_state WHERE user_id=?'
+          :'SELECT revision FROM orna_export_state WHERE user_id=?').bind(id)
       ]);
       // A concurrent write must not stand in for an earlier missing change.
       delta=fence.results[0]?.revision===settings.shelf_version;
@@ -183,9 +190,9 @@ async function media(env,request,user,token,settings,row,cover){
   }
 }
 
-async function saveProgress(db,user,settings,body,row,payload){
-  if(!Number.isSafeInteger(body.operation_at)||body.operation_at<=0||
-    row.page_count!=null&&body.page>row.page_count)return invalid();
+async function saveProgress(db,user,settings,body,row,payload,versioned){
+  if(!Number.isSafeInteger(body.operation_at)||body.operation_at<=0||!Number.isSafeInteger(body.page))return invalid();
+  if(row.page_count!=null&&body.page>row.page_count)return versioned?error(400,'page_count_mismatch'):invalid();
   const change={key:await progressKey(user.id,payload),page:body.page,operation_at:body.operation_at,
     device_id:user.device,mutation_id:body.mutation_id,base_revision:body.base_revision};
   const response=await progressRequest(db,user.id,'push',{changes:[change]},Date.now(),{
@@ -242,7 +249,7 @@ export async function mobileRequest(request,env,ctx,{readBody,bearer}){
     if(!settings.sync_local_pdfs)return error(409,'pdf_storage_inactive');
     if(!row.object_id)return error(404,'pdf_missing');
   }
-  if(op==='progress')return saveProgress(db,{...user,accessHash},settings,body,row,payload);
+  if(op==='progress')return saveProgress(db,{...user,accessHash},settings,body,row,payload,mobileV2(request));
   if(!row.object_id)return error(404,'pdf_missing');
   return media(env,request,user,token,settings,row,false);
 }
