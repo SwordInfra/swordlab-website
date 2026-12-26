@@ -20,6 +20,7 @@ import {getSettings,setSettings,validSettings,validVersionedSettings} from './pr
 import {readingActivityRequest} from './products/orna/reading-activity.mjs';
 import {translationConfigRequest} from './products/orna/translation-config.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
+import {pdfEntry} from './products/orna/pdf-entry.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
 import {externalPdfUploadRequest,isExternalUploadOperation} from './products/orna/external-pdf-upload-api.mjs';
 import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
@@ -126,9 +127,9 @@ async function human(token,env,request) {
 }
 // Routing and static-asset resolution must agree on protected namespaces.
 // Reject ambiguous aliases instead of rewriting them into a privileged route.
-const protectedPath=path=>/^\/(?:admin|api)(?:\/|$)/i.test(path);
+const protectedPath=path=>/^\/(?:admin|api|orna\/pdf)(?:\/|$)/i.test(path);
 function ambiguousProtectedPath(path){
-  if(/^\/(?:admin|api)(?:\/|$)/.test(path))return false;
+  if(/^\/(?:admin|api|orna\/pdf)(?:\/|$)/.test(path))return false;
   let decoded=path;
   for(let i=0;i<4;i++){
     const normalized=new URL('https://routing.invalid'+decoded.replace(/\\/g,'/').replace(/\/{2,}/g,'/')).pathname;
@@ -148,6 +149,11 @@ async function handle(request,env,ctx) {
   // Asset-origin requests must never enter the website/auth/admin router.
   if(url.hostname==='assets.swordlab.dev')return brandAssets.fetch(request,env);
   if(ambiguousProtectedPath(path)||path==='/api')return error(404,'not_found');
+  if(path==='/orna/pdf'||path.startsWith('/orna/pdf/')){
+    if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
+    if(url.href.split('#',1)[0]!==origin+path||!/^\/orna\/pdf\/[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]\.pdf$/.test(path))return error(404,'not_found');
+    return pdfEntry(request.method);
+  }
   // Deny purchase, transaction recovery and payment mutations before any
   // database or Paddle access. Webhook and scheduled reconciliation remain independent.
   if(!checkoutEnabled(env)&&(path===liveCheckoutPath||path.startsWith(liveCheckoutPath+'/')||

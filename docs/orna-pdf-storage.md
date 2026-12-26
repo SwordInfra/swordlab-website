@@ -2,6 +2,12 @@
 
 The authenticated, consented catalog record and corresponding per-account storage preference authorize archive access: Store online PDFs for online sources, Sync local PDFs for local sources. Local catalog keys derive from account and stable local UUID, never the device path. Both sources use the same private storage API and usage accounting. All users share one private R2 bucket, `orna-storage` (binding `ORNA_STORAGE`). Keys use `<user-id>/<catalog-key>/<unique-generation>/<display-title>.pdf`; separators/control characters and overly long titles are sanitized. A stable catalog key prevents same-title collisions, and unique generations prevent concurrent copies from overwriting one another. D1 tracks the live object and an object journal. Rename copies bytes to the new title, commits the pointer using catalog revision and prior-pointer CAS, then deletes the superseded key. Interrupted copies and deletes are retried by the hourly garbage collector. Cloud Sync disable prevents issuing new URLs immediately but retains catalog pointers and files; pending uploads cannot commit while synchronization is disabled.
 
+## Browser navigation
+
+Opening `https://swordlab.dev/orna/pdf/<catalog-key>.pdf` returns the same one-page Orna notice for every canonical key. The Worker accepts only GET and HEAD without a query string. It ignores credentials and never looks up the account, catalog or object. A copied address grants no access and reveals no file status.
+
+Orna Reader uses the address to identify a record in the signed-in user's bookshelf. The extension retrieves the actual PDF through the existing authenticated `/open-direct` flow. Credentials and storage URLs stay out of the address bar. Without the extension, a PDF viewer displays the notice.
+
 ## Provider boundary
 
 The current PDF byte transport is implemented by `src/products/orna/r2-pdf-provider.mjs`. It owns R2 stat, ranged read, write, removal, multipart start/resume and signed part/read URLs. The service layer in `pdf-storage.mjs` continues to own account/catalog consent, plan/quota checks, upload session authorization, journal/GC, generation and settings CAS. R2 clients retain direct upload/download and existing URL/session contracts. Cover storage remains independent. No third-party backend is enabled. Existing R2 keys, object journal and quota triggers are unchanged.
