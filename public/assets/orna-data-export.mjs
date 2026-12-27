@@ -5,17 +5,18 @@ import {setCopy} from './site-copy.mjs';
 export async function collectCloudExport(start,fetchPage,signal){
   if(start?.format!=='orna-cloud-metadata'||start.schema_version!==1||typeof start.exported_at!=='string'||typeof start.next!=='string'||!start.next)throw Error('export_unavailable');
   const chunks=[JSON.stringify({format:start.format,schema_version:start.schema_version,exported_at:start.exported_at}).slice(0,-1)+',"catalog":['];
+  const sections=['catalog','progress','reading_activity'];
   let cursor=start.next,section='catalog',first=true;
   while(cursor){
     signal?.throwIfAborted();
     const page=await fetchPage(cursor,signal);
     signal?.throwIfAborted();
-    if(!page||!['catalog','progress'].includes(page.section)||!Array.isArray(page.items)||page.items.length>50||!(page.next===null||typeof page.next==='string'&&page.next&&page.next!==cursor)||section==='progress'&&page.section!=='progress')throw Error('export_unavailable');
-    if(page.section!==section){chunks.push('],"progress":[');section='progress';first=true;}
+    if(!page||!sections.includes(page.section)||!Array.isArray(page.items)||page.items.length>50||!(page.next===null||typeof page.next==='string'&&page.next&&page.next!==cursor)||sections.indexOf(page.section)<sections.indexOf(section)||sections.indexOf(page.section)>sections.indexOf(section)+1)throw Error('export_unavailable');
+    if(page.section!==section){chunks.push('],'+JSON.stringify(page.section)+':[');section=page.section;first=true;}
     if(page.items.length){chunks.push((first?'':',')+page.items.map(item=>JSON.stringify(item)).join(','));first=false;}
     cursor=page.next;
   }
-  if(section!=='progress')throw Error('export_unavailable');
+  if(section!=='reading_activity')throw Error('export_unavailable');
   chunks.push(']}');
   return new Blob(chunks,{type:'application/json'});
 }

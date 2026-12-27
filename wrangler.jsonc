@@ -1,5 +1,6 @@
 {
   "name": "swordlab-website",
+  "keep_vars": true,
   "compatibility_date": "2026-11-28",
   "assets": {
     "directory": "./public",
@@ -45,6 +46,7 @@
     "ORNA_CRX_EXTENSION_ID": "hmbfclcffagnfncehlkdmfmiocdnkkge",
     "ORNA_ADMISSION_MODE": "waitlist",
     "ORNA_CHECKOUT_ENABLED": "true",
+    "ORNA_TRANSLATION_KEY_VERSION": "v1",
     "ORNA_PAYMENT_ALERT_EMAIL": "contact@swordlab.dev",
     "ORNA_DOWNLOADS_R2_ACCOUNT_ID": "232788d3407697ae7499726ff487c2a2",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAGYYXbKGLvK1wvcE"

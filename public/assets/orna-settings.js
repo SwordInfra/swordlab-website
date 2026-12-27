@@ -191,7 +191,7 @@ function confirmMode(mode){
   pendingMode=mode;
   const disabling=mode==='off';
   setCopy($('sync-confirm-title'),disabling?'Disable Cloud Sync?':'Enable Orna Cloud?');
-  setCopy($('sync-confirm-copy'),disabling?'Cloud synchronization will stop across all your devices.':'Your reading progress and authorized library data will be synchronized with Orna Cloud across your devices.');
+  setCopy($('sync-confirm-copy'),disabling?'Your library, PDF files and reading progress will stop syncing on all devices. Reading Activity continues to sync while signed in.':'Your reading progress and authorized library data will be synchronized with Orna Cloud across your devices.');
   setCopy($('sync-confirm-warning'),disabling?'Your cloud and local data will be retained. You can turn Cloud Sync back on to resume synchronization.':'Your local records will be preserved.');
   const extra=$('sync-confirm-extra'),flags=selection();
   extra.hidden=disabling||!flags.sync_local_pdfs&&!flags.store_online_pdfs;

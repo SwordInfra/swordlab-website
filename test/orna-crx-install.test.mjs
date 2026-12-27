@@ -13,9 +13,9 @@ test('strict update XML requires the pinned identity and immutable official URL'
  for(const bad of [xml.replace(id,'c'.repeat(32)),xml.replace('assets.swordlab.dev','evil.example'),xml.replace('0.0.57.crx','0.0.56.crx'),xml.replace('</gupdate>','<app/></gupdate>'),'<!DOCTYPE x>'+xml])assert.equal(parseCrxUpdate(bad,id),null);
  for(const bad of [{...release,url:asset+'?other=1'},{...release,version:'0.0.56'},{...release,id:'bad'}])assert.equal(validCrxRelease(bad),false);
 });
-test('only supported desktop Edge is eligible',()=>{
- assert.equal(detectCrxBrowser(ua),null);assert.equal(detectCrxBrowser(ua+' Edg/158.0.0.0'),'edge');
- for(const bad of [ua+' OPR/158',ua.replace('Macintosh','Windows NT'),ua.replace('Chrome/158.0.0.0','Version/18.0'),ua+' EdgA/158'])assert.equal(detectCrxBrowser(bad),null);
+test('only supported desktop Chrome and Edge are eligible',()=>{
+ assert.equal(detectCrxBrowser(ua),'chrome');assert.equal(detectCrxBrowser(ua+' Edg/158.0.0.0'),'edge');
+ for(const bad of [ua+' OPR/158',ua.replace('Chrome/158.0.0.0','Version/18.0'),ua+' EdgA/158'])assert.equal(detectCrxBrowser(bad),null);
 });
 test('release endpoint is always available with pinned identity and complete artifacts',async()=>{
  const paths=[];let missing=false,feed=xml;
@@ -38,6 +38,8 @@ test('only exact CRX handshake confirms installation; older and newer versions a
  assert.deepEqual(await probeCrx(api(reply),'edge',release),{status:'verified',version});
  assert.deepEqual(await probeCrx(api({...reply,version:'0.0.56'}),'edge',release),{status:'outdated',version:'0.0.56'});
  assert.deepEqual(await probeCrx(api({...reply,version:'0.0.58'}),'edge',release),{status:'newer',version:'0.0.58'});
+ assert.deepEqual(await probeCrx(api({...reply,browser:'chrome'}),'chrome',release),{status:'verified',version});
+ assert.equal((await probeCrx(api(reply),'chrome',release)).status,'missing');
  for(const bad of [{...reply,ready:false},{...reply,id:'c'.repeat(32)},{...reply,channel:'legacy'},{...reply,browser:'chrome'},{...reply,version:'invalid'}])assert.equal((await probeCrx(api(bad),'edge',release)).status,'missing');
  assert.equal((await probeCrx({},'edge',release)).status,'missing');
  assert.equal((await probeCrx({runtime:{sendMessage(){}}},'edge',release,{timeout:5})).status,'missing');
@@ -69,6 +71,7 @@ test('same-origin profile authorization signs only the selected browser object a
  }
  assert.deepEqual(seen,['orna/crx/update.xml']);
  seen.length=0;
- for(const browser of ['chrome','safari'])assert.equal((await site.fetch(new Request(url+'/profile/'+browser),env)).status,404);
+ assert.equal((await site.fetch(new Request(url+'/profile/chrome'),env)).status,503);
+ assert.equal((await site.fetch(new Request(url+'/profile/safari'),env)).status,404);
  assert.deepEqual(seen,[]);
 });

@@ -1,3 +1,4 @@
+import {readingBatch,readingSnapshot} from './reading-reset.mjs';
 import {cloudAccessCondition} from './cloud-retention.mjs';
 // Independent of full PDF archival preferences. All operations are scoped to
 // an authenticated, consented, live PDF catalog record.
@@ -11,7 +12,11 @@ const live=`SELECT l.revision,l.mutation_id,m.page_count,m.cover_key FROM orna_l
  JOIN orna_library_state c ON c.user_id=l.user_id
  LEFT JOIN orna_pdf_metadata m ON m.user_id=l.user_id AND m.record_key=l.record_key
  WHERE l.user_id=? AND l.record_key=? AND json_extract(l.payload,'$.source') IN ('local_pdf','online_pdf')`;
-const lookup=(db,user,key)=>{const gate=cloudAccessCondition(user,Date.now());return db.prepare(live+' AND ('+gate.sql+')').bind(user,key,...gate.args).first();};
+async function lookup(db,user,key,resetVersion){
+  const gate=cloudAccessCondition(user,Date.now());
+  const [row]=await readingSnapshot(db,user,resetVersion,[db.prepare(live+' AND ('+gate.sql+')').bind(user,key,...gate.args)]);
+  return row.results[0];
+}
 export const publicMetadata=row=>({page_count:row.page_count??null,cover_id:row.cover_key?.slice(-40,-4)??null});
 async function jpeg(raw){
   if(typeof raw!=='string'||raw.length>Math.ceil(LIMIT/3)*4)return null;
@@ -38,11 +43,11 @@ export async function collectCoverGarbage(db,bucket,user=null,now=Date.now()){
     if(keys.length<80)return;
   }
 }
-export async function metadataRequest(env,request,user,key,op){
+export async function metadataRequest(env,request,user,key,op,resetVersion=0){
   if(!keyPattern.test(key))return error(404,'not_found');
   if(!user)return error(401,'sign_in_required');
   const db=env.AUTH_DB,bucket=env.ORNA_STORAGE,id=user.id;
-  const row=await lookup(db,id,key);
+  const row=await lookup(db,id,key,resetVersion);
   if(!row)return error(403,'pdf_record_required');
   if(op==='cover'){
     if(request.method!=='GET')return error(405,'method_not_allowed');
@@ -70,13 +75,13 @@ export async function metadataRequest(env,request,user,key,op){
   if(!count&&(!bytes||row.cover_key))return json(publicMetadata(row));
   if(bytes&&!row.cover_key&&!bucket)return error(503,'cover_storage_unavailable');
   const candidate=bytes&&!row.cover_key?'covers/'+encodeURIComponent(id)+'/'+key+'/'+crypto.randomUUID()+'.jpg':null;
-  if(candidate)await db.prepare('INSERT INTO orna_cover_objects(object_key,user_id,created_at) VALUES (?,?,?)').bind(candidate,id,Date.now()).run();
+  if(candidate)await readingBatch(db,id,resetVersion,[db.prepare('INSERT INTO orna_cover_objects(object_key,user_id,created_at) VALUES (?,?,?)').bind(candidate,id,Date.now())]);
   try{
     if(candidate)await bucket.put(candidate,bytes,{httpMetadata:{contentType:'image/jpeg',cacheControl:'private, no-store'}});
     // Fill missing fields only. A concurrent title/status edit causes retry;
     // a tombstone or disable cannot publish a new cover after deletion.
     const gate=cloudAccessCondition(id,Date.now());
-    await db.batch([
+    await readingBatch(db,id,resetVersion,[
       db.prepare(`INSERT INTO orna_pdf_metadata(user_id,record_key,page_count,cover_key,cover_size)
         SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM orna_library l JOIN orna_settings s ON s.user_id=l.user_id
           WHERE l.user_id=? AND l.record_key=? AND l.revision=? AND l.mutation_id=? AND l.payload IS NOT NULL AND s.sync_mode='orna_cloud')
@@ -90,7 +95,7 @@ export async function metadataRequest(env,request,user,key,op){
         .bind(id,key,count,candidate,candidate?bytes.length:0,id,key,row.revision,row.mutation_id,...gate.args,candidate,candidate),
       db.prepare('UPDATE orna_cover_objects SET committed=1 WHERE object_key=? AND EXISTS (SELECT 1 FROM orna_pdf_metadata WHERE cover_key=?)').bind(candidate,candidate)
     ]);
-    const next=await lookup(db,id,key);
+    const next=await lookup(db,id,key,resetVersion);
     if(candidate&&next?.cover_key!==candidate)await removeCandidate(db,bucket,candidate);
     if(!next)return error(403,'pdf_record_required');
     return json(publicMetadata(next));

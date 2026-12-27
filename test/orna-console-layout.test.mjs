@@ -40,8 +40,10 @@ test('PDF URL is a nested themed select and entitlement visibility remains dynam
   }
   assert.match(html,/<div class="online-pdf-group" role="group" aria-labelledby="online-pdf-label">[\s\S]*?id="online-pdf-label"[\s\S]*?id="online-pdf-preference"[\s\S]*?class="pdf-subsetting-marker"[\s\S]*?name="online_pdf_preference"[\s\S]*?<\/div>/);
   const css=await read('public/assets/account.css');
-  assert.match(css,/\.online-pdf-preference select::picker\(select\)/);
-  assert.match(css,/appearance:base-select/);
+  const shared=await read('public/assets/site.css');
+  assert.match(shared,/select::picker\(select\)/);
+  assert.match(shared,/appearance:base-select/);
+  assert.match(shared,/option::checkmark/);
   assert.match(css,/\.sync-panel \.entitlement-hint\{[^}]*color:var\(--accent\)/);
 });
 
@@ -60,20 +62,19 @@ test('Reader uses its own navigation label, not the reading-status translation',
   }
   const page=await read('public/console/orna/reading/index.html');
   assert.match(page,/<h1 id="reading-title">Reader<\/h1>/);
-  assert.match(page,/popovertarget="reader-hint"/);
-  assert.match(page,/id="reader-hint"[^>]*popover="auto"/);
-  assert.doesNotMatch(page,/<p id="reader-hint"[^>]* hidden/);
+  assert.match(page,/popovertarget="ai-model-hint"/);
+  assert.match(page,/id="ai-model-hint"[^>]*popover="auto"/);
   const catalog=await read('public/assets/site-i18n-catalog.js');
   for(const name of ['阅读器','閱讀器','リーダー'])assert.ok(catalog.includes('"Reader": "'+name+'"'));
   for(const name of ['阅读中','閱讀中','読書中'])assert.ok(catalog.includes('"Reading": "'+name+'"'));
 });
 
-test('Reader uses the shared locked entitlement hint and a distinct brand-color info control',async()=>{
+test('Reader settings keep the AI model and omit browser-specific preferences',async()=>{
   const html=await read('public/console/orna/reading/index.html');
-  assert.match(html,/<span id="reader-entitlement" class="entitlement-hint" hidden><svg[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span>Plus \/ Pro exclusive<\/span><\/span>/);
-  assert.match(html,/id="reader-info"[^>]*><svg width="20" height="20"[^>]*stroke-width="2"/);
+  assert.doesNotMatch(html,/reader-entitlement|reader-enabled|reader-message|reader-retry|id="reader-(?:hint|info|label)"|orna-reader-settings|Microsoft Edge|Chrome|Plus \/ Pro exclusive/);
+  assert.match(html,/id="ai-model-info"[^>]*><svg width="20" height="20"[^>]*stroke-width="2"/);
   const css=await read('public/assets/account.css');
   assert.match(css,/\.reader-info\{[^}]*width:28px[^}]*height:28px[^}]*color:var\(--accent\)/);
-  const js=await read('public/assets/orna-reader-settings.js');
-  assert.match(js,/entitlement\.hidden=eligible!==false/);
+  const js=await read('public/assets/orna-translation-settings.js');
+  assert.doesNotMatch(js,/\/api\/products\/orna\/settings/);
 });

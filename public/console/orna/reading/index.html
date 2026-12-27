@@ -5,7 +5,7 @@
   <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
   <title>Orna Reader — SwordLab</title><link rel="icon" href="/assets/orna.png">
   <script src="/assets/site-i18n-catalog.js"></script><script src="/assets/site-i18n.js"></script><script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css">
-  <link rel="stylesheet" href="/assets/account.css"><link rel="stylesheet" href="/assets/orna-billing.css"><script type="module" src="/assets/orna-reader-settings.js"></script>
+  <link rel="stylesheet" href="/assets/account.css"><link rel="stylesheet" href="/assets/orna-billing.css"><script type="module" src="/assets/orna-translation-settings.js"></script>
   <script src="/assets/site.js" defer></script>
 </head>
 <body class="account-page">
@@ -43,20 +43,54 @@
     <main class="orna-settings-main">
       <section class="sync-panel" aria-labelledby="reading-title">
         <h1 id="reading-title">Reader</h1>
-        <section class="settings-card" aria-labelledby="reader-label">
-          <div class="pdf-setting">
-            <span class="pdf-setting-icon"><img src="/assets/orna-reader.svg" width="19" height="19" alt=""></span>
+        <section id="ai-model" class="settings-card ai-model" aria-labelledby="ai-model-title" aria-describedby="ai-model-usage">
+          <div class="ai-model-heading" id="translation-config">
+            <span class="pdf-setting-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4c1 6 3 8 8 9-5 1-7 3-8 9-1-6-3-8-8-9 5-1 7-3 8-9ZM19 2v6m-3-3h6"/></svg></span>
             <div class="pdf-setting-copy">
-              <div class="reader-setting-title"><strong id="reader-label">Orna Reader</strong><button type="button" class="reader-info" id="reader-info" aria-label="About Orna Reader" popovertarget="reader-hint" aria-expanded="false" aria-controls="reader-hint"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6" stroke-linecap="round"/><circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none"/></svg></button></div>
-              <small>Use the dedicated Orna PDF reader.</small>
-              <span id="reader-entitlement" class="entitlement-hint" hidden><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg><span>Plus / Pro exclusive</span></span>
+              <div class="reader-setting-title">
+                <h2 id="ai-model-title">AI model</h2>
+                <button type="button" class="reader-info" id="ai-model-info" aria-label="About the AI model" popovertarget="ai-model-hint" aria-expanded="false" aria-controls="ai-model-hint"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6" stroke-linecap="round"/><circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none"/></svg></button>
+              </div>
+              <small id="ai-model-usage">Translation and AI Chat use the same model and API key.</small>
             </div>
-            <input id="reader-enabled" type="checkbox" class="pdf-switch" role="switch" aria-labelledby="reader-label" disabled>
           </div>
-          <div id="reader-hint" class="reader-hint" popover="auto" role="note">Orna Reader is always on in Chrome to support reading progress.</div>
+          <div id="ai-model-hint" class="reader-hint" popover="auto" role="note">Translation sends selected text to your provider. Starting AI Chat shares PDF excerpts and a source link when available. Messages go directly to your provider. API charges may apply.</div>
+          <form id="translation-form" hidden>
+            <div class="translation-picker">
+              <label id="translation-provider-label" for="translation-provider">Provider</label>
+              <button id="translation-provider" type="button" class="translation-trigger" aria-haspopup="listbox" aria-controls="translation-providers" aria-expanded="false" aria-labelledby="translation-provider-label translation-provider-value">
+                <span id="translation-provider-value"></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div class="translation-menu" id="translation-providers" role="listbox" aria-labelledby="translation-provider-label" hidden></div>
+            </div>
+            <div class="translation-picker">
+              <label id="translation-model-label" for="translation-model">Model</label>
+              <button id="translation-model" type="button" class="translation-trigger" aria-haspopup="listbox" aria-controls="translation-models" aria-expanded="false" aria-labelledby="translation-model-label translation-model-value">
+                <span id="translation-model-value"></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div class="translation-menu" id="translation-models" role="listbox" aria-labelledby="translation-model-label" hidden></div>
+            </div>
+            <div class="translation-custom" hidden>
+              <label for="translation-custom-model">Model ID</label>
+              <input id="translation-custom-model" maxlength="96" autocomplete="off" spellcheck="false" autocapitalize="none" dir="ltr">
+            </div>
+            <div class="translation-secret">
+              <label for="translation-key">API key</label>
+              <div class="translation-key-box">
+                <input id="translation-key" type="password" maxlength="256" autocomplete="new-password" spellcheck="false" autocapitalize="none" dir="ltr">
+                <button type="button" id="translation-key-toggle" aria-label="Show API key" aria-pressed="false" aria-controls="translation-key" disabled>
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="translation-eye-slash" d="M3 3l18 18"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="translation-actions">
+              <button class="secondary" id="translation-remove" type="button" hidden>Remove key</button>
+              <button class="primary" type="submit">Save</button>
+            </div>
+          </form>
+          <p id="translation-message" role="status" aria-live="polite">Loading settings…</p>
+          <button id="translation-retry" type="button" class="secondary" hidden>Retry</button>
         </section>
-        <p id="reader-message" role="status" aria-live="polite">Loading settings…</p>
-        <button id="reader-retry" class="secondary" type="button" hidden>Retry</button>
       </section>
     </main>
   </div>

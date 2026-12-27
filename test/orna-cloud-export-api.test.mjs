@@ -9,7 +9,7 @@ test('metadata portability requires verified web session and current password, w
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'cloud-export-test'},compatibilityDate:'2026-11-28'}));
  try{
   const db=await mf.getD1Database('AUTH_DB');
-  for(const file of ['0001_auth','0003_orna_progress','0005_orna_library','0017_orna_progress_operation_time','0041_orna_cloud_export','0004_orna_settings','0008_orna_pdf_objects','0028_orna_pdf_upload_reservations','0042_orna_cloud_reset']){
+  for(const file of ['0001_auth','0003_orna_progress','0005_orna_library','0017_orna_progress_operation_time','0041_orna_cloud_export','0004_orna_settings','0008_orna_pdf_objects','0028_orna_pdf_upload_reservations','0042_orna_cloud_reset','0050_orna_reading_activity']){
    const sql=(await readFile(new URL('../migrations/auth/'+file+'.sql',import.meta.url),'utf8')).replace(/^--.*$/gm,'');
    for(const stmt of sql.split(/;\s*(?=\n(?:CREATE|ALTER|INSERT|UPDATE|DELETE|DROP)\b|$)/).map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();
   }
@@ -38,7 +38,7 @@ test('metadata portability requires verified web session and current password, w
   const first=await get(start,{password});assert.equal(first.status,200,await first.clone().text());assert.equal(first.headers.get('cache-control'),'no-store');
   const {next}=await first.json();assert.equal((await get(page,{cursor:next},b)).status,403);
   const catalog=await (await get(page,{cursor:next})).json();assert.deepEqual(catalog.items,[]);
-  const progress=await (await get(page,{cursor:catalog.next})).json();assert.deepEqual(progress.items,[{key:'p'.repeat(43),page:17,updated_at:1,operation_at:null}]);assert.equal(progress.next,null);
+  const progress=await (await get(page,{cursor:catalog.next})).json();assert.deepEqual(progress.items,[{key:'p'.repeat(43),page:17,updated_at:1,operation_at:null}]);const activity=await (await get(page,{cursor:progress.next})).json();assert.equal(activity.section,'reading_activity');assert.deepEqual(activity.items,[]);assert.equal(activity.next,null);
   await db.prepare('DELETE FROM session WHERE userId=?').bind(a.id).run();assert.equal((await get(page,{cursor:next})).status,401);
  }finally{await mf.dispose();}
 });

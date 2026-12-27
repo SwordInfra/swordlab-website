@@ -17,7 +17,7 @@ test('Orna documentation is public, linked from product pages only and has navig
   assert.match(doc,/Google Drive and Dropbox.*PDF storage.*planned/i);
   assert.match(doc,/Cloud and local data are retained/i);
   assert.match(doc,/Orna can remember the current page/i);
-  assert.doesNotMatch(doc,/\bChrome\b/i);
+  assert.match(doc,/Orna Reader is available on all plans/);
   assert.doesNotMatch(doc,/\b(?:R2|D1|SQLite|ETag|API endpoint|IndexedDB|CAS)\b/);
 });
 
@@ -45,7 +45,7 @@ test('documentation describes only current browser-managed installation and upda
   const doc=await read('products/orna/documentation/index.html');
   assert.doesNotMatch(doc,/unpacked extension|developer mode|native host|companion app|legacy installer|\.dmg/i);
   assert.match(doc,/browser checks for signed updates/);
-  assert.match(doc,/Microsoft Edge on macOS or Windows/);
+  assert.match(doc,/Microsoft Edge or Google Chrome on macOS or Windows/);
 });
 
 test('local PDF guide documents automatic source restoration, cloud-first reading and both storage switches',async()=>{
@@ -75,4 +75,50 @@ test('cloud data export replaces local backup and import in all public product s
   for(const file of ['index.html','products/orna/index.html','products/orna/pricing/index.html','products/orna/documentation/index.html','privacy/index.html','privacy/en/index.html','assets/orna-guide/settings.svg']){
     assert.doesNotMatch(await read(file),/Export backup|Import backup|Backup and restore|manually export or import JSON backups/i,file);
   }
+});
+
+test('local PDFs use the browser popup and the library omits retired controls and document counters',async()=>{
+  const guide=await read('products/orna/documentation/index.html');
+  const save=guide.match(/<section id="save-records"[^]*?<\/section>/)[0];
+  assert.match(save,/open the local PDF in your browser/i);
+  assert.match(save,/Allow access to file URLs/);
+  assert.match(save,/Add current record/);
+  assert.doesNotMatch(guide,/Browse files|Add record → Add link|add-link\.svg|history shows opens|recorded reading duration/i);
+  for(const path of ['index.html','products/orna/index.html','assets/orna-guide/library.svg','assets/orna-guide/resume.svg']){
+    assert.doesNotMatch(await read(path),/Add record|Opens:|Read for ~/i,path);
+  }
+  const {runInNewContext}=await import('node:vm');
+  const context={};runInNewContext(await read('assets/site-i18n-catalog.js'),context);
+  const keys=[...guide.matchAll(/<p>([^<>]*(?:local PDF in your browser|Reading Activity)[^<>]*)<\/p>/g)].map(m=>m[1]);
+  assert.ok(keys.length>=2);
+  for(const [locale,catalog] of Object.entries(context.SwordLabTranslations)){
+    for(const key of keys)assert.ok(catalog[key]&&catalog[key]!==key,locale+': '+key);
+  }
+});
+
+test('the guide and privacy policy explain the scope of Reading Activity',async()=>{
+  const guide=await read('products/orna/documentation/index.html');
+  assert.match(guide,/Turning sync off:<\/strong>[^<]*Reading Activity continues to sync while signed in/);
+  for(const page of ['privacy/index.html','privacy/en/index.html']){
+    const html=await read(page);
+    assert.doesNotMatch(html,/open counts, reading duration|pauses synchronization on all Orna devices/);
+    assert.match(html,/locally.*reading status/);
+    assert.doesNotMatch(html,/open counts, reading duration/);
+    assert.match(html,/account-level period summaries/);
+    assert.match(html,/regardless of subscription or Cloud Sync settings/);
+  }
+});
+
+test('Orna Reader opens browser PDFs without automatically adding unsaved files',async()=>{
+  const obsolete=/browser’s own PDF reader|native PDF reader|In Edge,|only applies to Edge|PDFs opened through Orna|pdfSQLite|About Orna Reader/i;
+  for(const file of ['index.html','products/orna/index.html','products/orna/documentation/index.html','privacy/index.html','privacy/en/index.html','assets/site-i18n-catalog.js']){
+    const html=await read(file);
+    assert.doesNotMatch(html,obsolete,file);
+    assert.match(html,/Orna Reader/,file);
+  }
+  const guide=await read('products/orna/documentation/index.html');
+  assert.match(guide,/PDFs open automatically in Orna Reader/);
+  assert.match(guide,/embedded.*downloads/i);
+  const privacy=await read('privacy/en/index.html');
+  assert.match(privacy,/unsaved PDF.*locally.*library.*upload/i);
 });

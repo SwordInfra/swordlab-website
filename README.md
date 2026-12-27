@@ -77,9 +77,12 @@ All changes must use a dedicated branch and a pull request targeting `main`. Nev
 
 - [Orna Cloud progress sync protocol and D1 schema](docs/orna-cloud.md)
 - [Orna Cloud library synchronization API and D1 schema](docs/orna-library.md)
+- [Orna Reader PDF highlight synchronization](docs/orna-library.md#pdf-highlights)
 - [Orna Cloud metadata export and portability](docs/orna-cloud-export.md)
-- [Orna Cloud explicit clear protocol](docs/orna-cloud-clear.md)
+- [Orna Cloud global reading activity](docs/orna-reading-activity.md)
+- [Clear all Orna reading data across devices](docs/orna-cloud-clear.md)
 - [Orna PDF storage API, provider boundary, private R2 and deployment](docs/orna-pdf-storage.md)
+- [Orna Reader AI model for translation and AI Chat (DeepSeek BYOK)](docs/orna-translation.md)
 - [Orna third-party PDF storage authorization and OAuth setup](docs/orna-storage-oauth.md)
 
 ## Orna installation (CRX3)
@@ -130,6 +133,14 @@ macOS profile. The `/windows/authorize.cmd` and `/windows/remove.cmd` routes
 return small generated attachments using only the validated production ID and
 R2 account. They do not proxy CRX bytes. All routes fail closed if installation
 is disabled or the relevant release artifacts are invalid or missing.
+
+Chrome rollout preparation ([#253](https://github.com/SwordInfra/swordlab-website/issues/253)):
+the Chrome-specific release metadata, macOS profile and initial package
+routes require verified product access, regardless of plan and independently of Cloud Sync.
+Chrome's profile is not a public asset-origin download. Native CRX update
+metadata and the shared signed payload must remain accessible without an
+account. The extension enforces account scope at runtime.
+The staged wizard detects both browsers on macOS and Windows. Chrome authorization targets only the Chrome registry and executable on Windows, and the exact Chrome profile on macOS. Do not merge or deploy before real macOS and Windows Chrome installation/update qualification and coordinated publication of the Chrome profile.
 
 **Pre-release owner acceptance:** The repository owner has authorized enabling
 the official Edge install page to verify the real installation flow before
@@ -202,3 +213,7 @@ configure an R2 lifecycle expiration for orphaned CI objects.
 ## Orna Cloud brand asset
 
 [Orna Cloud SVG](public/assets/orna-cloud.svg) is the canonical service mark (purple outline, no slash or arrow). Reuse it for Orna Cloud service references. The [Orna extension copy](https://github.com/SwordInfra/Orna/blob/main/src/assets/orna-cloud.svg) is bundled for offline use and must remain byte-identical. The original Orna product icon is unchanged. The SVG includes the upstream Lucide ISC notice.
+
+## Orna on iPhone and iPad
+
+[Mobile reading API and rollout](docs/orna-mobile.md)

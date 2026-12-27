@@ -4,8 +4,8 @@ const $=id=>document.getElementById(id);
 const path='/api/products/orna/devices',dialog=$('device-dialog'),list=$('device-list');
 let selected=null,busy=false,current=null;
 const element=(tag,cls,copy)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(copy)setCopy(el,copy);return el;};
-const names={edge:'Microsoft Edge',chrome:'Google Chrome',other:'Browser'};
-const systems={mac:'macOS',windows:'Windows',linux:'Linux',other:'Unknown'};
+const names={orna:'Orna',edge:'Microsoft Edge',chrome:'Google Chrome',other:'Browser'};
+const systems={ios:'iPhone',ipados:'iPad',mac:'macOS',windows:'Windows',linux:'Linux',other:'Unknown'};
 const locale=()=>globalThis.SwordLabI18n?.locale||document.documentElement.lang||'en';
 const date=value=>Number.isFinite(value)?new Intl.DateTimeFormat(locale(),{dateStyle:'medium',timeStyle:'short'}).format(value):'—';
 const say=(copy='')=>setCopy($('device-message'),copy);
@@ -21,6 +21,12 @@ function deviceIcon(platform){
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
   for(const [key,value] of Object.entries({viewBox:'0 0 24 24','aria-hidden':'true',fill:'none',stroke:'currentColor','stroke-width':'1.6','stroke-linecap':'round','stroke-linejoin':'round'}))svg.setAttribute(key,value);
   const rect=document.createElementNS(svg.namespaceURI,'rect');
+  if(platform==='ios'||platform==='ipados'){
+    const phone=platform==='ios';
+    for(const [key,value] of Object.entries({x:phone?'6':'4',y:'2',width:phone?'12':'16',height:'20',rx:'3'}))rect.setAttribute(key,value);
+    const bar=document.createElementNS(svg.namespaceURI,'path');
+    bar.setAttribute('d','M10 19h4');svg.append(rect,bar);return svg;
+  }
   for(const [key,value] of Object.entries({x:'3',y:'3',width:'18',height:'13',rx:'2'}))rect.setAttribute(key,value);
   const stand=document.createElementNS(svg.namespaceURI,'path');
   stand.setAttribute('d',platform==='mac'?'M3 19h18l1 2H2z':'M12 16v4m-5 0h10');svg.append(rect,stand);return svg;

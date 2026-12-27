@@ -29,3 +29,8 @@ test('cloud clearing requires no release switch', () => {
   const worker=readFileSync(new URL('../src/index.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(worker, /ORNA_CLOUD_CLEAR_ENABLED/);
 });
+
+test('dashboard-managed translation keyring survives deployment and is not committed', () => {
+  assert.equal(config.keep_vars, true);
+  assert.equal(Object.hasOwn(config.vars, 'ORNA_TRANSLATION_KEYRING'), false);
+});

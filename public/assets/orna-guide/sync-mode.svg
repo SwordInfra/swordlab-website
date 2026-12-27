@@ -7,7 +7,7 @@
 <text x="44" y="139" font-size="12" fill="#726780">Choose how your library and reading progress are synced.</text>
 <g font-size="13" fill="#34254f" font-weight="600">
 <path d="M55 165h22v15H55zM60 185h12m-6-5v5" fill="none" stroke="#6d5f7f" stroke-width="1.5" stroke-linejoin="round"/>
-<text x="89" y="172">Off</text><text x="89" y="189" font-size="11" font-weight="400" fill="#726780">Do not sync reading data across devices.</text><circle cx="581" cy="174" r="7" fill="white" stroke="#b5a5c7"/>
+<text x="89" y="172">Off</text><text x="89" y="189" font-size="11" font-weight="400" fill="#726780">Pause library and PDF sync. Reading Activity continues to sync while signed in.</text><circle cx="581" cy="174" r="7" fill="white" stroke="#b5a5c7"/>
 <rect x="42" y="201" width="556" height="52" rx="8" fill="#f3edfb"/>
 <path d="M59 234a6 6 0 0 1-2-12 9 9 0 0 1 17-1 6 6 0 0 1 0 13z" fill="#7541bb"/>
 <text x="89" y="221">Orna Cloud</text><text x="89" y="238" font-size="11" font-weight="400" fill="#726780">Sync your library and progress across devices.</text><circle cx="581" cy="227" r="7" fill="white" stroke="#7541bb" stroke-width="2"/><circle cx="581" cy="227" r="3" fill="#7541bb"/>

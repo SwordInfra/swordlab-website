@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
 import {runClear,remainingCount} from '../public/assets/orna-data-clear.mjs';
-const state=(n,clearing=true)=>({reset_version:1,clearing,remaining:{catalog:n,progress:0,uploads:0}});
+const state=(n,clearing=true)=>({scope:'all_reading_data',user_id:'clear-owner-A',reset_version:1,clearing,remaining:{catalog:n,progress:0,uploads:0,activity:0}});
 test('browser clear loop sends bounded requests sequentially; stops on error and abort; retry uses the same capability',async()=>{
  const start={...state(201),token:'fixture-token'},seen=[],calls=[];
  let fail=true;
@@ -25,15 +25,43 @@ test('browser clear loop sends bounded requests sequentially; stops on error and
  assert.equal(count,1);
  await assert.rejects(runClear(start,async()=>state(201),()=>{}),/clear_unavailable/);
 });
+test('a clear must keep its confirmed scope for every batch, including legacy resumes',async()=>{
+ const start={...state(3),token:'fixture-token'};
+ const finish=scope=>({...state(0,false),scope});
+ for(const scope of [undefined,'unsupported']){
+  assert.throws(()=>remainingCount({...start,scope}),/clear_unavailable/);
+ }
+ for(const user_id of [undefined,'','  '])assert.throws(()=>remainingCount({...start,user_id}),/clear_unavailable/);
+ await assert.rejects(runClear(start,async()=>({...state(0,false),user_id:'clear-owner-B'}),()=>{}),/clear_unavailable/);
+ await assert.rejects(runClear(start,async()=>finish('cloud_only'),()=>{}),/clear_unavailable/);
+ const resumed={...start,scope:'cloud_only'};
+ await assert.rejects(runClear(resumed,async()=>finish('all_reading_data'),()=>{}),/clear_unavailable/);
+ assert.deepEqual(await runClear(resumed,async()=>finish('cloud_only'),()=>{}),finish('cloud_only'));
+});
 test('clear card, confirmation and progress reuse existing Console styles with complete translations',async()=>{
  const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
  const html=await read('public/console/orna/data/index.html');
  assert.match(html,/id="clear-card"[^>]+hidden/);assert.match(html,/id="clear-password" type="password"/);
- assert.match(html,/id="clear-bar"/);assert.match(html,/local data may be uploaded again/);
+ assert.match(html,/id="clear-bar"/);assert.match(html,/Clear all reading data/);
+ assert.match(html,/library, categories, reading progress and Reading Activity/);
+ assert.match(html,/PDFs stored in Orna Cloud/);
+ assert.match(html,/This cannot be undone/);
+ assert.match(html,/Offline devices apply the change when they reconnect/);
+ assert.match(html,/original PDF files on your computer/);
+ assert.match(html,/data added after clearing/);
+ assert.match(html,/Cloud Sync settings stay the same/);
  assert.match(html,/Closing this page stops clearing/);
  assert.match(html,/id="clear-submit"/);
  const context={};runInNewContext(await read('public/assets/site-i18n-catalog.js'),context);
- for(const locale of ['zh-CN','zh-TW','ja'])for(const text of ['Clear cloud data','Confirm clear','Continue clearing','Clearing interrupted','{0} items remaining','Local data is kept. If you turn Cloud Sync on again, local data may be uploaded again.','Cloud data cleared. Cloud Sync is off. Remaining storage copies will be cleaned up.'])assert.ok(context.SwordLabTranslations[locale][text],locale+': '+text);
+ const texts=['Your signed-in account changed. Reload the page to continue.','Clear all reading data','Clear all reading data?','Confirm clear','Continue clearing','Clearing interrupted','{0} items remaining','Cloud data cleared. Devices will apply the change when they next connect. Cloud Sync settings stay the same.'];
+ for(const path of ['public/privacy/index.html','public/privacy/en/index.html','public/products/orna/documentation/index.html']){
+  const page=await read(path);
+  const paragraph=page.match(/<p>([^<>]*Clear all reading data[^<>]*)<\/p>/)?.[1];
+  assert.ok(paragraph,path);
+  texts.push(paragraph);
+ }
+ for(const text of html.matchAll(/<p[^>]*>([^<>]*(?:Reading Activity|cannot be undone|PDF files on your computer)[^<>]*)<\/p>/g))texts.push(text[1]);
+ for(const locale of ['zh-CN','zh-TW','ja'])for(const text of texts)assert.ok(context.SwordLabTranslations[locale][text],locale+': '+text);
 });
 
 test('data management uses filled brand entry actions and red only for destructive confirmation',async()=>{

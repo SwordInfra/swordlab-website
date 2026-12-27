@@ -1,3 +1,4 @@
+import {readingBatch,readingSnapshot} from './reading-reset.mjs';
 import {cloudAccessCondition} from './cloud-retention.mjs';
 import {publicMetadata} from './pdf-metadata.mjs';
 import {modeStatement} from './settings.mjs';
@@ -100,7 +101,7 @@ function accessError(mode,state){
   if(!state)return error(403,'library_consent_required');
   return null;
 }
-export async function libraryRequest(db,userId,op,body,now=Date.now()){
+export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVersion=0}={}){
   const gate=cloudAccessCondition(userId,now);
   if(op==='consent'){
     if(!exact(body,['version'])||body.version!==1)return error(400,'invalid_request');
@@ -111,7 +112,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now()){
   }else return error(404,'not_found');
 
   if(op==='consent'){
-    const [mode,_,stateResult]=await db.batch([
+    const [mode,_,stateResult]=await readingBatch(db,userId,resetVersion,[
       modeStatement(db,userId,now),
       db.prepare(`INSERT INTO orna_library_state(user_id,consent_version,consented_at)
         SELECT ?,1,? WHERE EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
@@ -125,7 +126,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now()){
   if(op==='list'){
     // Sequence cursor is durable, unlike timestamps or OFFSET. A row changed
     // during pagination moves forward and will be seen in a later page.
-    const [mode,stateResult,rows]=await db.batch([
+    const [mode,stateResult,rows]=await readingSnapshot(db,userId,resetVersion,[
       modeStatement(db,userId,now),stateStatement(db,userId),
       db.prepare('SELECT '+columns+metadataColumns+' FROM orna_library WHERE user_id=? AND sequence>? ORDER BY sequence LIMIT ?').bind(userId,body.after,BATCH_SIZE+1)
     ]);
@@ -176,7 +177,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now()){
       .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,mutationTimes(c),userId,MAX_REVISION,userId,...gate.args,userId,c.key,c.base_revision,serialize(c.payload),...quota.args,c.base_revision,MAX_REVISION),
     select(db,userId,c.key,quota.args.length?quota:null)
   ];});
-  const [mode,stateResult,...results]=await db.batch([modeStatement(db,userId,now),stateStatement(db,userId),...statements]);
+  const [mode,stateResult,...results]=await readingBatch(db,userId,resetVersion,[modeStatement(db,userId,now),stateStatement(db,userId),...statements]);
   const failure=accessError(mode,stateResult.results[0]);
   if(failure)return failure;
   return json({results:body.changes.map((c,i)=>{

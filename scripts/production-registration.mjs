@@ -25,8 +25,8 @@ export async function checkRegistrationDeployment(transport=fetch,{expect='waitl
  insist(admission.status===200&&admission.data?.mode===expect,'unexpected product admission mode');
  const install=await get('/api/products/orna/install/crx');
  insist(install.status===401&&install.data?.error==='sign_in_required','anonymous initial installation not denied');
- const version=await get('/api/products/orna/update/version');
- insist(version.status===200&&/^[a-p]{32}$/.test(version.data?.id)&&/^\d+\.\d+\.\d+$/.test(version.data?.version)&&Object.keys(version.data).length===2,'public version discovery unavailable');
+ const version=await get('/api/products/orna/update/version?from=0.0.0');
+ insist(version.status===200&&/^[a-p]{32}$/.test(version.data?.id)&&/^\d+\.\d+\.\d+$/.test(version.data?.version)&&Array.isArray(version.data.notes)&&Object.keys(version.data).length===3,'public version discovery unavailable');
  const session=await get('/api/auth/get-session');
  insist(session.status===200&&session.data===null,'unexpected anonymous session');
  const entitlements=await get('/api/products/orna/billing/v1/entitlements');

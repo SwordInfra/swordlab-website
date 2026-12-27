@@ -80,7 +80,12 @@ test('every canonical privacy paragraph has complete translations',async()=>{
   const html=await readFile(new URL('../public/privacy/index.html',import.meta.url),'utf8');
   const section=html.match(/<section id="privacy-policy">([\s\S]*?)<\/section>/)[1];
   const keys=[...section.matchAll(/<(?:h2|p)>([^<>]+)<\/(?:h2|p)>/g)].map(m=>m[1].trim());
-  assert.equal(keys.length,12);
+  const original=await readFile(new URL('../public/privacy/en/index.html',import.meta.url),'utf8');
+  assert.equal(section,original.match(/<section id="privacy-policy">([\s\S]*?)<\/section>/)[1]);
+  assert.deepEqual([...section.matchAll(/<h2>([^<]+)<\/h2>/g)].map(m=>m[1]),[
+    'Data processing','Cover generation and network requests','Storage, sharing and deletion','Payments and subscriptions','Contact'
+  ]);
+  assert.ok(keys.length>=13);
   for(const locale of ['zh-CN','zh-TW','ja']){
     const catalog=context.SwordLabTranslations[locale];
     for(const key of keys)assert.ok(catalog[key]&&catalog[key]!==key,locale+': '+key);
@@ -89,6 +94,34 @@ test('every canonical privacy paragraph has complete translations',async()=>{
     assert.ok(!Object.hasOwn(catalog,'The English version is authoritative.'));
     assert.ok(catalog['For account deletion or privacy questions, contact SwordLab:']);
   }
+});
+
+test('Reader shares a localized model and key between translation and AI Chat',async()=>{
+  const context={};
+  runInNewContext(await read('site-i18n-catalog.js'),context);
+  const html=await readFile(new URL('../public/console/orna/reading/index.html',import.meta.url),'utf8');
+  const card=html.match(/<section id="ai-model"[\s\S]+?<\/section>/)?.[0];
+  assert.match(card,/id="translation-config"/,'existing Reader links still point to the model card');
+  assert.equal(card.match(/<form /g)?.length,1);
+  assert.match(card,/>AI model<\/h2>/);
+  const usage=card.match(/<small[^>]*>([^<]*AI Chat[^<]*)<\/small>/)?.[1];
+  assert.match(usage,/translation/i);
+  const labels=['AI model','About the AI model','Provider','Model','Save','Show API key','Hide API key'];
+  const catalog=context.SwordLabTranslations;
+  assert.deepEqual(labels.map(label=>catalog['zh-CN'][label]),['AI 模型','关于 AI 模型','服务商','模型','保存','显示 API Key','隐藏 API Key']);
+  for(const locale of ['zh-CN','zh-TW','ja']){
+    assert.match(catalog[locale][usage],/AI Chat/);
+    for(const label of labels)assert.ok(catalog[locale][label]&&catalog[locale][label]!==label,locale+' '+label);
+  }
+});
+test('the Privacy Policy covers AI Chat context, translation and shared key storage',async()=>{
+  const html=await readFile(new URL('../public/privacy/index.html',import.meta.url),'utf8');
+  assert.match(html,/SwordLab stores the key and selected model encrypted/);
+  assert.match(html,/selected for translation directly to DeepSeek/);
+  assert.match(html,/When you start AI Chat,.*PDF excerpts.*page numbers.*source link/);
+  assert.match(html,/questions, quotes and relevant conversation history/);
+  assert.match(html,/does not send the PDF file or local file path/);
+  assert.match(html,/SwordLab does not receive or store.*chat history/);
 });
 
 test('Chinese studio slogan matches the approved brand copy',async()=>{
@@ -150,10 +183,10 @@ test('approved landing copy stays consistent across all four languages',async()=
     "専用リーダーは不要"
   ],
   [
-    "Read webpages and PDFs in your familiar browser without installing a separate app or replacing its native PDF reader.",
-    "在熟悉的浏览器中直接阅读网页与 PDF，无需另装应用或替换原生 PDF 阅读器。",
-    "在熟悉的瀏覽器中直接閱讀網頁與 PDF，無需另裝應用程式或替換原生 PDF 閱讀器。",
-    "使い慣れたブラウザーで、専用アプリの追加や標準の PDF リーダーの置き換えをせずに、ウェブページも PDF もそのまま読めます。"
+    "Open a PDF link or a local file in your browser and start reading in Orna Reader.",
+    "在浏览器中打开 PDF 链接或本地文件，即可用 Orna Reader 阅读。",
+    "在瀏覽器中開啟 PDF 連結或本機檔案，即可用 Orna Reader 閱讀。",
+    "ブラウザーで PDF のリンクやローカルファイルを開くと、Orna Reader でそのまま読めます。"
   ],
   [
     "Read on Windows and macOS",
@@ -162,10 +195,10 @@ test('approved landing copy stays consistent across all four languages',async()=
     "Windows と macOS で読書を"
   ],
   [
-    "Enjoy a familiar reading experience in supported desktop versions of Microsoft Edge on Windows and macOS.",
-    "在 Windows 与 macOS 上受支持的 Microsoft Edge 桌面版中，享受熟悉的阅读体验。",
-    "在 Windows 與 macOS 上受支援的 Microsoft Edge 桌面版中，享受熟悉的閱讀體驗。",
-    "Windows と macOS の対応する Microsoft Edge デスクトップ版で、いつもの読書を楽しめます。"
+    "Read in Microsoft Edge or Google Chrome on Windows and macOS.",
+    "在 Windows 与 macOS 上使用 Microsoft Edge 或 Google Chrome。",
+    "在 Windows 與 macOS 上使用 Microsoft Edge 或 Google Chrome。",
+    "Windows と macOS の Microsoft Edge または Google Chrome で利用できます。"
   ],
   [
     "Save what matters to you",
