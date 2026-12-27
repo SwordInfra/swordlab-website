@@ -417,7 +417,11 @@ try {
     await assertNavigationFits();
     assert.ok(await page.getByRole('heading',{name:'Documentation',exact:true}).isVisible());
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'guide overflow '+width);
-    assert.equal(await page.locator('.guide-toc a').count(),9);
+    assert.equal(await page.locator('.guide-toc a').count(),12);
+    assert.deepEqual(await page.locator('.guide-toc a').evaluateAll(links=>links.map(a=>a.hash.slice(1))),
+      await page.locator('.guide-section').evaluateAll(sections=>sections.map(s=>s.id)));
+    assert.deepEqual(await page.locator('main a[href^="#"]').evaluateAll(links=>
+      links.filter(a=>!document.getElementById(a.hash.slice(1))).map(a=>a.hash)),[]);
     await page.locator('.guide-toc a[href="#cloud-sync"]').click();
     await page.waitForFunction(()=>document.querySelector('.guide-toc a[aria-current]')?.hash==='#cloud-sync');
     assert.ok(await page.locator('.guide-figure img').evaluateAll(images=>images.every(img=>img.complete&&img.naturalWidth>0)));

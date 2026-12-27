@@ -26,5 +26,6 @@ test('product instructions omit internal cover details from customer-facing data
  assert.doesNotMatch(data,internal);
  const guide=await read('public/products/orna/documentation/index.html');
  assert.doesNotMatch(guide,internal);
- assert.doesNotMatch(await read('public/assets/orna-guide/data-management.svg'),internal);
+ assert.match(guide,/src="\/assets\/orna-guide\/data-management\.png"/);
+ assert.doesNotMatch(guide,/data-management\.svg/);
 });

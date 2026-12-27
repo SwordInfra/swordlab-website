@@ -9,7 +9,7 @@
 .guide-toc a { padding:8px 12px; border-left:2px solid transparent; color:var(--muted-strong); font-size:14px; border-radius:0 6px 6px 0; }
 .guide-toc a:hover { color:var(--accent); }
 .guide-toc a[aria-current] { border-left-color:var(--accent); background:var(--accent-soft); color:var(--accent); font-weight:650; }
-.guide-content { min-width:0; max-width:850px; }
+.guide-content { min-width:0; max-width:850px; overflow-wrap:anywhere; }
 .guide-intro h1 { font-size:clamp(34px,5vw,48px); line-height:1.15; margin:12px 0; letter-spacing:-.045em; }
 .guide-intro .lede { margin:0 0 10px; }
 .guide-intro > p:last-child { color:var(--muted); margin:0; }
@@ -23,7 +23,9 @@
 .guide-section li { padding:3px 0; }
 .guide-section ol li::marker { color:var(--accent); font-weight:650; }
 .guide-figure { margin:20px 0 24px; }
-.guide-figure img { width:100%; height:auto; border:1px solid var(--line-strong); border-radius:10px; background:#fff; }
+.guide-figure img { display:block; width:100%; height:auto; border:1px solid var(--line-strong); border-radius:10px; background:#fff; }
+.guide-figure.console { max-width:704px; }
+.guide-figure.console img { border:0; border-radius:14px; }
 .guide-figure.narrow { max-width:640px; }
 .guide-figure.narrow img[src$="add-record.svg"] { max-width:460px; }
 .guide-figure figcaption { color:var(--muted); font-size:12px; margin:7px 0; }
@@ -32,6 +34,10 @@
 .guide-faq summary { cursor:pointer; font-weight:600; font-size:15px; }
 .guide-faq summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 .guide-faq details p { margin:10px 0 0; }
+@media(min-width:651px) and (max-height:760px) {
+ .guide-brand { margin:14px 0; }
+ .guide-toc a { padding-block:5px; }
+}
 @media(max-width:850px) { .guide-layout { grid-template-columns:180px minmax(0,1fr); gap:28px; } }
 @media(max-width:650px) {
  .guide-layout { grid-template-columns:minmax(0,1fr); gap:24px; padding-block:24px 48px; }
