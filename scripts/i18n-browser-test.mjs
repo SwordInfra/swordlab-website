@@ -46,8 +46,23 @@ export async function testSiteLocales(browser,url) {
     assert.equal(await page.locator('#brand-story-title').textContent(),'每一页，皆有迹可循');
     assert.match(await page.locator('.brand-story-copy p').first().textContent(),/《第二次莫伊图拉之战》。$/);
     assert.equal(await page.locator('#availability,.roadmap-note,.hero-copy .lede,.benefit-status').count(),0);
-    assert.equal(await page.locator('.preview-sidebar .preview-active').textContent(),'▤我的记录');
-    assert.equal(await page.locator('.preview-record-actions .preview-read').first().textContent(),'阅读 ↗');
+    const preview=page.locator('.reading-preview');
+    assert.equal(await page.locator('.visual-ai + .benefit-copy h3').textContent(),'AI 伴读，字里行间皆可问');
+    assert.deepEqual(await page.locator('.ai-bubble span').allTextContents(),['翻译','AI Chat']);
+    for(const lang of ['en','zh-CN','zh-TW','ja']){
+      await picker.selectOption(lang);
+      for(const theme of ['light','dark']){
+        if(await page.locator('html').getAttribute('data-theme')!==theme)await page.locator('.theme-toggle').click();
+        const image=await preview.evaluate(async el=>{
+          const shot=new Image();
+          shot.src=getComputedStyle(el).backgroundImage.slice(5,-2);
+          await shot.decode();
+          return [new URL(shot.src).pathname,shot.naturalWidth,shot.naturalHeight];
+        });
+        assert.deepEqual(image,['/assets/orna-home/'+lang+'-'+theme+'.jpg',1254,866]);
+      }
+    }
+    await page.locator('.theme-toggle').click();
     for(const width of [1440,1024,800,768,731,730,600,430,375,320]){
       await page.setViewportSize({width,height:900});
       for(const lang of ['en','zh-CN','zh-TW','ja']){
@@ -66,13 +81,10 @@ export async function testSiteLocales(browser,url) {
           return text.left<bounds.left-1||text.right>bounds.right+1;
         }).map(n=>n.textContent));
         assert.deepEqual(badHeadings,[],'Headings overflow at '+width+' / '+lang);
-        const clipped=await page.locator('.preview-library').evaluate(el=>{
-          const bounds=el.getBoundingClientRect();
-          return [...el.querySelectorAll('.preview-header-actions,.preview-sidebar,.tabs,.preview-filters,.record,.preview-record-actions,.preview-pagination')].some(node=>{
-            const rect=node.getBoundingClientRect();
-            return rect.left<bounds.left-1||rect.right>bounds.right+1||rect.bottom>bounds.bottom+1||node.scrollWidth>node.clientWidth+1;
-          });
-        });
+        const clipped=await page.locator('.reading-preview,.ai-sheet,.ai-bubble,.ai-selection,.visual-ai .visual-chip').evaluateAll(nodes=>nodes.some(node=>{
+          const rect=node.getBoundingClientRect(),bounds=node.closest('.preview-library,.benefit-visual').getBoundingClientRect();
+          return rect.left<bounds.left-1||rect.right>bounds.right+1||rect.bottom>bounds.bottom+1||node.scrollWidth>node.clientWidth+1;
+        }));
         assert.equal(clipped,false,'Preview overflow at '+width+' / '+lang);
       }
     }

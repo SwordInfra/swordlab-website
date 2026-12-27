@@ -189,16 +189,34 @@ test('approved landing copy stays consistent across all four languages',async()=
     "ブラウザーで PDF のリンクやローカルファイルを開くと、Orna Reader でそのまま読めます。"
   ],
   [
-    "Read on Windows and macOS",
-    "跨平台自在阅读",
-    "跨平台自在閱讀",
-    "Windows と macOS で読書を"
+    "Read between the lines with AI",
+    "AI 伴读，字里行间皆可问",
+    "AI 伴讀，字裡行間皆可問",
+    "AI と、行間まで読み解く"
   ],
   [
-    "Read in Microsoft Edge or Google Chrome on Windows and macOS.",
-    "在 Windows 与 macOS 上使用 Microsoft Edge 或 Google Chrome。",
-    "在 Windows 與 macOS 上使用 Microsoft Edge 或 Google Chrome。",
-    "Windows と macOS の Microsoft Edge または Google Chrome で利用できます。"
+    "Read across languages. Explore what moves you with AI.",
+    "消除跨语言阅读障碍，随时与AI共探精彩内容。",
+    "消除跨語言閱讀障礙，隨時與 AI 共探精彩內容。",
+    "言葉の壁を越えて、心ひかれる一節をいつでも AI とともに。"
+  ],
+  [
+    "Translate",
+    "翻译",
+    "翻譯",
+    "翻訳"
+  ],
+  [
+    "Sign in and add your API key",
+    "登录后使用自己的 API 密钥",
+    "登入後使用自己的 API 金鑰",
+    "ログイン後に自分の API キーを使用"
+  ],
+  [
+    "Orna Reading Activity with recently read books, category shelves and reading overview",
+    "Orna 阅读足迹，展示最近阅读、分类书架和阅读概览",
+    "Orna 閱讀足跡，顯示最近閱讀、分類書架和閱讀概覽",
+    "Orna の読書の記録。最近読んだ本、カテゴリー別の本棚、読書の概要を表示。"
   ],
   [
     "Save what matters to you",
