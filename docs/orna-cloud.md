@@ -109,8 +109,9 @@ unrelated settings and never disable sync merely to configure PDF storage.
 Migration `0004_orna_settings.sql` adds one Orna settings row per user with user_id (PK/FK,
 cascade delete), sync_mode (CHECK constraint), and updated_at (Unix ms).
 Missing rows mean off. Existing local opt-ins do not silently enable the new
-product-specific setting. Google Drive and Evernote are unavailable until their
-authorization and adapters ship.
+product-specific setting. Reading records always sync through Orna Cloud when enabled.
+Google Drive and Dropbox are planned only for PDF file storage, not reading-data
+synchronization, and are unavailable until authorization and adapters ship.
 
 The native progress endpoints reject inactive Orna Cloud with HTTP 409.
 Mode check and progress operations share the same D1 transaction. The plugin

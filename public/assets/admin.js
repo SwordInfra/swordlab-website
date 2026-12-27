@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id);
 const api='/admin/api/orna/users';
 let sequence=0, page=1, query='', total=0;
 const limit=25;
-const modes={off:'关闭',orna_cloud:'Orna Cloud',google_drive:'Google Drive',evernote:'Evernote'};
+const modes={off:'关闭',orna_cloud:'Orna Cloud'};
 const mode=v=>modes[v]||'未知';
 const date=v=>{
   if(v===null||v===undefined)return '—';

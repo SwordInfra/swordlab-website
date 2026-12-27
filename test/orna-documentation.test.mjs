@@ -15,6 +15,7 @@ test('Orna documentation is public, linked from product pages only and has navig
   assert.match(doc,/no account/i);
   assert.doesNotMatch(doc,/Evernote|sync-mode\.svg/i);
   assert.match(doc,/Off and Orna Cloud/);
+  assert.match(doc,/Google Drive and Dropbox are planned options for PDF files/);
   assert.match(doc,/Online PDFs.*Plus and Pro/);
   assert.match(doc,/Local PDFs.*Pro/);
   assert.match(doc,/Cloud and local data are retained/i);

@@ -95,7 +95,9 @@ test('product landing presents three pillars with three benefits each and explic
     assert.equal([...section.matchAll(/class="benefit-visual/g)].length, 3, id);
     if (id === 'privacy-first') {
       assert.match(section, /Google Drive/);
-      assert.match(section, /<img src="\/assets\/evernote.svg" width="24" height="24" alt=""><b>Evernote<\/b>/);
+      assert.match(section, /<b>Dropbox<\/b>/);
+      assert.doesNotMatch(section, /evernote/i);
+      assert.match(section, /PDF storage in Google Drive and Dropbox is planned/);
       assert.match(section, /planned/i);
       assert.doesNotMatch(section, /Orna Cloud available|class="benefit-status"/);
       assert.match(section, /Orna Cloud/);
