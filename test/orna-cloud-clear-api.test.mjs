@@ -123,6 +123,19 @@ test('cloud clear requires verified web session, current password and explicit c
   assert.equal((await check(await plugin('library/list',{after:500}),200)).records.length,1);
   await check(await get(batch,{token:started.token}),200);
   assert.equal((await db.prepare('SELECT COUNT(*) n FROM orna_library WHERE user_id=?').bind(a.id).first()).n,1);
+  const book={kind:'record',source:'web',url:'https://example.test/read',title:'Read',category_id:null,
+    created_at:100,local_id:null,content_hash:null,reading_status:'reading'};
+  const bookKey=createHash('sha256').update(JSON.stringify(['orna-library-v1',a.id,book.source,book.url])).digest('base64url');
+  const enroll=async (version,fields={})=>(await check(await plugin('library/push',{changes:[{
+    key:bookKey,payload:book,base_revision:0,mutation_id:crypto.randomUUID(),...fields
+  }]},version),200)).results[0];
+  assert.equal((await enroll('1',{last_read_at:200})).record.last_read_at,200);
+  const {beginExport,exportPage}=await import('../src/products/orna/cloud-export.mjs');
+  const owner={user:{id:a.id,emailVerified:true},session:{id:'current'}};
+  const {next}=await beginExport(db,env.BETTER_AUTH_SECRET,owner);
+  const catalog=await exportPage(db,env.BETTER_AUTH_SECRET,owner,next);
+  assert.deepEqual(catalog.items.find(item=>item.key===bookKey).payload,book);
+  assert.doesNotMatch(JSON.stringify(catalog),/field_times|submitted_read_at/);
   // Simulate a slow client. Admission and header validation pass at v1,
   // but a second clear finishes while the worker is reading the body.
   const progress={changes:[{key,page:1,base_revision:0,device_id:crypto.randomUUID(),mutation_id:crypto.randomUUID()}]};
@@ -138,5 +151,8 @@ test('cloud clear requires verified web session, current password and explicit c
   assert.equal((await db.prepare('SELECT COUNT(*) n FROM orna_progress WHERE user_id=?').bind(a.id).first()).n,0);
   const fresh=await check(await plugin('progress/push',progress,'2'),200);
   assert.equal(fresh.results[0].status,'applied');
+  const readded=await enroll('2');
+  assert.equal(readded.status,'applied');
+  assert.equal('last_read_at' in readded.record,false);
  }finally{await mf.dispose();}
 });

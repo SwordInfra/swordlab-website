@@ -64,9 +64,12 @@ test('mobile Reader uses real verified login, restricted leases and the shared P
       return {key,mutation_id:crypto.randomUUID(),base_revision:0,payload:{kind:'record',title:source,url,source,
         local_id:source==='local_pdf'?local:null,content_hash:null,category_id:null,reading_status:'reading',created_at:100}};
     });
+    changes[0].last_read_at=200;
     await accepted(await request('library/push',desktop,{changes}));
     const shelf=await accepted(await request('mobile/library?after=0',access));
     assert.equal(shelf.records.length,2);
+    assert.doesNotMatch(JSON.stringify(shelf),/field_times|last_read_at|submitted_read_at/);
+    assert.equal(shelf.records[0].operation_at,null);
     assert.equal(JSON.stringify(shelf).includes('file:///'),false);
     assert.equal(shelf.records[0].revision,0);
     const beat=()=>acceptedRequest('mobile/heartbeat');

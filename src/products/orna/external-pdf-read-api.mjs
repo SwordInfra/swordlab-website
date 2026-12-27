@@ -83,7 +83,7 @@ export async function externalPdfReadRequest(env,request,op,{userId,key,scope,ti
       if(meta.revisionId!==row.object_version)throw fail('drive_object_changed');
       await current();
       if(op===undefined)return json({status:'stored'});
-      if(op==='open'||op==='open-direct')return json({url:await issueTicket(binding)});
+      if(op==='open'||op==='open-direct')return json({url:await issueTicket(binding),cache_version:op==='open-direct'?binding:undefined});
     }
     const start=range?.start??0,end=range?.end??row.size_bytes-1;
     headers.set('Content-Length',String(end-start+1));

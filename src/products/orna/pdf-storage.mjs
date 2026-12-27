@@ -6,7 +6,7 @@ import {cloudAccess,cloudAccessCondition} from './cloud-retention.mjs';
 import {effectivePlanSql,getEntitlements} from './billing.mjs';
 import {storageCapacity,reservePdfPart,reservedManifest} from './storage-quota.mjs';
 import {createR2PdfProvider} from './r2-pdf-provider.mjs';
-import {extensionSessionScope,extensionPrincipalByScope} from '../../shared/auth/extension.mjs';
+import {digest,extensionSessionScope,extensionPrincipalByScope} from '../../shared/auth/extension.mjs';
 
 const LIMIT=32*1024*1024; // legacy clients only
 const PART_SIZE=8*1024*1024, MAX_BYTES=1024**3, MAX_PARTS=MAX_BYTES/PART_SIZE;
@@ -341,9 +341,11 @@ export async function pdfRequest(env,request,key,op,user,token,resetVersion=0){
   if(op==='open-direct'){
     if(method!=='POST'||!token)return error(405,'method_not_allowed');
     const row=readRow??await access(db,user.id,key,resetVersion);if(row.failure)return row.failure;
-    if(!row.object_key||!await provider.stat(row.object_key))return error(404,'pdf_missing');
+    const object=row.object_key&&await provider.stat(row.object_key);
+    if(!object)return error(404,'pdf_missing');
     if(!provider.signingReady)return error(503,'direct_upload_unconfigured');
-    return json({url:await provider.signRead(row.object_key)});
+    const cache_version=object.version?await digest(JSON.stringify(['orna-r2-reader-v1',row.object_key,object.version])):undefined;
+    return json({url:await provider.signRead(row.object_key),cache_version});
   }
   if(op==='open'){
     if(method!=='POST'||!token)return error(405,'method_not_allowed');
