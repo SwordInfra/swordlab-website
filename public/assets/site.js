@@ -58,7 +58,7 @@ if (accountNav) {
     let user = null, shared;
     delete window.ornaInitialSession;
     try {
-      const pending = fetch('/api/auth/get-session', {
+      const pending = (globalThis.ornaRead??fetch)('/api/auth/get-session', {
         credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(5000)
       }).then(response=>{
         if(id===requestId)delete window.ornaInitialSession;

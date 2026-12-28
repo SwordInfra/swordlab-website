@@ -50,9 +50,13 @@ export async function ornaProductAccessAllowed(env,userId){
   }
   // A configured deployment (or an existing foundation) fails closed on
   // any database failure. Membership enforcement is independent of mode.
-  const row=await db.prepare(`SELECT
-    EXISTS(SELECT 1 FROM orna_membership_cutover WHERE id=1) AS enforced,
-    EXISTS(SELECT 1 FROM orna_memberships WHERE user_id=?) AS member`).bind(userId).first();
+  const row=await membershipStatement(db,userId).first();
   if(!row)throw Error('membership_unavailable');
   return !row.enforced||!!row.member;
+}
+
+export function membershipStatement(db,userId){
+  return db.prepare(`SELECT
+    EXISTS(SELECT 1 FROM orna_membership_cutover WHERE id=1) AS enforced,
+    EXISTS(SELECT 1 FROM orna_memberships WHERE user_id=?) AS member`).bind(userId);
 }

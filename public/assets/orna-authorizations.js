@@ -8,7 +8,7 @@ const say=(copy='')=>{setCopy($('authorization-message'),copy);$('authorization-
 const pendingResult=new URL(location.href).searchParams.get('storage_auth');
 if(location.search)history.replaceState(null,'',location.pathname);
 async function request(path,input){
-  const response=await fetch(base+path,{credentials:'same-origin',cache:'no-store',method:input===undefined?'GET':'POST',
+  const response=await (globalThis.ornaRead??fetch)(base+path,{credentials:'same-origin',cache:'no-store',method:input===undefined?'GET':'POST',
     ...(input===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(input)})});
   if(response.status===401){location.replace('/account/?product=orna&view=authorizations');return null;}
   if(response.status===403&&(await response.clone().json().catch(()=>null))?.error==='orna_activation_required'){location.replace('/products/orna/activate/?continue=authorizations');return null;}

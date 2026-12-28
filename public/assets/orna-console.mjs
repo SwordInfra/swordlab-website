@@ -14,7 +14,7 @@ const sidebar=layout.querySelector('aside');
 const account=document.querySelector('[data-account-nav]');
 const pages=new Map(),pending=new Map();
 const ttl=30000;
-let sequence=0,active=location.pathname;
+let sequence=0,active=location.pathname,checkoutEnabled=false;
 
 function register(path,main,title){
   const entry={main,title,last:performance.now()};
@@ -36,8 +36,9 @@ function prepare(path){
         const doc=new DOMParser().parseFromString(await response.text(),'text/html');
         const main=doc.querySelector('main.orna-settings-main');
         if(!main||!doc.querySelector('script[src="/assets/orna-console.mjs"]'))throw Error();
+        if(path===root+'subscription/')checkoutEnabled=main.querySelector('[data-live-billing]')?.dataset.checkoutEnabled==='true';
         return {main,title:doc.title,dialogs:[...doc.querySelectorAll('body > dialog')]};
-      }).catch(()=>null);
+      }).catch(()=>{pending.delete(path);return null;});
     pending.set(path,request);
   }
   return pending.get(path);
@@ -58,10 +59,11 @@ function locked(){
 }
 async function navigate(path,push){
   const ticket=++sequence;
-  if(path===active)return;
+  if(path===active){window.ornaStartReads?.(null);return;}
   try{
     let next=pages.get(path);
     const first=!next;
+    window.ornaStartReads?.(first?path:null,checkoutEnabled);
     const markup=first?await prepare(path):null;
     if(ticket!==sequence)return;
     if(locked()){
@@ -123,3 +125,16 @@ document.addEventListener('visibilitychange',()=>{
     for(const page of pages.values())page.last=-Infinity;
   }
 });
+
+// Prepare only public markup and code. Never speculate about account data.
+// Yield to the initial page and avoid background work on metered links.
+function warmPanels(){
+  const connection=navigator.connection;
+  if(document.hidden||connection?.saveData||/2g/.test(connection?.effectiveType))return;
+  for(const path of routes.keys())if(!pages.has(path))void prepare(path);
+}
+window.addEventListener('load',async()=>{
+  await window.ornaInitialReads;
+  if(window.requestIdleCallback)window.requestIdleCallback(warmPanels,{timeout:1200});
+  else setTimeout(warmPanels,200);
+},{once:true});

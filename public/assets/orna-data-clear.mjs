@@ -25,7 +25,7 @@ export async function runClear(start,fetchBatch,onProgress,signal){
 }
 const messages={clear_password_invalid:'Incorrect password. Please try again.',rate_limited:'Too many attempts. Please try again later.',clear_changed:'Cloud data changed. Reload and try again.',clear_authorization_invalid:'Clear authorization expired. Confirm your password again.'};
 async function request(url,body,signal){
-  const response=await fetch(url,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),signal});
+  const response=await (globalThis.ornaRead??fetch)(url,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),signal});
   if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(response.status===401?'sign_in_required':data.error||'clear_unavailable');}
   return response.json();
 }

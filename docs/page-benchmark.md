@@ -212,3 +212,33 @@ localization and account changes. The Orna repository's main-only Production
 console timings job compares fresh direct visits, first switches and returns.
 For each pair compare the same destination and phase. Time to visible data
 on a return excludes background validation. The refresh must also succeed.
+
+## Console first load and server timings
+
+On a direct visit the early script requests that page's data before the
+translation catalog. First sidebar clicks start the same reads alongside
+the panel load. These requests are consumed once, expire after five seconds
+and are discarded on a superseding navigation or a visibility change.
+After load and the initial responses, an idle callback prepares the remaining
+public markup and modules. It skips hidden documents, Save-Data and 2G links.
+Only the requested panel starts a private read.
+
+With admission configured, a verified member's settings, usage, devices,
+Reader configuration, storage connections and trial reads each use one
+session lookup and one D1 batch on a warm reader. The first batch result gates
+the remaining rows. The clear-status read remains independent of membership.
+No session result is cached. Mutations retain their own authorization paths.
+
+The listed successful GETs and checkout status return Server-Timing in ms.
+The auth metric includes Better Auth and its database work. The d1 metric
+measures the subsequent snapshot round trip, including membership if needed.
+The app metric is remaining Worker wall time and total covers the complete
+handler. Worker clocks may report zero between I/O operations. These are
+neither CPU times nor separate measurements of SQL execution. Browser
+durations also include network, asset loading and rendering. Compare
+individual observations before computing medians, never sum the medians.
+
+Run the main-only Production console timings job in SwordInfra/Orna with
+the deployed baseline and candidate. Compare direct, first sidebar, and
+immediate return separately. The marker is the early script, and the
+harness exports only numeric durations for known metrics.

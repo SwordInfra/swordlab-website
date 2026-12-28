@@ -90,3 +90,34 @@ export async function testConsoleNavigation(browser,url){
     assert.deepEqual(errors,[]);
   }finally{resume();release();await page.close();}
 }
+
+export async function testEarlyReads(browser,url){
+  const page=await browser.newPage();
+  page.setDefaultTimeout(4000);
+  let unblock;
+  const gate=new Promise(r=>{unblock=r;});
+  const calls=[];
+  await page.route('**/assets/site-i18n-catalog.js',async r=>{await gate;await r.continue();});
+  await page.route('**/api/**',async route=>{
+    const path=new URL(route.request().url()).pathname;
+    calls.push(path);
+    if(path.endsWith('/get-session'))return route.fulfill({json:{user:{id:'a',name:'A',emailVerified:true}}});
+    if(path.endsWith('/devices'))return route.fulfill({json:{plan:'pro',online:0,limit:10,devices:[]}});
+    if(path.endsWith('/translation/config'))return route.fulfill({json:{configured:false}});
+    return route.fulfill({json:{initialize:null}});
+  });
+  try{
+    const early=page.waitForRequest(r=>r.url().endsWith('/orna/devices'));
+    await page.goto(url+'/console/orna/devices/',{waitUntil:'commit'});
+    await early;
+    unblock();
+    await page.locator('#device-content').waitFor();
+    await page.waitForFunction(()=>performance.getEntriesByType('resource').some(r=>r.name.endsWith('/console/orna/reading/')));
+    assert.equal(calls.filter(c=>c.endsWith('/devices')).length,1);
+    assert.equal(calls.filter(c=>c.endsWith('/get-session')).length,1);
+    assert.equal(calls.filter(c=>c.endsWith('/translation/config')).length,0);
+    await page.locator('.settings-nav-item[href="/console/orna/reading/"]').evaluate(el=>el.click());
+    await page.locator('#translation-form').waitFor();
+    assert.equal(calls.filter(c=>c.endsWith('/translation/config')).length,1);
+  }finally{unblock();await page.close();}
+}
