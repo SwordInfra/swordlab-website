@@ -141,7 +141,7 @@ function render(data){
   remove.hidden=!configured;
 }
 async function request(method,body,url=path,signal){
-  const response=await fetch(url,{method,signal,credentials:'same-origin',cache:'no-store',redirect:'error',
+  const response=await (globalThis.ornaRead??fetch)(url,{method,signal,credentials:'same-origin',cache:'no-store',redirect:'error',
     ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
   if(response.status===401){location.replace('/account/?product=orna&view=reading');return null;}
   if(response.status===403&&(await response.clone().json().catch(()=>null))?.error==='orna_activation_required'){location.replace('/products/orna/activate/?continue=reading');return null;}

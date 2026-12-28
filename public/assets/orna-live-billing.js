@@ -47,7 +47,7 @@ function failure(error){
   message(messages[error?.code]||'Unable to complete the request. Please refresh the status or try again.','error');
 }
 async function request(path,body,initial){
-  const response=await (initial??fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)}));
+  const response=await (initial??(globalThis.ornaRead??fetch)(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)}));
   let data;try{data=await response.json();}catch{data=null;}
   if(!response.ok||!data||typeof data!=='object'){const error=Error('billing_request_failed');error.status=response.status;error.code=data?.error;throw error;}
   return data;

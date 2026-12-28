@@ -29,7 +29,8 @@ export function liveBillingPage(path,html,{checkout=false}={}){
   if(exact(path,subscription)){
     const marker='data-live-billing data-checkout-enabled="false"';
     if(html.split(marker).length!==2)return null;
-    return checkout?html.replace(marker,'data-live-billing data-checkout-enabled="true"'):html;
+    return checkout?html.replace(marker,'data-live-billing data-checkout-enabled="true"')
+      .replace('<script src="/assets/orna-early.js"','<script src="/assets/orna-early.js" data-checkout'):html;
   }
   return null;
 }

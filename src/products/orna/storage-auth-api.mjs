@@ -1,7 +1,7 @@
 import {revokeStorageAccess} from './storage-token-lifecycle.mjs';
 import {storageOAuthConfig,storageKeyring} from './storage-oauth.mjs';
-import {beginStorageAuthorization,consumeStorageAuthorization,completeStorageAuthorization,listStorageConnections} from './storage-connections.mjs';
-import {getEntitlements} from './billing.mjs';
+import {beginStorageAuthorization,consumeStorageAuthorization,completeStorageAuthorization,listStorageConnections,connectionsStatement} from './storage-connections.mjs';
+import {getEntitlements,entitlementStatements,resolveEntitlements} from './billing.mjs';
 import {ornaActivationRequired} from './membership.mjs';
 
 const base='/api/products/orna/storage-auth/v1';
@@ -32,7 +32,7 @@ async function readInput(request){
 // The Worker supplies cookie-authenticated web session and product membership
 // functions. Provider operations are injectable for isolated unit tests only.
 export async function storageAuthorizationRequest(request,env,{
-  getSession,productAccess,
+  getSession,productAccess,reader,
   entitled=async id=>(await getEntitlements(env.AUTH_DB,id)).effective_plan==='pro',
   list=listStorageConnections,begin=beginStorageAuthorization,complete=completeStorageAuthorization,consume=consumeStorageAuthorization,revoke=revokeStorageAccess
 }){
@@ -48,13 +48,21 @@ export async function storageAuthorizationRequest(request,env,{
   try{
     const session=await getSession();
     if(!validSession(session))return callback?redirect(provider,'sign_in_required'):error(401,'sign_in_required');
+    const overview=(can_authorize,connections)=>{
+      const ring=storageKeyring(env);
+      return json({can_authorize,providers:providers.map(p=>({provider:p,configured:configured(env,p,ring)})),connections});
+    };
+    if(reader&&path===base+'/connections'){
+      const id=session.user.id;
+      return await reader.read(id,async db=>{
+        const [links,...grants]=await db.batch([connectionsStatement(db,id),...entitlementStatements(db,[id])]);
+        const [subscription,trial,grant]=grants.map(r=>r.results[0]??null);
+        return overview(resolveEntitlements(subscription,trial,Date.now(),grant).effective_plan==='pro',links.results);
+      },()=>json(ornaActivationRequired,403));
+    }
     if(!await productAccess(session.user.id))return callback?redirect(provider,'failed'):json(ornaActivationRequired,403);
+    if(path===base+'/connections')return overview(await entitled(session.user.id),await list(env.AUTH_DB,session.user.id));
     const ring=storageKeyring(env);
-    if(path===base+'/connections')return json({
-      can_authorize:await entitled(session.user.id),
-      providers:providers.map(p=>({provider:p,configured:configured(env,p,ring)})),
-      connections:await list(env.AUTH_DB,session.user.id)
-    });
     if(remove){
       const input=await readInput(request);
       if(!input||Object.keys(input).length!==4||!providers.includes(input.provider)||typeof input.connection_id!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(input.connection_id)||!Number.isSafeInteger(input.expected_version)||input.expected_version<1||input.confirm!==true)return error(400,'invalid_request');
