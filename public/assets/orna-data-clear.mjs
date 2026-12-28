@@ -50,8 +50,13 @@ function setup(){
       setCopy($('clear-count'),'{0} items remaining',count);
     }
   }
-  async function refresh(){
-    action.disabled=true;
+  let reading;
+  function refresh(warm=false){
+    if(!reading)reading=readStatus(warm).finally(()=>{reading=null;});
+    return reading;
+  }
+  async function readStatus(warm){
+    if(!warm)action.disabled=true;
     try{
       const next=await request(path),count=remainingCount(next);
       // A previous cloud-only clear can be resumed, never started. Require matching confirmation copy.
@@ -94,7 +99,7 @@ function setup(){
     if(state.scope!==previous.scope||state.clearing!==previous.clearing||state.reset_version!==previous.reset_version){
       say($('clear-message'),messages.clear_changed,'error');return;
     }
-    show();
+    if(!main.hidden&&!dialog.open)show();
   });
   $('clear-cancel').addEventListener('click',()=>{if(!active)close();});
   dialog.addEventListener('cancel',event=>{event.preventDefault();if(!active)close();});
@@ -117,6 +122,17 @@ function setup(){
     }
     finally{if(active===controller)active=null;password.disabled=false;submit.disabled=false;$('clear-cancel').disabled=false;render();}
   });
+  const main=card.closest('main');
+  main.ornaView={
+    leave(){
+      active?.abort();active=null;token=null;failed=false;password.value='';
+      main.cancelExport?.();
+    },
+    refresh(warm){
+      if(!warm)card.hidden=true;
+      return refresh(warm);
+    }
+  };
   window.addEventListener('pagehide',()=>active?.abort());
   window.addEventListener('pageshow',event=>{if(event.persisted){active=null;token=null;failed=false;password.disabled=false;submit.disabled=false;$('clear-cancel').disabled=false;if(dialog.open)close();void refresh();}});
   void refresh();

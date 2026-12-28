@@ -83,6 +83,7 @@ function render(data){
     info.append(heading,ip,login);
     const remove=element('button','primary device-remove','Remove');remove.type='button';remove.disabled=busy;
     remove.onclick=()=>{
+      if(busy)return;
       selected=device;
       $('device-dialog-icon').replaceChildren(deviceIcon(device.platform));
       setCopy($('device-dialog-name'),'{0} · {1}',names[device.browser]||'Browser',systems[device.platform]||'Unknown');
@@ -97,7 +98,7 @@ async function load(){
   if(busy)return;busy=true;$('device-retry').hidden=true;
   if(!current)say('Loading devices…');
   try{const value=await request();if(value){busy=false;render(value);say();void initializeAuthenticatedRetain();}}
-  catch{say('Unable to load devices. Please retry.');$('device-retry').hidden=false;}
+  catch{if(main.hidden||!current)$('device-content').hidden=true;say('Unable to load devices. Please retry.');$('device-retry').hidden=false;}
   finally{busy=false;}
 }
 $('device-retry').onclick=load;
@@ -111,6 +112,11 @@ $('device-confirm').onclick=async()=>{
   await load();
 };
 new MutationObserver(updateTimes).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+const main=list.closest('main');
+main.ornaView={refresh(warm){
+  if(!warm&&!busy){current=null;$('device-content').hidden=true;}
+  return load();
+}};
 await load();
-setInterval(()=>{if(!document.hidden&&!dialog.open)void load();},15000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!dialog.open)void load();});
+setInterval(()=>{if(!main.hidden&&!document.hidden&&!dialog.open)void load();},15000);
+document.addEventListener('visibilitychange',()=>{if(!main.hidden&&!document.hidden&&!dialog.open)void load();});

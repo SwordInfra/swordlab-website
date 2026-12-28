@@ -188,3 +188,27 @@ These figures cover local dispatch through response parsing. They exclude
 production traffic, browser rendering and network routes. In particular the
 single large Reader config outlier affects its local baseline P95. Do not
 sum parallel API timings to forecast page latency.
+
+## Orna sidebar navigation
+
+The six standalone URLs and their HTML remain the source of the panels.
+Plain sidebar clicks reuse the document. Hover or focus prepares only the
+same-origin markup and module files. Back and forward select the same views.
+Modified clicks, deep links, callbacks and a failed panel load retain full
+navigation. Only allowlisted modules are imported. Keep IDs unique across
+panels and their dialogs.
+
+The same tab may display an existing view for 30 seconds from its previous
+visit while refreshing it. No page response is written to local storage.
+Leaving the tab invalidates this reuse window. A changed verified account
+discards the document. Reader secrets are cleared when leaving the view,
+hidden devices stop polling and leaving Data aborts a running clear.
+Subscription starts the session, trial and checkout reads together. Billing
+mutations retain a fresh identity check. One Paddle instance is shared across
+Retain and checkout.
+
+Run the browser suite for authenticated navigation, blocked refresh, history,
+localization and account changes. The Orna repository's main-only Production
+console timings job compares fresh direct visits, first switches and returns.
+For each pair compare the same destination and phase. Time to visible data
+on a return excludes background validation. The refresh must also succeed.

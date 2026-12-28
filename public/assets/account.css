@@ -281,3 +281,5 @@
   .pdf-provider-setting{flex-wrap:wrap}
   .pdf-provider-setting select{width:100%;max-width:none}
 }
+
+.orna-settings-layout[hidden],.orna-settings-main[hidden]{display:none!important}
