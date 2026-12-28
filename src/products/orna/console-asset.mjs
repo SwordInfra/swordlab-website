@@ -49,15 +49,13 @@ export function builtConsole(request,env,url,bundle){
   // The panel preloader parses markup only. Never duplicate inline assets
   // in its five background responses.
   if(request.headers.get('Sec-Fetch-Dest')!=='empty'){
-    const modules=[...html.matchAll(/<script type="module" src="([^"]+)"/g)]
-      .map(([,src])=>'<link rel="modulepreload" href="'+src+'">').join('');
-    const imports=html.match(/<link rel="modulepreload" [^>]+>/g)??[];
     html=html.replace(/<link rel="modulepreload" [^>]+>/g,'')
+      .replace(/<script type="module" src="\/assets\/[^"]+"><\/script>/g,'')
       .replace(/<script src="\/assets\/orna-presentation\.js"( data-checkout)?><\/script>/,
-        (_,flag='')=>modules+imports.join('')+'<script'+flag+'>'+bundle.script+'</script>')
+        (_,flag='')=>'<script'+flag+'>'+bundle.script+'</script>')
       .replace('<link rel="stylesheet" href="/assets/orna-presentation.css">',()=>'<style>'+bundle.style+'</style>')
       .replace('<script src="/assets/site.js" defer></script>','')
-      .replace('</body>',()=>'<script>'+bundle.header+'</script></body>');
+      .replace('</body>',()=>'<script>'+bundle.header+'</script><script type="module" data-orna-views>'+bundle.views+'</script></body>');
   }
   return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
 }
