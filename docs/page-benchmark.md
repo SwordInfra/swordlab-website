@@ -22,7 +22,7 @@ The fixture serves the actual static frontend, synthetic read-only APIs and no e
 
 ## Metrics
 
-- Critical content ready: visible enabled non-inert target; account login/profile, Console product list, cloud usage and settings separately, subscription, devices, clear-data control, admission and Admin tables. Static pages use a heading milestone, not full interaction readiness.
+- Critical content ready: visible enabled non-inert target; account login/profile, Console product list, cloud usage and settings separately, subscription, devices, Reader form, storage authorization list, clear-data control, admission and Admin tables. Static pages use a heading milestone, not full interaction readiness.
 - Navigation TTFB, FCP, last observed LCP candidate, DOMContentLoaded, load event, resource count, transferred bytes, optional JS heap bytes, API count/status and Resource Timing waterfall (no query strings). Fixture Server-Timing is injected delay, not Worker/D1 cost. LCP is not field Core Web Vitals.
 - JSON includes raw samples, P50/P95/max (nearest rank), attempts, errors, commit, host and browser. Missing values stay null; failed measured samples are counted and make the command exit nonzero. One sample is a smoke, not P95 evidence.
 - BENCH_LIVE=1 enables a separate unauthenticated public diagnostic, limited to same-origin GET/HEAD. It excludes Console/Admin, blocks third parties, disables HTTP cache via interception, and measures heading readiness. Do not compare it directly with fixture results or infer authenticated latency.
@@ -102,3 +102,46 @@ node scripts/benchmark-library-count.mjs
 | 50000 | 63.882 / 57.628 | 74.598 / 30.356 |
 
 EXPLAIN QUERY PLAN selects the index in these fixtures; actual optimizer choices depend on statistics and data distribution. The count still scans matching index entries, so this is not O(1) and does not establish production D1 latency or billing rows-read. Index maintenance adds write/storage overhead; measure production read/write cost after deployment. No Worker/API changes, no PDF-size counter change. Apply the migration only after PR approval and required CI success; existing queries remain valid without the index.
+
+
+## Orna management pages (#266, #268, #269)
+
+Run the same benchmark script and report helper against both checkouts.
+The fixture uses exact public asset rules from `public/_headers`, conditional
+GETs for other assets and a fixed response delay for each static asset request.
+It serves a synthetic verified Pro account with checkout disabled. No payment,
+external authorization or key reveal is performed.
+
+```sh
+BENCH_ROUTES=/console/orna/,/console/orna/reading/,/console/orna/subscription/,/console/orna/devices/,/console/orna/data/,/console/orna/authorizations/ \
+BENCH_PLANS=pro BENCH_WIDTHS=1440 BENCH_DELAYS=200 BENCH_ASSET_DELAY=120 \
+BENCH_SAMPLES=5 BENCH_TIMEOUT_MS=4500 npm run benchmark:pages
+```
+
+Shared CSS, theme, language resources and the copy helper have a five-minute
+browser lifetime. A deployment can therefore take up to five minutes to refresh
+those presentation files for a returning visitor. Page controllers, HTML,
+sessions, authorization results and product APIs are outside these rules.
+Module preloads start the dependencies of each page controller from its HTML.
+The initial subscription and data views may join the navigation's pending
+session check once. Visibility changes and restored tabs make a new request.
+Billing operations still validate the current account and wait for authorization.
+
+The table reports Chromium 141, Playwright 1.56.1 on Linux, with 128 synthetic
+records. Times are navigation to usable content in milliseconds, P50 / P95.
+Each cell has five samples, so P95 is the maximum. These are controlled local
+comparisons against 6d6b878. Real network, Worker and D1 latency vary.
+
+| Page | Cold before → after | Warm before → after | Warm P50 reduction |
+| --- | ---: | ---: | ---: |
+| Cloud Sync | 865/943 → 712/727 | 897/916 → 490/501 | 45.4% |
+| Authorizations | 842/869 → 628/664 | 840/888 → 395/408 | 53.0% |
+| Data | 829/845 → 644/661 | 816/871 → 489/535 | 40.1% |
+| Devices | 846/932 → 654/671 | 797/888 → 398/399 | 50.1% |
+| Reader | 783/796 → 655/661 | 741/774 → 403/411 | 45.6% |
+| Subscription | 1046/1126 → 875/891 | 993/994 → 610/624 | 38.6% |
+
+All 120 measured visits reached their page-specific ready condition. Both
+Data and Subscription made one initial session request instead of two in
+every sample. This comparison precedes relocating the opt-in attribute from
+the shared navigation to the page body. The PR includes the verification run.
