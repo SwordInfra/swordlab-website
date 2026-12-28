@@ -17,7 +17,9 @@ Run `node --test test/orna-mobile.test.mjs` for Better Auth, device leases, D1 a
 
 The first full fetch reads up to 80 PDFs per page. Keep the first page’s `shelf_scope`, `shelf_version` and `catalog_cursor` with the progress revisions from the completed snapshot. A heartbeat with the same scope and version can skip enumeration while still renewing the device lease. Reset, entitlement, file settings and source preference take precedence over this check.
 
-For a manual refresh or changed heartbeat, request `library?after=<catalog_cursor>&since=<shelf_version>&scope=<shelf_scope>`. A response with `delta: true` contains changed PDF rows, tombstone keys, a count of catalog changes including non-PDF rows, and up to eight opaque progress hints. A hint identifies a candidate, never a page or a desktop path. Resolve changed known PDFs through the authorized single-book lookup. Apply the result only if the scope matches and the catalog count and increases in distinct known progress revisions explain the entire version gap. Reload from zero on ambiguity, changes to access, or an inconsistent snapshot. A response with `delta: false` starts a full snapshot at zero.
+For a manual refresh or changed heartbeat, request `library?after=<catalog_cursor>&since=<shelf_version>&scope=<shelf_scope>`. A response with `delta: true` contains changed PDF rows, tombstone keys, a count of catalog changes including non-PDF rows, and up to eight opaque progress hints. In the `library` scope the limits apply to 80 catalog rows and eight candidate books. One hint can account for repeated turns on a single PDF, even across more than 80 revisions. The legacy export counter keeps the original limits on version gaps.
+
+A hint identifies a candidate, never a page or a desktop path. Resolve changed known PDFs through the authorized single-book lookup. Apply the result only if the scope matches and the catalog count and increases in distinct known progress revisions explain the entire version gap. Reload from zero on ambiguity, changes to access, or an inconsistent snapshot. A response with `delta: false` starts a full snapshot at zero.
 
 ## Rollout and compatibility
 

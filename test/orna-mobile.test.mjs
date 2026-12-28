@@ -196,6 +196,23 @@ test('mobile Reader uses real verified login, restricted leases and the shared P
         assert.deepEqual(raced.progress_hints,[]);
       }finally{env.AUTH_DB=db;}
     });
+    await t.test('repeated turns on one PDF keep a bounded delta even beyond one catalog page',async()=>{
+      const base=await get('library?after=0'),legacy=await beat();
+      const book=base.records.find(r=>r.key===key);
+      let turns=0;
+      for(const count of [9,72]){
+        await db.batch(Array.from({length:count},()=>db.prepare(
+          "UPDATE orna_progress SET page=page%100+1,revision=revision+1 WHERE user_id='a' AND record_key=?"
+        ).bind(book.progress_key)));
+        turns+=count;
+        const page=await delta(base);
+        assert.equal(page.delta,true);
+        assert.deepEqual(page.records,[]);
+        assert.equal(page.shelf_version,base.shelf_version+turns);
+        assert.deepEqual(page.progress_hints,[{key:book.progress_key,revision:book.revision+turns}]);
+        assert.equal((await diff(legacy)).delta,false);
+      }
+    });
     const beforeDelete=await get('heartbeat');
     await run("UPDATE orna_library_state SET sequence=sequence+1 WHERE user_id='a'");
     await run("UPDATE orna_library SET payload=NULL,sequence=(SELECT sequence FROM orna_library_state WHERE user_id='a') WHERE record_key=?",key);
@@ -289,6 +306,19 @@ test('mobile Reader uses real verified login, restricted leases and the shared P
       const baseline=await get('heartbeat');
       await activity();
       assert.deepEqual(await get('heartbeat'),baseline);
+    });
+    await t.test('nine distinct updates leave the full version gap visible with at most eight hints',async()=>{
+      const base=await get('heartbeat');
+      const changes=Array.from({length:9},(_,i)=>({
+        key:hash(['orna-progress-v1','a','https://example.org/'+(i+1)+'.pdf']),page:2,base_revision:0,
+        device_id:crypto.randomUUID(),mutation_id:crypto.randomUUID()
+      }));
+      await accepted(await request('progress/push',desktop,{changes}));
+      const page=await delta(base);
+      assert.equal(page.delta,true);
+      assert.equal(page.shelf_version,base.shelf_version+9);
+      assert.equal(page.catalog_changes,0);
+      assert.equal(page.progress_hints.length,8);
     });
     await run("UPDATE orna_subscriptions SET plan='plus'");
     await reason(await request(pdf,access,null,headers),'pdf_storage_not_entitled');

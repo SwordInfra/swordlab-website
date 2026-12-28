@@ -58,7 +58,8 @@ function setup(){
     }finally{if(active===controller){active=null;password.disabled=false;submit.disabled=false;password.focus();}}
   });
   // Match other Console pages, including a return to this page after login.
-  fetch('/api/auth/get-session',{cache:'no-store',credentials:'same-origin'}).then(async response=>{
+  const session=window.ornaInitialSession?.()??fetch('/api/auth/get-session',{cache:'no-store',credentials:'same-origin'});
+  session.then(async response=>{
     if(response.status===401||response.ok&&!(await response.json())?.user?.emailVerified)location.replace('/account/?product=orna&view=data');
   }).catch(()=>{});
 }
