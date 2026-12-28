@@ -12,9 +12,9 @@ function fixture(){
   profile.setAttribute=(key,value)=>attributes[key]=value;
   profile.removeAttribute=key=>delete attributes[key];
   profile.querySelector=()=>name;
-  const nav={dataset:{shareSession:"initial"},querySelectorAll:()=>guests,querySelector:selector=>selector==='.nav-console'?consoleLink:selector==='.nav-profile'?profile:null};
+  const nav={dataset:{},querySelectorAll:()=>guests,querySelector:selector=>selector==='.nav-console'?consoleLink:selector==='.nav-profile'?profile:null};
   const handlers={},requests=[];
-  const doc={visibilityState:'visible',querySelectorAll:selector=>{assert.equal(selector,'[data-orna-download]');return [];},querySelector:selector=>selector==='[data-account-nav]'?nav:null,addEventListener:(event,fn)=>handlers[event]=fn};
+  const doc={body:{dataset:{shareSession:'initial'}},visibilityState:'visible',querySelectorAll:selector=>{assert.equal(selector,'[data-orna-download]');return [];},querySelector:selector=>selector==='[data-account-nav]'?nav:null,addEventListener:(event,fn)=>handlers[event]=fn};
   const win={addEventListener:(event,fn)=>handlers[event]=fn};
   const fetch=(url,options)=>new Promise((resolve,reject)=>requests.push({url,options,resolve,reject}));
   runInNewContext(source,{document:doc,window:win,fetch,AbortSignal});
@@ -106,7 +106,7 @@ test('only shared presentation assets can skip revalidation on console navigatio
     assert.equal(html.match(/src="\/assets\/site.js"/g)?.length,1);
     assert.ok(html.includes('rel="modulepreload" href="/assets/site-copy.mjs"'));
     if(['subscription/','data/'].includes(path)){
-      assert.ok(html.includes('data-share-session="initial"'));
+      assert.match(html,/<body [^>]*data-share-session="initial"/);
       assert.ok(html.indexOf('src="/assets/site.js"')<html.indexOf('type="module"'));
     }
   }

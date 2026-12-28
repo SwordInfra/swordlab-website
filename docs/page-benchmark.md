@@ -131,3 +131,17 @@ The table reports Chromium 141, Playwright 1.56.1 on Linux, with 128 synthetic
 records. Times are navigation to usable content in milliseconds, P50 / P95.
 Each cell has five samples, so P95 is the maximum. These are controlled local
 comparisons against 6d6b878. Real network, Worker and D1 latency vary.
+
+| Page | Cold before → after | Warm before → after | Warm P50 reduction |
+| --- | ---: | ---: | ---: |
+| Cloud Sync | 865/943 → 712/727 | 897/916 → 490/501 | 45.4% |
+| Authorizations | 842/869 → 628/664 | 840/888 → 395/408 | 53.0% |
+| Data | 829/845 → 644/661 | 816/871 → 489/535 | 40.1% |
+| Devices | 846/932 → 654/671 | 797/888 → 398/399 | 50.1% |
+| Reader | 783/796 → 655/661 | 741/774 → 403/411 | 45.6% |
+| Subscription | 1046/1126 → 875/891 | 993/994 → 610/624 | 38.6% |
+
+All 120 measured visits reached their page-specific ready condition. Both
+Data and Subscription made one initial session request instead of two in
+every sample. This comparison precedes relocating the opt-in attribute from
+the shared navigation to the page body. The PR includes the verification run.

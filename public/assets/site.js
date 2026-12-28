@@ -57,7 +57,7 @@ if (accountNav) {
       });
       // Only the initial page load can join this request. Restores, retries
       // and billing actions must always revalidate with the server.
-      if(id===1&&accountNav.dataset.shareSession==='initial'){
+      if(id===1&&document.body?.dataset?.shareSession==='initial'){
         window.ornaInitialSession=()=>{
           delete window.ornaInitialSession;
           shared=true;
