@@ -115,7 +115,10 @@ test('built documents start the correct API without an asset round trip and keep
     assert.ok(html.indexOf(open+view)>0&&html.indexOf(open+view)<1024);
     assert.ok(html.includes('<style>')&&html.includes('SwordLabTranslations'));
     assert.doesNotMatch(html,/orna-presentation\.|data-checkout-enabled="true"/);
+    assert.equal(html.match(/<script type="module" data-orna-views>/g)?.length,1,view);
+    assert.doesNotMatch(html,/<link[^>]+rel="modulepreload"|<script[^>]+src="[^"]+\.m?js"/);
     const panel=await get(url,'empty').text();
+    assert.ok(!panel.includes('data-orna-views'));
     assert.ok(panel.includes('orna-console.mjs')&&!panel.includes('SwordLabTranslations'));
     assert.equal(get(new URL('?return=1',url)),null);
     assert.equal(get(new URL(url.pathname,'https://other.invalid')),null);

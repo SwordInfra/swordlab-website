@@ -127,6 +127,12 @@ export async function testSingleSession(browser,url){
   const {builtConsole}=await import('../src/products/orna/console-asset.mjs');
   const page=await browser.newPage();
   page.setDefaultTimeout(5000);
+  // Cold views and sidebar visits must still work if every JS asset stalls.
+  const moduleRequests=[];
+  await page.route(/\/assets\/[^/?]+\.m?js(?:\?|$)/,route=>{
+    moduleRequests.push(new URL(route.request().url()).pathname);
+    return route.abort();
+  });
   const root='/console/orna/',calls=[],errors=[];
   let owner='one';
   const reads={
@@ -172,15 +178,18 @@ export async function testSingleSession(browser,url){
       }
       assert.deepEqual(calls,['/api/products/orna/console/v1/open/'+(path.slice(0,-1)||'cloud')]);
     }
+    const initialEpoch=await page.evaluate(()=>performance.timeOrigin);
     for(const [path,id] of [...views,views[0]]){
       calls.length=0;
       await page.locator('.settings-nav-item[href="'+root+path+'"]').evaluate(el=>el.click());
       await page.waitForURL(url+root+path);
       await page.locator('#'+id).waitFor();
       await page.waitForLoadState('networkidle');
+      assert.equal(await page.evaluate(()=>performance.timeOrigin),initialEpoch);
       assert.deepEqual(calls,['/api/products/orna/console/v1/open/'+(path.slice(0,-1)||'cloud')]);
     }
     assert.deepEqual(errors,[]);
+    assert.deepEqual(moduleRequests,[]);
     owner='two';
     await Promise.all([page.waitForEvent('domcontentloaded'),page.locator('.settings-nav-item[href="'+root+'devices/"]').click()]);
     await page.waitForFunction(()=>document.querySelector('.nav-profile-name').textContent==='two');

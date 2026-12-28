@@ -1,6 +1,7 @@
 // Build only from public files. No account data, environment or checkout state.
 import {readFile,writeFile} from 'node:fs/promises';
-import {transform} from 'esbuild';
+import {build,transform} from 'esbuild';
+import {fileURLToPath} from 'node:url';
 import {pages} from '../src/products/orna/console-asset.mjs';
 const source=path=>readFile(new URL('../public'+path,import.meta.url),'utf8');
 const asset=file=>source('/assets/'+file);
@@ -28,8 +29,17 @@ js[1]='globalThis.SwordLabTranslations='+JSON.stringify(catalog);
 async function minify(text,loader){
   return (await transform(text,{loader,minify:true,charset:'utf8',target:'es2022'})).code;
 }
-export const bundle={templates,script:await minify(js.join('\n;\n'),'js'),
+// Include the lazy view factories in the document. Fail the build if a
+// future import would add another request on the startup path.
+const result=await build({
+  entryPoints:[fileURLToPath(new URL('../public/assets/orna-console.mjs',import.meta.url))],
+  bundle:true,format:'esm',target:'es2022',minify:true,charset:'utf8',write:false,metafile:true
+});
+if(result.outputFiles.length!==1||Object.values(result.metafile.outputs).some(out=>out.imports.length)){
+  throw Error('Unexpected console module dependency');
+}
+export const bundle={templates,views:result.outputFiles[0].text,script:await minify(js.join('\n;\n'),'js'),
   style:await minify(css.replaceAll('url("orna-home/','url("/assets/orna-home/'),'css'),
   header:await minify(await asset('site.js'),'js')};
-if(/<\/(script|style)/i.test(bundle.script+bundle.style+bundle.header))throw Error('Unsafe inline resource');
+if(/<\/(script|style)/i.test(bundle.script+bundle.style+bundle.header+bundle.views))throw Error('Unsafe inline resource');
 await writeFile(new URL('../src/console-bundle.mjs',import.meta.url),'export default '+JSON.stringify(bundle)+';\n');

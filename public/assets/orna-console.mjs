@@ -1,14 +1,24 @@
 // Reuse the six existing standalone pages. Only trusted, same-origin console
 // markup is mounted. The module allowlist is independent of fetched HTML.
 const root='/console/orna/';
+// Literal imports let the production build keep one copy of shared modules
+// while evaluating a panel only when it is mounted. Standalone pages still
+// load their initial module via their own HTML.
+const embedded=!!document.querySelector('script[data-orna-views]');
 const routes=new Map([
-  ['', ['orna-settings.js']],
-  ['reading/', ['orna-translation-settings.js']],
-  ['subscription/', ['orna-live-billing.js']],
-  ['devices/', ['orna-devices.js']],
-  ['authorizations/', ['orna-authorizations.js']],
-  ['data/', ['orna-data-export.mjs','orna-data-clear.mjs']]
+  ['', {'orna-settings.js':()=>import('./orna-settings.js')}],
+  ['reading/', {'orna-translation-settings.js':()=>import('./orna-translation-settings.js')}],
+  ['subscription/', {'orna-live-billing.js':()=>import('./orna-live-billing.js')}],
+  ['devices/', {'orna-devices.js':()=>import('./orna-devices.js')}],
+  ['authorizations/', {'orna-authorizations.js':()=>import('./orna-authorizations.js')}],
+  ['data/', {'orna-data-export.mjs':()=>import('./orna-data-export.mjs'),
+    'orna-data-clear.mjs':()=>import('./orna-data-clear.mjs')}]
 ].map(([path,modules])=>[root+path,modules]));
+function mount(path,entry){
+  entry.loading=Promise.all(Object.values(routes.get(path)).map(load=>load()))
+    .finally(()=>{entry.loading=null;});
+  return entry.loading;
+}
 const layout=document.querySelector('.orna-settings-layout');
 const sidebar=layout.querySelector('aside');
 const account=document.querySelector('[data-account-nav]');
@@ -21,11 +31,13 @@ function register(path,main,title){
   pages.set(path,entry);
   return entry;
 }
-register(active,layout.querySelector('main'),SwordLabI18n.initialTitle||document.title);
+const initial=register(active,layout.querySelector('main'),SwordLabI18n.initialTitle||document.title);
+
+if(embedded)void mount(active,initial);
 
 function prepare(path){
   if(!pending.has(path)){
-    for(const name of routes.get(path)){
+    if(!embedded)for(const name of Object.keys(routes.get(path))){
       const link=document.createElement('link');
       link.rel='modulepreload';link.href='/assets/'+name;
       document.head.append(link);
@@ -35,7 +47,7 @@ function prepare(path){
         if(!response.ok||!response.headers.get('content-type')?.includes('text/html'))throw Error();
         const doc=new DOMParser().parseFromString(await response.text(),'text/html');
         const main=doc.querySelector('main.orna-settings-main');
-        if(!main||!doc.querySelector('script[src="/assets/orna-console.mjs"]'))throw Error();
+        if(!main||!doc.querySelector('script[src="/assets/orna-console.mjs"],script[data-orna-views]'))throw Error();
         if(path===root+'subscription/')checkoutEnabled=main.querySelector('[data-live-billing]')?.dataset.checkoutEnabled==='true';
         return {main,title:doc.title,dialogs:[...doc.querySelectorAll('body > dialog')]};
       }).catch(()=>{pending.delete(path);return null;});
@@ -94,11 +106,8 @@ async function navigate(path,push){
     next.last=performance.now();
     next.main.hidden=false;
     window.scrollTo(0,0);
-    if(first){
-      next.loading=Promise.all(routes.get(path).map(name=>import('./'+name)));
-      await next.loading;
-      next.loading=null;
-    }else if(next.loading)await next.loading;
+    if(first)await mount(path,next);
+    else if(next.loading)await next.loading;
     else await next.main.ornaView.refresh(warm);
   }catch{
     if(ticket===sequence){
