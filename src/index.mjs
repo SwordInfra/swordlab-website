@@ -16,9 +16,10 @@ import {liveManagementPath,createLivePortal,cancelLiveSubscription,resumeLiveSub
 import {liveRetainInitialization,liveConfiguration} from './products/orna/paddle-live.mjs';
 import {monitorLivePayments} from './products/orna/payment-alerts.mjs';
 import {liveBillingAsset,getBillingUsage,getCloudUsage} from './products/orna/live-billing-ui.mjs';
-import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
+import {getConsoleSettings,getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import {readingActivityRequest} from './products/orna/reading-activity.mjs';
-import {translationConfigRequest} from './products/orna/translation-config.mjs';
+import {consoleReader} from './products/orna/console-read.mjs';
+import {translationConfigRequest,translationStatement} from './products/orna/translation-config.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
 import {pdfEntry} from './products/orna/pdf-entry.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
@@ -28,7 +29,7 @@ import { libraryRequest } from './products/orna/library.mjs';
 import {annotationsRequest,annotationBytes} from './products/orna/annotations.mjs';
 import {checkoutEnabled,getEntitlements,getTrialStatus} from './products/orna/billing.mjs';
 import {cloudAccess} from './products/orna/cloud-retention.mjs';
-import { createAuth } from './shared/auth/auth.mjs';
+import { createAuth,readSession } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice, admitExtension } from './shared/auth/extension.mjs';
 import {deviceManagementAsset} from './products/orna/device-ui.mjs';
 import {deviceDescription,listOnlineSessions,removeOnlineSession} from './products/orna/online-leases.mjs';
@@ -59,11 +60,12 @@ async function readBody(request,maxBytes=16384) {
   return value;
 }
 async function settingsRequest(request,env,userId,requireVersion=false){
-  const billing=await getEntitlements(env.AUTH_DB,userId);
+  const snapshot=!requireVersion&&request.method==='GET'?await getConsoleSettings(env.AUTH_DB,userId):null;
+  const billing=snapshot?.billing??await getEntitlements(env.AUTH_DB,userId);
   const entitlement=billing.entitlements;
   const reset=requireVersion?await readingReset(env.AUTH_DB,userId):null;
   const capabilities=entitlement?.capabilities;
-  const access=await cloudAccess(env.AUTH_DB,userId);
+  const access=snapshot?{allowed:capabilities.cloud_sync}:await cloudAccess(env.AUTH_DB,userId);
   const allowed=capabilities.cloud_sync&&access.allowed;
   const canStart=allowed;
   const view=(settings,current=access)=>({...settings,...(reset?.version?{reading_reset:reset}:{}),
@@ -74,7 +76,7 @@ async function settingsRequest(request,env,userId,requireVersion=false){
     sync_local_pdfs:current.allowed&&settings.sync_local_pdfs&&capabilities.local_pdf_storage,
     ...(!requireVersion?{capabilities}:{entitlement_limits:{synced_records:entitlement.limits.synced_records,storage_bytes:entitlement.limits.storage_bytes}}),
     local_pdf_progress_sync:current.allowed&&settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync});
-  if(request.method==='GET')return json(view(await getSettings(env.AUTH_DB,userId)));
+  if(request.method==='GET')return json(view(snapshot?.settings??await getSettings(env.AUTH_DB,userId)));
   let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
   if(!(requireVersion?validVersionedSettings(input):validSettings(input)))return error(400,'invalid_sync_mode');
   if(input.sync_mode==='orna_cloud'&&!canStart)
@@ -140,7 +142,9 @@ function ambiguousProtectedPath(path){
   }
   return true; // Excessive encoding is not a supported route.
 }
-async function handle(request,env,ctx) {
+const consoleReads=new Set(['settings','translation/config','devices','storage-auth/v1/connections',
+  'billing/v1/trial','billing/v1/checkout','billing/v1/cloud-usage','data/v1/clear'].map(path=>'/api/products/orna/'+path));
+async function handle(request,env,ctx,reader) {
   const url=new URL(request.url),path=url.pathname,origin=url.origin;
   const productAccess=userId=>ornaProductAccessAllowed(env,userId);
   // A configured deployment must not open registration before its membership
@@ -244,8 +248,13 @@ async function handle(request,env,ctx) {
     try{return await mobileRequest(request,env,ctx,{readBody,bearer});}
     catch(e){return syncFailure(e,'mobile_unavailable');}
   }
+  const consoleSession=()=>{
+    if(request.method!=='GET')return createAuth(env,origin,ctx).api.getSession({headers:request.headers});
+    const load=()=>readSession(env,origin,request);
+    return reader?reader.session(load):load();
+  };
   if(storageAuthPath(path))return storageAuthorizationRequest(request,env,{
-    getSession:()=>createAuth(env,origin,ctx).api.getSession({headers:request.headers}),productAccess
+    getSession:consoleSession,productAccess,reader
   });
   if(path.startsWith(admissionBase+'/')){
     const mode=await admissionMode(env);
@@ -329,6 +338,7 @@ async function handle(request,env,ctx) {
       if(endpoint==='sign-up/email'&&!result.ok)return result;
       return json({status:'check_email'});
     }
+    if(endpoint==='get-session'&&request.method==='GET')return readSession(env,origin,request);
     return createAuth(env,origin,ctx).handler(request);
   }
   if(path==='/api/account/authorize'&&request.method==='POST'){
@@ -345,10 +355,10 @@ async function handle(request,env,ctx) {
   if(path==='/api/products/orna/devices'){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
     if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
-    const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+    const user=(await consoleSession())?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
+    if(request.method==='GET')return reader.read(user.id,async db=>json(await listOnlineSessions(db,user.id)),activationDenied);
     if(!await productAccess(user.id))return activationDenied();
-    if(request.method==='GET')return json(await listOnlineSessions(env.AUTH_DB,user.id));
     let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
     if(Object.keys(input).length!==1||typeof input.device_id!=='string'||! /^[0-9a-f-]{36}$/i.test(input.device_id))return error(400,'invalid_request');
     return await removeOnlineSession(env.AUTH_DB,user.id,input.device_id)?json({ok:true}):error(404,'not_found');
@@ -386,25 +396,28 @@ async function handle(request,env,ctx) {
     if(request.method!=='GET')return error(405,'method_not_allowed');
     if(request.headers.has('origin')&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     if(url.search)return error(400,'invalid_request');
-    const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+    const user=(await consoleSession())?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
     if(!await productAccess(user.id))return activationDenied();
     try{return json(await liveRetainInitialization(env,user.id));}catch{return error(503,'live_retain_unavailable');}
   }
   if(['/api/products/orna/billing/v1/usage','/api/products/orna/billing/v1/cloud-usage'].includes(path)){
     if(request.method!=='GET')return error(405,'method_not_allowed');
-    const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+    const user=(await consoleSession())?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
-    if(!await productAccess(user.id))return activationDenied();
-    try{return json(await (path.endsWith('/cloud-usage')?getCloudUsage:getBillingUsage)(env.AUTH_DB,user.id));}catch{return error(503,'billing_usage_unavailable');}
+    if(!reader&&!await productAccess(user.id))return activationDenied();
+    try{
+      if(reader)return await reader.read(user.id,async db=>json(await getCloudUsage(db,user.id)),activationDenied);
+      return json(await getBillingUsage(env.AUTH_DB,user.id));
+    }catch{return error(503,'billing_usage_unavailable');}
   }
   if(path===liveCheckoutPath){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
     if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
-    const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+    const user=(await consoleSession())?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
+    if(request.method==='GET')return reader.read(user.id,async db=>json(await liveCheckoutStatus({...env,AUTH_DB:db},user.id)),activationDenied);
     if(!await productAccess(user.id))return activationDenied();
-    if(request.method==='GET')return json(await liveCheckoutStatus(env,user.id));
     let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
     if(Object.keys(input).length!==1||!['plus','pro'].includes(input.plan))return error(400,'invalid_plan');
     try{
@@ -468,8 +481,12 @@ async function handle(request,env,ctx) {
     if(extension?request.method!=='GET':!['GET','POST','DELETE'].includes(request.method))return error(405,'method_not_allowed');
     if(!extension&&request.method!=='GET'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     const user=extension?await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID):
-      (await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+      (await consoleSession())?.user;
     if(!user||(!extension&&!user.emailVerified))return error(401,'sign_in_required');
+    if(reader)return reader.read(user.id,async db=>{
+      const [result]=await db.batch([translationStatement(db,user.id)]);
+      return translationConfigRequest({env,userId:user.id,method:'GET',snapshot:result.results[0]??null});
+    },activationDenied);
     if(!extension&&!await productAccess(user.id))return activationDenied();
     let body;
     if(request.method==='POST'){try{body=await readBody(request,2048);}catch{return error(400,'invalid_request');}}
@@ -492,30 +509,32 @@ async function handle(request,env,ctx) {
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
     const web=path.startsWith('/api/products/');
     if(web&&request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
-    const user=web?(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user:
+    const user=web?(await consoleSession())?.user:
       await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
     if(!user||(web&&!user.emailVerified))return error(401,'sign_in_required');
-    if(web&&!await productAccess(user.id))return activationDenied();
+    if(web&&!reader&&!await productAccess(user.id))return activationDenied();
     if(request.method==='POST'){
       let input;try{input=await readBody(request,1024);}catch{return error(400,'invalid_request');}
       if(input.confirm!==true||Object.keys(input).length!==1)return error(400,'invalid_request');
     }
-    try{
-      const result=await getTrialStatus(env.AUTH_DB,user.id);
+    const trial=async db=>{
+      const result=await getTrialStatus(db,user.id);
       if(result.reason==='account_ineligible')return error(403,'trial_ineligible');
       return json(result,request.method==='POST'&&result.trial.status==='not_started'?409:200);
-    }catch{return error(503,'trial_unavailable');}
+    };
+    try{return await (reader?reader.read(user.id,trial,activationDenied):trial(env.AUTH_DB));}
+    catch{return error(503,'trial_unavailable');}
   }
   // Explicit clear is owner-authorized and independent of membership/plan.
   if(path===clearPath||path===clearPath+'/batch'){
     if(url.search)return error(400,'invalid_request');
     if(!(request.method==='POST'||path===clearPath&&request.method==='GET'))return error(405,'method_not_allowed');
     if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
-    const auth=createAuth(env,origin,ctx);
-    const session=await auth.api.getSession({headers:request.headers});
+    const auth=request.method==='POST'?createAuth(env,origin,ctx):null;
+    const session=auth?await auth.api.getSession({headers:request.headers}):await consoleSession();
     if(!session?.user?.emailVerified||!session.session?.id)return error(401,'sign_in_required');
     try{
-      if(request.method==='GET')return json(await clearStatus(env.AUTH_DB,session));
+      if(request.method==='GET')return json(await reader.database(()=>clearStatus(env.AUTH_DB,session)));
       let input;try{input=await readBody(request,4096);}catch{return error(400,'invalid_request');}
       if(path===clearPath+'/batch'){
         if(Object.keys(input).length!==1||typeof input.token!=='string'||!input.token||input.token.length>2048)return error(400,'invalid_request');
@@ -572,8 +591,9 @@ async function handle(request,env,ctx) {
   if(path==='/api/products/orna/settings'){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
     if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
-    const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
+    const session=await consoleSession();
     if(!session?.user.emailVerified)return error(401,'sign_in_required');
+    if(reader)return reader.read(session.user.id,db=>settingsRequest(request,{...env,AUTH_DB:db},session.user.id),activationDenied);
     if(!await productAccess(session.user.id))return activationDenied();
     return settingsRequest(request,env,session.user.id);
   }
@@ -678,5 +698,9 @@ export default {async scheduled(_event,env,ctx){
     if(result.checked)console.log('sandbox_subscription_reconciliation',result);
   }).catch(()=>console.warn('sandbox_subscription_reconciliation_failed')));
 },async fetch(request,env,ctx){
-  try{return await handle(request,env,ctx);}catch{return error(503,'account_unavailable');}
+  try{
+    const reader=request.method==='GET'&&consoleReads.has(new URL(request.url).pathname)?consoleReader(env):null;
+    const response=await handle(request,env,ctx,reader);
+    return reader?reader.finish(response):response;
+  }catch{return error(503,'account_unavailable');}
 }};

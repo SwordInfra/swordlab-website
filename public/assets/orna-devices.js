@@ -10,7 +10,7 @@ const locale=()=>globalThis.SwordLabI18n?.locale||document.documentElement.lang|
 const date=value=>Number.isFinite(value)?new Intl.DateTimeFormat(locale(),{dateStyle:'medium',timeStyle:'short'}).format(value):'—';
 const say=(copy='')=>setCopy($('device-message'),copy);
 async function request(body){
-  const res=await fetch(path,{credentials:'same-origin',cache:'no-store',method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  const res=await (globalThis.ornaRead??fetch)(path,{credentials:'same-origin',cache:'no-store',method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
   if(res.status===403&&(await res.clone().json().catch(()=>null))?.error==='orna_activation_required'){location.replace('/products/orna/activate/?continue=devices');return null;}
   if(res.status===401){location.replace('/account/?product=orna&view=devices');return null;}
   if(!res.ok){const e=Error('Device request failed');e.status=res.status;throw e;}
@@ -83,6 +83,7 @@ function render(data){
     info.append(heading,ip,login);
     const remove=element('button','primary device-remove','Remove');remove.type='button';remove.disabled=busy;
     remove.onclick=()=>{
+      if(busy)return;
       selected=device;
       $('device-dialog-icon').replaceChildren(deviceIcon(device.platform));
       setCopy($('device-dialog-name'),'{0} · {1}',names[device.browser]||'Browser',systems[device.platform]||'Unknown');
@@ -97,7 +98,7 @@ async function load(){
   if(busy)return;busy=true;$('device-retry').hidden=true;
   if(!current)say('Loading devices…');
   try{const value=await request();if(value){busy=false;render(value);say();void initializeAuthenticatedRetain();}}
-  catch{say('Unable to load devices. Please retry.');$('device-retry').hidden=false;}
+  catch{if(main.hidden||!current)$('device-content').hidden=true;say('Unable to load devices. Please retry.');$('device-retry').hidden=false;}
   finally{busy=false;}
 }
 $('device-retry').onclick=load;
@@ -111,6 +112,11 @@ $('device-confirm').onclick=async()=>{
   await load();
 };
 new MutationObserver(updateTimes).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+const main=list.closest('main');
+main.ornaView={refresh(warm){
+  if(!warm&&!busy){current=null;$('device-content').hidden=true;}
+  return load();
+}};
 await load();
-setInterval(()=>{if(!document.hidden&&!dialog.open)void load();},15000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!dialog.open)void load();});
+setInterval(()=>{if(!main.hidden&&!document.hidden&&!dialog.open)void load();},15000);
+document.addEventListener('visibilitychange',()=>{if(!main.hidden&&!document.hidden&&!dialog.open)void load();});

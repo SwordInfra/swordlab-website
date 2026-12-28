@@ -35,7 +35,7 @@ function refresh(){
   setCopy($('pdf-privacy'),off?'Enable cloud sync to use PDF storage.':'Saved source URLs, including local PDF paths, are private catalog metadata. PDF files are uploaded only with your consent.');
 }
 async function request(body){
-  const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+  const response=await (globalThis.ornaRead??fetch)(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
   if(response.status===401){signIn();return null;}
   if(response.status===403&&(await response.clone().json().catch(()=>null))?.error==='orna_activation_required'){location.replace('/products/orna/activate/');return null;}
   if(!response.ok){const error=Error('Settings unavailable');error.status=response.status;error.code=(await response.json().catch(()=>null))?.error;throw error;}
@@ -117,7 +117,7 @@ function renderUsage(value){
 // awaiting settings so an abandoned request cannot reject unhandled.
 async function fetchUsage(){
   try{
-    const response=await fetch(usagePath,{credentials:'same-origin',cache:'no-store'});
+    const response=await (globalThis.ornaRead??fetch)(usagePath,{credentials:'same-origin',cache:'no-store'});
     return {status:response.status,value:response.ok?await response.json():null};
   }catch{return {status:0,value:null};}
 }
@@ -144,12 +144,12 @@ async function loadUsage(pending=fetchUsage()){
     refresh();
   }
 }
-async function load(){
-  if(loading||saving)return;loading=true;++usageGeneration;refresh();retry.hidden=true;say('Loading settings…');
+async function load(warm=false){
+  if(loading||saving)return;loading=true;++usageGeneration;refresh();retry.hidden=true;if(!warm)say('Loading settings…');
   const settings=request();
   const usage=fetchUsage();
   try{const value=await settings;if(value){render(value);uncertain=false;stale=false;say('');void initializeAuthenticatedRetain();if(value.capabilities)void loadUsage(usage);else $('cloud-usage').hidden=true;}}
-  catch{current=null;$('cloud-usage').hidden=true;say('Unable to load settings. Please try again.','error');retry.hidden=false;}
+  catch{current=null;$('sync-panel').hidden=true;$('cloud-usage').hidden=true;say('Unable to load settings. Please try again.','error');retry.hidden=false;}
   finally{loading=false;refresh();}
 }
 async function autosave(){
@@ -227,4 +227,11 @@ form.onchange=()=>{
 };
 form.onsubmit=event=>event.preventDefault();
 retry.onclick=()=>current&&!stale?autosave():load();
+const main=form.closest?.('main');
+if(main)main.ornaView={
+  refresh(warm){
+    if(!warm&&!loading&&!saving)$('sync-panel').hidden=true;
+    return load(warm);
+  }
+};
 await load();

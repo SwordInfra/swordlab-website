@@ -6,7 +6,7 @@ const validModel=v=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$/.te
 const validKey=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{12,256}$/.test(v);
 const aad=(id,version)=>encoder.encode(JSON.stringify(['orna-deepseek-config-v1',version,id]));
 const keyring=env=>storageKeyring({ORNA_STORAGE_KEYRING:env.ORNA_TRANSLATION_KEYRING,ORNA_STORAGE_KEY_VERSION:env.ORNA_TRANSLATION_KEY_VERSION});
-const get=(db,id)=>db.prepare('SELECT encrypted_config FROM orna_translation_config WHERE user_id=?').bind(id).first();
+export const translationStatement=(db,id)=>db.prepare('SELECT encrypted_config FROM orna_translation_config WHERE user_id=?').bind(id);
 async function decode(ring,id,row){
  const value=JSON.parse(await unseal(ring.keys,v=>aad(id,v),row.encrypted_config));
  if(!validKey(value.api_key)||!validModel(value.model))throw Error('invalid_config');
@@ -14,7 +14,7 @@ async function decode(ring,id,row){
 }
 // No document text, provider URL or client-supplied account IDs are accepted here.
 // The caller authenticates the principal.
-export async function translationConfigRequest({db,env,userId,method,body,extension=false,reveal=false}){
+export async function translationConfigRequest({db,env,userId,method,body,extension=false,reveal=false,snapshot}){
  if(!['GET','POST','DELETE'].includes(method)||extension&&method!=='GET')return err(405,'method_not_allowed');
  if(reveal&&(extension||method!=='POST'))return err(405,'method_not_allowed');
  // Only the dedicated website route can set reveal. Do not infer it from user input.
@@ -24,7 +24,7 @@ export async function translationConfigRequest({db,env,userId,method,body,extens
    await db.prepare('DELETE FROM orna_translation_config WHERE user_id=?').bind(userId).run();
    return json({configured:false});
   }
-  const row=await get(db,userId);
+  const row=method==='GET'&&snapshot!==undefined?snapshot:await translationStatement(db,userId).first();
   if(reveal&&!row)return err(404,'translation_not_configured');
   if(method==='GET'&&!row)return json({configured:false});
   if(method==='POST'&&!reveal){

@@ -22,7 +22,7 @@ The fixture serves the actual static frontend, synthetic read-only APIs and no e
 
 ## Metrics
 
-- Critical content ready: visible enabled non-inert target; account login/profile, Console product list, cloud usage and settings separately, subscription, devices, clear-data control, admission and Admin tables. Static pages use a heading milestone, not full interaction readiness.
+- Critical content ready: visible enabled non-inert target; account login/profile, Console product list, cloud usage and settings separately, subscription, devices, Reader form, storage authorization list, clear-data control, admission and Admin tables. Static pages use a heading milestone, not full interaction readiness.
 - Navigation TTFB, FCP, last observed LCP candidate, DOMContentLoaded, load event, resource count, transferred bytes, optional JS heap bytes, API count/status and Resource Timing waterfall (no query strings). Fixture Server-Timing is injected delay, not Worker/D1 cost. LCP is not field Core Web Vitals.
 - JSON includes raw samples, P50/P95/max (nearest rank), attempts, errors, commit, host and browser. Missing values stay null; failed measured samples are counted and make the command exit nonzero. One sample is a smoke, not P95 evidence.
 - BENCH_LIVE=1 enables a separate unauthenticated public diagnostic, limited to same-origin GET/HEAD. It excludes Console/Admin, blocks third parties, disables HTTP cache via interception, and measures heading readiness. Do not compare it directly with fixture results or infer authenticated latency.
@@ -102,3 +102,143 @@ node scripts/benchmark-library-count.mjs
 | 50000 | 63.882 / 57.628 | 74.598 / 30.356 |
 
 EXPLAIN QUERY PLAN selects the index in these fixtures; actual optimizer choices depend on statistics and data distribution. The count still scans matching index entries, so this is not O(1) and does not establish production D1 latency or billing rows-read. Index maintenance adds write/storage overhead; measure production read/write cost after deployment. No Worker/API changes, no PDF-size counter change. Apply the migration only after PR approval and required CI success; existing queries remain valid without the index.
+
+
+## Orna management pages (#266, #268, #269)
+
+Run the same benchmark script and report helper against both checkouts.
+The fixture uses exact public asset rules from `public/_headers`, conditional
+GETs for other assets and a fixed response delay for each static asset request.
+It serves a synthetic verified Pro account with checkout disabled. No payment,
+external authorization or key reveal is performed.
+
+```sh
+BENCH_ROUTES=/console/orna/,/console/orna/reading/,/console/orna/subscription/,/console/orna/devices/,/console/orna/data/,/console/orna/authorizations/ \
+BENCH_PLANS=pro BENCH_WIDTHS=1440 BENCH_DELAYS=200 BENCH_ASSET_DELAY=120 \
+BENCH_SAMPLES=5 BENCH_TIMEOUT_MS=4500 npm run benchmark:pages
+```
+
+Shared CSS, theme, language resources and the copy helper have a five-minute
+browser lifetime. A deployment can therefore take up to five minutes to refresh
+those presentation files for a returning visitor. Page controllers, HTML,
+sessions, authorization results and product APIs are outside these rules.
+Module preloads start the dependencies of each page controller from its HTML.
+The initial subscription and data views may join the navigation's pending
+session check once. Visibility changes and restored tabs make a new request.
+Billing operations still validate the current account and wait for authorization.
+
+The table reports Chromium 141, Playwright 1.56.1 on Linux, with 128 synthetic
+records. Times are navigation to usable content in milliseconds, P50 / P95.
+Each cell has five samples, so P95 is the maximum. These are controlled local
+comparisons against 6d6b878. Real network, Worker and D1 latency vary.
+
+| Page | Cold before → after | Warm before → after | Warm P50 reduction |
+| --- | ---: | ---: | ---: |
+| Cloud Sync | 865/943 → 712/727 | 897/916 → 490/501 | 45.4% |
+| Authorizations | 842/869 → 628/664 | 840/888 → 395/408 | 53.0% |
+| Data | 829/845 → 644/661 | 816/871 → 489/535 | 40.1% |
+| Devices | 846/932 → 654/671 | 797/888 → 398/399 | 50.1% |
+| Reader | 783/796 → 655/661 | 741/774 → 403/411 | 45.6% |
+| Subscription | 1046/1126 → 875/891 | 993/994 → 610/624 | 38.6% |
+
+All 120 measured visits reached their page-specific ready condition. Both
+Data and Subscription made one initial session request instead of two in
+every sample. This comparison precedes relocating the opt-in attribute from
+the shared navigation to the page body. The PR includes the verification run.
+
+## Console Worker reads
+
+Run `BENCH_SAMPLES=15 node scripts/benchmark-console.mjs` after `npm ci`.
+For a baseline, copy the same script and test/console-{fixture,worker}.mjs into
+the base checkout. Use the same dependency versions. Run the two builds
+sequentially. Only the local Miniflare D1 instance is used.
+
+The harness applies all auth migrations, signs in a synthetic verified user,
+performs membership cutover and invokes the bundled Worker. It records JSON
+lines with binding calls, SQL statement counts (including batches), schema
+probes, one priming call and all measured samples. It never sends mail,
+contacts providers or returns credentials in its log. The data benchmark
+uses the read-only status GET. Both trials and grants follow server time.
+
+Baseline 190ddd8 compared with this branch on Apple M3, macOS arm64,
+Node 24.13.0. Each latency cell shows before → after P50/P95 in ms, 15
+measured requests after priming for each endpoint per setting. P95 is the
+slowest sample. The second setting adds 20 ms to each D1 binding invocation.
+The full two-build run completed all 480 measured requests.
+
+| GET | D1 calls | Statements | Local ms | +20 ms per D1 call |
+| --- | ---: | ---: | ---: | ---: |
+| Session | 7 → 3 | 61 → 3 | 5.64/7.06 → 3.37/4.72 | 177.96/243.87 → 85.08/102.36 |
+| Cloud settings | 9 → 3 | 65 → 6 | 6.27/8.54 → 2.05/8.01 | 225.51/294.66 → 81.38/92.73 |
+| Cloud usage | 7 → 3 | 64 → 6 | 6.14/9.63 → 1.74/2.18 | 172.74/216.2 → 82.35/111.66 |
+| Subscription trial | 7 → 3 | 64 → 6 | 5.22/8.17 → 1.82/2.43 | 170.39/193.88 → 79.43/118.91 |
+| Devices | 7 → 3 | 62 → 4 | 6.91/10.35 → 2.74/5.87 | 172.94/275.01 → 75.81/86.12 |
+| Reader config | 7 → 3 | 61 → 3 | 7.11/199.41 → 1.89/4.46 | 176.28/294.8 → 80.04/88.97 |
+| Storage connections | 8 → 4 | 64 → 6 | 6.44/10.92 → 2/3.57 | 205.68/248.7 → 104.05/137.12 |
+| Data clear status | 6 → 2 | 61 → 3 | 7.07/14.53 → 1.47/3.32 | 150.84/250.69 → 55.96/76.71 |
+
+The first read in a new isolate still validates the schema. The warmed
+session reader reuses the adapter with the same D1 binding, origin and
+secret. Session and user data are looked up on every request. There is no
+cache of memberships, grants or page responses. A different binding or
+configuration initializes another adapter. Requests that send mail and
+mutation handlers retain their request-specific context.
+
+These figures cover local dispatch through response parsing. They exclude
+production traffic, browser rendering and network routes. In particular the
+single large Reader config outlier affects its local baseline P95. Do not
+sum parallel API timings to forecast page latency.
+
+## Orna sidebar navigation
+
+The six standalone URLs and their HTML remain the source of the panels.
+Plain sidebar clicks reuse the document. Hover or focus prepares only the
+same-origin markup and module files. Back and forward select the same views.
+Modified clicks, deep links, callbacks and a failed panel load retain full
+navigation. Only allowlisted modules are imported. Keep IDs unique across
+panels and their dialogs.
+
+The same tab may display an existing view for 30 seconds from its previous
+visit while refreshing it. No page response is written to local storage.
+Leaving the tab invalidates this reuse window. A changed verified account
+discards the document. Reader secrets are cleared when leaving the view,
+hidden devices stop polling and leaving Data aborts a running clear.
+Subscription starts the session, trial and checkout reads together. Billing
+mutations retain a fresh identity check. One Paddle instance is shared across
+Retain and checkout.
+
+Run the browser suite for authenticated navigation, blocked refresh, history,
+localization and account changes. The Orna repository's main-only Production
+console timings job compares fresh direct visits, first switches and returns.
+For each pair compare the same destination and phase. Time to visible data
+on a return excludes background validation. The refresh must also succeed.
+
+## Console first load and server timings
+
+On a direct visit the early script requests that page's data before the
+translation catalog. First sidebar clicks start the same reads alongside
+the panel load. These requests are consumed once, expire after five seconds
+and are discarded on a superseding navigation or a visibility change.
+After load and the initial responses, an idle callback prepares the remaining
+public markup and modules. It skips hidden documents, Save-Data and 2G links.
+Only the requested panel starts a private read.
+
+With admission configured, a verified member's settings, usage, devices,
+Reader configuration, storage connections and trial reads each use one
+session lookup and one D1 batch on a warm reader. The first batch result gates
+the remaining rows. The clear-status read remains independent of membership.
+No session result is cached. Mutations retain their own authorization paths.
+
+The listed successful GETs and checkout status return Server-Timing in ms.
+The auth metric includes Better Auth and its database work. The d1 metric
+measures the subsequent snapshot round trip, including membership if needed.
+The app metric is remaining Worker wall time and total covers the complete
+handler. Worker clocks may report zero between I/O operations. These are
+neither CPU times nor separate measurements of SQL execution. Browser
+durations also include network, asset loading and rendering. Compare
+individual observations before computing medians, never sum the medians.
+
+Run the main-only Production console timings job in SwordInfra/Orna with
+the deployed baseline and candidate. Compare direct, first sidebar, and
+immediate return separately. The marker is the early script, and the
+harness exports only numeric durations for known metrics.

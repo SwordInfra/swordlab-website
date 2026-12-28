@@ -1,3 +1,4 @@
+import {testConsoleNavigation,testEarlyReads} from './orna-navigation-browser-test.mjs';
 import {checkBrandSelect} from './brand-select-browser-test.mjs';
 import {testAuthorizationManagement} from './orna-authorization-browser-test.mjs';
 import { chromium } from 'playwright';
@@ -28,6 +29,8 @@ try {
   }
   await mkdir('artifacts',{recursive:true});
   browser = await chromium.launch({headless:true});
+  await testEarlyReads(browser,url);
+  await testConsoleNavigation(browser,url);
   await testProductConsole(browser,url);
   for(const width of [1440,375]){
     const page=await browser.newPage({viewport:{width,height:900},colorScheme:width===1440?'dark':'light',locale:width===1440?'en-US':'zh-CN'});

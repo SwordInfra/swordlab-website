@@ -141,7 +141,7 @@ function render(data){
   remove.hidden=!configured;
 }
 async function request(method,body,url=path,signal){
-  const response=await fetch(url,{method,signal,credentials:'same-origin',cache:'no-store',redirect:'error',
+  const response=await (globalThis.ornaRead??fetch)(url,{method,signal,credentials:'same-origin',cache:'no-store',redirect:'error',
     ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
   if(response.status===401){location.replace('/account/?product=orna&view=reading');return null;}
   if(response.status===403&&(await response.clone().json().catch(()=>null))?.error==='orna_activation_required'){location.replace('/products/orna/activate/?continue=reading');return null;}
@@ -173,9 +173,9 @@ key.addEventListener('input',()=>{if(!key.value)conceal();refresh();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)conceal();});
 window.addEventListener('pagehide',conceal);
 form.addEventListener('keydown',event=>{if(event.key==='Escape')conceal();});
-async function run(method,body){
+async function run(method,body,warm=false){
   if(busy)return;
-  busy=true;conceal();refresh();retry.hidden=true;say(method==='GET'?'Loading settings…':'Saving…');
+  busy=true;conceal();refresh();retry.hidden=true;if(!warm)say(method==='GET'?'Loading settings…':'Saving…');
   try{
     const data=await request(method,body);
     if(data){
@@ -184,6 +184,7 @@ async function run(method,body){
       if(method!=='GET')statusTimer=setTimeout(()=>say(''),3000);
     }
   }catch(error){
+    if(method==='GET')form.hidden=true;
     say(error.message==='invalid'?'Check the API key and model name.':'Unable to save or load AI model settings. Please retry.');
     retry.hidden=method!=='GET';
   }finally{busy=false;refresh();}
@@ -195,4 +196,14 @@ form.onsubmit=event=>{
 };
 remove.onclick=()=>{if(configured)void run('DELETE');};
 retry.onclick=()=>run('GET');
+form.closest('main').ornaView={
+  leave(){
+    conceal();key.value='';clearTimeout(statusTimer);
+    for(const hint of form.closest('main').querySelectorAll(':popover-open'))hint.hidePopover();
+  },
+  refresh(warm){
+    if(!warm&&!busy)form.hidden=true;
+    return run('GET',undefined,warm);
+  }
+};
 await run('GET');

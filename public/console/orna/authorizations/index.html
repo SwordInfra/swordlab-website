@@ -4,9 +4,14 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
   <title>Orna Authorization Management — SwordLab</title><link rel="icon" href="/assets/orna.png">
+  <script src="/assets/orna-early.js"></script>
   <script src="/assets/site-i18n-catalog.js"></script><script src="/assets/site-i18n.js"></script><script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css">
-  <link rel="stylesheet" href="/assets/account.css"><link rel="stylesheet" href="/assets/orna-billing.css"><script type="module" src="/assets/orna-authorizations.js"></script>
+  <link rel="stylesheet" href="/assets/account.css"><link rel="stylesheet" href="/assets/orna-billing.css">
+  <link fetchpriority="low" rel="modulepreload" href="/assets/site-copy.mjs">
+  <link fetchpriority="low" rel="modulepreload" href="/assets/orna-authorization-state.mjs">
+  <script type="module" src="/assets/orna-authorizations.js"></script>
   <script src="/assets/site.js" defer></script>
+  <script type="module" src="/assets/orna-console.mjs"></script>
 </head>
 <body class="account-page">
   <header class="site-header">

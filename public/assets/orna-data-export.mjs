@@ -36,6 +36,7 @@ function setup(){
   function close(){
     active?.abort();active=null;password.value='';password.disabled=false;submit.disabled=false;dialog.close();download.focus();
   }
+  download.closest('main').cancelExport=()=>{active?.abort();active=null;password.value='';};
   download.addEventListener('click',()=>{say($('data-message'),'');say($('data-verify-message'),'');dialog.showModal();password.focus();});
   $('data-cancel').addEventListener('click',close);
   dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
@@ -58,7 +59,8 @@ function setup(){
     }finally{if(active===controller){active=null;password.disabled=false;submit.disabled=false;password.focus();}}
   });
   // Match other Console pages, including a return to this page after login.
-  fetch('/api/auth/get-session',{cache:'no-store',credentials:'same-origin'}).then(async response=>{
+  const session=window.ornaInitialSession?.()??fetch('/api/auth/get-session',{cache:'no-store',credentials:'same-origin'});
+  session.then(async response=>{
     if(response.status===401||response.ok&&!(await response.json())?.user?.emailVerified)location.replace('/account/?product=orna&view=data');
   }).catch(()=>{});
 }

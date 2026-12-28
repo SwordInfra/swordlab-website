@@ -1,6 +1,9 @@
 import { betterAuth } from 'better-auth';
 import { sendAccountEmail } from './email.mjs';
-export function createAuth(env, origin, ctx, onEmailFailure=()=>{}) {
+export function createAuth(env,origin,ctx,onEmailFailure){
+  return configureAuth(env,origin,{ctx,onEmailFailure});
+}
+function configureAuth(env,origin,{ctx,onEmailFailure=()=>{},sessionOnly=false}){
   const send=async (user,kind,url)=>{
     try { await sendAccountEmail(env,user.email,kind,url); }
     catch(error) { onEmailFailure(); throw error; }
@@ -28,8 +31,26 @@ export function createAuth(env, origin, ctx, onEmailFailure=()=>{}) {
       '/update-user':{window:60,max:20},'/change-password':{window:900,max:10}
     }},
     advanced:{
+      ...(sessionOnly?{database:{joins:true}}:{}),
       ipAddress:{ipAddressHeaders:['cf-connecting-ip']},
       defaultCookieAttributes:{httpOnly:true,sameSite:'lax',secure:origin.startsWith('https:'),path:'/'}
     }
   });
+}
+
+// Better Auth keeps the successful schema check on its adapter. Reuse that
+// adapter only for session reads. Keep request data, execution context, mail
+// callbacks and user/session results out of the isolate-level cache.
+const readers=new WeakMap();
+export async function readSession(env,origin,request){
+  const {AUTH_DB:db,BETTER_AUTH_SECRET:secret}=env;
+  const cached=readers.get(db);
+  const reuse=cached?.origin===origin&&cached.secret===secret;
+  const auth=reuse?cached.auth:configureAuth({AUTH_DB:db,BETTER_AUTH_SECRET:secret},origin,{sessionOnly:true});
+  const response=request.method==='GET'&&new URL(request.url).pathname==='/api/auth/get-session';
+  const result=response?await auth.handler(request):await auth.api.getSession({headers:request.headers});
+  // Publish only a fully initialized instance. Never share pending I/O
+  // between Worker requests or retain a failed initialization.
+  if(!reuse&&(!response||result.ok))readers.set(db,{origin,secret,auth});
+  return result;
 }

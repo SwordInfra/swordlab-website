@@ -4,11 +4,15 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
   <title>Orna Data Management — SwordLab</title><link rel="icon" href="/assets/orna.png">
+  <script src="/assets/orna-early.js"></script>
   <script src="/assets/site-i18n-catalog.js"></script><script src="/assets/site-i18n.js"></script><script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css">
-  <link rel="stylesheet" href="/assets/account.css"><link rel="stylesheet" href="/assets/orna-billing.css"><script type="module" src="/assets/orna-data-export.mjs"></script><script type="module" src="/assets/orna-data-clear.mjs"></script>
   <script src="/assets/site.js" defer></script>
+  <link rel="stylesheet" href="/assets/account.css"><link rel="stylesheet" href="/assets/orna-billing.css">
+  <link fetchpriority="low" rel="modulepreload" href="/assets/site-copy.mjs">
+  <script type="module" src="/assets/orna-data-export.mjs"></script><script type="module" src="/assets/orna-data-clear.mjs"></script>
+  <script type="module" src="/assets/orna-console.mjs"></script>
 </head>
-<body class="account-page">
+<body class="account-page" data-share-session="initial">
   <header class="site-header">
     <div class="shell nav">
       <a class="wordmark" href="/" aria-label="SwordLab home"><img src="/assets/swordlab.svg" width="30" height="30" alt=""><span class="brand-sword">Sword</span>Lab</a>

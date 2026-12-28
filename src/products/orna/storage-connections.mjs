@@ -59,8 +59,9 @@ export async function saveStorageConnection(db,keys,keyVersion,session,attempt,i
   ]);
   return saved.meta.changes===1;
 }
+export const connectionsStatement=(db,userId)=>db.prepare('SELECT connection_id,provider,display_identity,status,updated_at,version FROM orna_storage_connections WHERE user_id=? ORDER BY provider,updated_at DESC,connection_id').bind(userId);
 export async function listStorageConnections(db,userId){
-  const {results}=await db.prepare('SELECT connection_id,provider,display_identity,status,updated_at,version FROM orna_storage_connections WHERE user_id=? ORDER BY provider,updated_at DESC,connection_id').bind(userId).all();
+  const {results}=await connectionsStatement(db,userId).all();
   return results;
 }
 // Local credential removal only; provider token revocation will be handled

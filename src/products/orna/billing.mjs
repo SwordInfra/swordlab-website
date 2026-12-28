@@ -78,12 +78,16 @@ export const effectivePlanSql=`SELECT CASE
   LEFT JOIN orna_trials t ON t.user_id=p.user_id AND t.started_at<=p.now AND t.ends_at>p.now
   LEFT JOIN orna_admin_grants g ON g.user_id=p.user_id AND g.started_at<=p.now AND g.ends_at>p.now`;
 
+export function entitlementStatements(db,userIds){
+  const args=userIds.map(()=>'?').join(',');
+  return ['orna_subscriptions','orna_trials','orna_admin_grants'].map(table=>
+    db.prepare('SELECT * FROM '+table+' WHERE user_id IN ('+args+')').bind(...userIds));
+}
+
 // Bulk lookup keeps the admin list bounded to three queries per page.
 export async function getEntitlementsMany(db,userIds,now=Date.now()){
   if(!userIds.length)return new Map();
-  const args=userIds.map(()=>'?').join(',');
-  const results=await db.batch(['orna_subscriptions','orna_trials','orna_admin_grants'].map(table=>
-    db.prepare('SELECT * FROM '+table+' WHERE user_id IN ('+args+')').bind(...userIds)));
+  const results=await db.batch(entitlementStatements(db,userIds));
   const [subscriptions,trials,grants]=results.map(r=>new Map(r.results.map(row=>[row.user_id,row])));
   return new Map(userIds.map(id=>[id,resolveEntitlements(subscriptions.get(id),trials.get(id),now,grants.get(id))]));
 }

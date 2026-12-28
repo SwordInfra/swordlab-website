@@ -121,20 +121,23 @@ async function library(db,id,settings,params){
   // both counters happen to match. Legacy clients omit the scope entirely.
   const sameScope=params.get('scope')===(settings.shelf_scope??null);
   const gap=settings.shelf_version-Number(since);
-  let delta=since!==null&&sameScope&&gap>=0&&gap<=batchSize&&after<=settings.catalog_cursor;
+  const independent=settings.shelf_scope==='library';
+  let delta=since!==null&&sameScope&&gap>=0&&(independent||gap<=batchSize)&&after<=settings.catalog_cursor;
   let rows=[],progress_hints=[];
   if(delta&&gap){
     rows=await catalog(db,id,settings.reset_version,null,after,settings.catalog_cursor);
     const remaining=gap-rows.length;
-    delta=remaining>=0&&remaining<=hintLimit;
+    // One book's revision can account for many turns since the checkpoint.
+    // The export counter also tracks unrelated writes. Keep its old bounds.
+    delta=remaining>=0&&rows.length<=batchSize&&(independent||remaining<=hintLimit);
     if(delta&&remaining){
       // Hints are opaque account-scoped identifiers, never web positions or
       // paths. Time only ranks candidates. Clients must account for the entire
       // revision gap against their checkpoint or request a full snapshot.
       const [latest,fence]=await readingSnapshot(db,id,settings.reset_version,[
         db.prepare('SELECT record_key AS key,revision FROM orna_progress WHERE user_id=? ORDER BY updated_at DESC LIMIT ?')
-          .bind(id,remaining),
-        db.prepare(settings.shelf_scope==='library'
+          .bind(id,Math.min(remaining,hintLimit)),
+        db.prepare(independent
           ?'SELECT shelf_revision AS revision FROM orna_library_state WHERE user_id=?'
           :'SELECT revision FROM orna_export_state WHERE user_id=?').bind(id)
       ]);
@@ -184,7 +187,9 @@ async function media(env,request,user,token,settings,row,cover){
     const pointer=cover?'cover_key':'object_id';
     current=latest?.[pointer]===row[pointer]&&
       JSON.parse(latest.payload).created_at===JSON.parse(row.payload).created_at;
-    return current?result:unavailable();
+    if(!current)return unavailable();
+    if(!cover)result.headers.set('X-Orna-File-Version',await digest(row.object_id));
+    return result;
   }finally{
     if(!current)await result.body?.cancel();
   }
@@ -209,7 +214,8 @@ export async function mobileRequest(request,env,ctx,{readBody,bearer}){
   const pdf=/^pdf\/([^/]+)\/(content|cover)$/.exec(op);
   const post=['session','logout','refresh','progress'].includes(op);
   if(!post&&!pdf&&!['library','heartbeat'].includes(op))return error(404,'not_found');
-  if(request.method!==(post?'POST':'GET'))return error(405,'method_not_allowed');
+  const contentHead=pdf?.[2]==='content'&&request.method==='HEAD';
+  if(!contentHead&&request.method!==(post?'POST':'GET'))return error(405,'method_not_allowed');
   if(request.headers.has('origin')&&request.headers.get('origin')!==url.origin)return error(403,'invalid_origin');
   let body;
   if(post)try{body=await readBody(request,4096);}catch{return invalid();}

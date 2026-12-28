@@ -34,6 +34,15 @@ if (accountNav) {
   accountNav.dataset.sessionState = 'loading';
   function renderAccount(user) {
     const signedIn = user?.emailVerified === true && typeof user.name === 'string' && user.name.trim().length > 0;
+    if(document.body?.classList?.contains('account-page')&&document.querySelector('.orna-settings-layout')){
+      const owner=signedIn?user.id:null;
+      if(accountNav.ornaOwner&&accountNav.ornaOwner!==owner){
+        document.querySelector('.orna-settings-layout').hidden=true;
+        location.reload();
+        return;
+      }
+      accountNav.ornaOwner=owner;
+    }
     for (const link of guests) link.hidden = signedIn;
     consoleLink.hidden = profile.hidden = !signedIn;
     name.textContent = signedIn ? user.name : '';
@@ -46,14 +55,34 @@ if (accountNav) {
   }
   async function refreshAccount() {
     const id = ++requestId;
-    let user = null;
+    let user = null, shared;
+    delete window.ornaInitialSession;
     try {
-      const response = await fetch('/api/auth/get-session', {
+      const pending = (globalThis.ornaRead??fetch)('/api/auth/get-session', {
         credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(5000)
+      }).then(response=>{
+        if(id===requestId)delete window.ornaInitialSession;
+        return {response,copy:shared?response.clone():null};
       });
-      if (response.ok) user = (await response.json())?.user;
+      // Only the initial page load can join this request. Restores, retries
+      // and billing actions must always revalidate with the server.
+      if(id===1&&document.body?.dataset?.shareSession==='initial'){
+        window.ornaInitialSession=()=>{
+          delete window.ornaInitialSession;
+          shared=true;
+          return pending.then(({copy})=>{
+            if(id!==requestId)throw Error('Session changed');
+            return copy;
+          });
+        };
+      }
+      const {response}=await pending;
+      if(response.ok)user=(await response.json())?.user;
     } catch { /* Public navigation must remain usable if auth is unavailable. */ }
-    if (id === requestId) renderAccount(user);
+    if (id === requestId) {
+      delete window.ornaInitialSession;
+      renderAccount(user);
+    }
   }
   // A restored page or a tab revisited after signing in/out elsewhere needs
   // a fresh server session; late responses must not overwrite newer state.
