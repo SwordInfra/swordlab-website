@@ -12,14 +12,14 @@ function fixture(){
   profile.setAttribute=(key,value)=>attributes[key]=value;
   profile.removeAttribute=key=>delete attributes[key];
   profile.querySelector=()=>name;
-  const nav={dataset:{},querySelectorAll:()=>guests,querySelector:selector=>selector==='.nav-console'?consoleLink:selector==='.nav-profile'?profile:null};
+  const nav={dataset:{shareSession:"initial"},querySelectorAll:()=>guests,querySelector:selector=>selector==='.nav-console'?consoleLink:selector==='.nav-profile'?profile:null};
   const handlers={},requests=[];
   const doc={visibilityState:'visible',querySelectorAll:selector=>{assert.equal(selector,'[data-orna-download]');return [];},querySelector:selector=>selector==='[data-account-nav]'?nav:null,addEventListener:(event,fn)=>handlers[event]=fn};
   const win={addEventListener:(event,fn)=>handlers[event]=fn};
   const fetch=(url,options)=>new Promise((resolve,reject)=>requests.push({url,options,resolve,reject}));
   runInNewContext(source,{document:doc,window:win,fetch,AbortSignal});
   const respond=(i,body,status=200)=>requests[i].resolve({ok:status>=200&&status<300,json:async()=>body});
-  return {guests,consoleLink,profile,name,nav,attributes,handlers,requests,doc,respond};
+  return {win,guests,consoleLink,profile,name,nav,attributes,handlers,requests,doc,respond};
 }
 
 test('verified session replaces guest links with console and safe display name; rechecks after tab restore and sign-out',async()=>{
@@ -59,4 +59,55 @@ test('unverified, unavailable and stale responses never expose an old account',a
   assert.equal(f.profile.hidden,true);
   assert.equal(f.name.textContent,'');
   assert.ok(f.guests.every(link=>!link.hidden));
+});
+
+test('initial console session is shared in flight only, with independent bodies and fresh restoration',async()=>{
+  const f=fixture();
+  const initial=f.win.ornaInitialSession();
+  assert.equal(f.requests.length,1);
+  f.requests[0].resolve(Response.json({user}));
+  assert.deepEqual(await (await initial).json(),{user});
+  await flush();
+  assert.equal(f.name.textContent,user.name);
+  assert.equal(f.win.ornaInitialSession,undefined);
+  f.handlers.pageshow({persisted:true});
+  assert.equal(f.requests.length,2);
+  assert.equal(f.win.ornaInitialSession,undefined);
+  f.respond(1,null);await flush();
+  assert.equal(f.profile.hidden,true);
+});
+
+test('an account change invalidates the pending console session and retries fetch fresh data',async()=>{
+  const f=fixture();
+  const initial=f.win.ornaInitialSession();
+  assert.equal(f.win.ornaInitialSession,undefined);
+  f.handlers.visibilitychange();
+  f.respond(1,null);await flush();
+  f.requests[0].resolve(Response.json({user}));
+  await assert.rejects(initial,/Session changed/);
+  await flush();
+  assert.equal(f.profile.hidden,true);
+  f.handlers.pageshow({persisted:true});
+  f.respond(2,{user});await flush();
+  assert.equal(f.name.textContent,user.name);
+});
+
+test('only shared presentation assets can skip revalidation on console navigation',async()=>{
+  const headers=await readFile(new URL('../public/_headers',import.meta.url),'utf8');
+  const rules=headers.trim().split('\n').filter(line=>!line.startsWith('#'));
+  const allowed=new Set(['site-i18n-catalog.js','site-i18n.js','site-i18n-page.js','theme.js','site.css','account.css','orna-billing.css','site-copy.mjs']);
+  for(let i=0;i<rules.length;i+=2){
+    assert.ok(rules[i].startsWith('/assets/')&&allowed.delete(rules[i].slice(8)),rules[i]);
+    assert.equal(rules[i+1].trim(),'Cache-Control: public, max-age=300, must-revalidate');
+  }
+  assert.equal(allowed.size,0);
+  for(const path of ['','reading/','devices/','authorizations/','subscription/','data/']){
+    const html=await readFile(new URL('../public/console/orna/'+path+'index.html',import.meta.url),'utf8');
+    assert.equal(html.match(/src="\/assets\/site.js"/g)?.length,1);
+    assert.ok(html.includes('rel="modulepreload" href="/assets/site-copy.mjs"'));
+    if(['subscription/','data/'].includes(path)){
+      assert.ok(html.includes('data-share-session="initial"'));
+      assert.ok(html.indexOf('src="/assets/site.js"')<html.indexOf('type="module"'));
+    }
+  }
 });

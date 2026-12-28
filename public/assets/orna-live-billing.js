@@ -46,15 +46,15 @@ function failure(error){
   if(['live_mutation_pending','live_cancel_unresolved','live_resume_unresolved','live_change_unresolved','live_existing_subscription','live_management_unavailable','live_quote_changed','live_resume_unavailable','live_cancel_unavailable','live_change_unavailable'].includes(error?.code)||error?.status>=500){recheckRequired=true;showRecheck();}
   message(messages[error?.code]||'Unable to complete the request. Please refresh the status or try again.','error');
 }
-async function request(path,body){
-  const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+async function request(path,body,initial){
+  const response=await (initial??fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)}));
   let data;try{data=await response.json();}catch{data=null;}
   if(!response.ok||!data||typeof data!=='object'){const error=Error('billing_request_failed');error.status=response.status;error.code=data?.error;throw error;}
   return data;
 }
 const api=(path,body)=>request(root+path,body);
 async function session(){
-  const result=await request('/api/auth/get-session').catch(error=>{if(error.status===200){location.replace(signIn);return null;}throw error;});
+  const result=await request('/api/auth/get-session',undefined,accountId?undefined:window.ornaInitialSession?.()).catch(error=>{if(error.status===200){location.replace(signIn);return null;}throw error;});
   if(!result?.user?.emailVerified||!result.user.id){location.replace(signIn);return null;}
   if(accountId&&accountId!==result.user.id){const e=Error('session changed');e.code='session_changed';throw e;}
   accountId=result.user.id;return result.user;

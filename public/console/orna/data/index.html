@@ -5,14 +5,16 @@
   <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
   <title>Orna Data Management — SwordLab</title><link rel="icon" href="/assets/orna.png">
   <script src="/assets/site-i18n-catalog.js"></script><script src="/assets/site-i18n.js"></script><script src="/assets/theme.js"></script><link rel="stylesheet" href="/assets/site.css">
-  <link rel="stylesheet" href="/assets/account.css"><link rel="stylesheet" href="/assets/orna-billing.css"><script type="module" src="/assets/orna-data-export.mjs"></script><script type="module" src="/assets/orna-data-clear.mjs"></script>
   <script src="/assets/site.js" defer></script>
+  <link rel="stylesheet" href="/assets/account.css"><link rel="stylesheet" href="/assets/orna-billing.css">
+  <link fetchpriority="low" rel="modulepreload" href="/assets/site-copy.mjs">
+  <script type="module" src="/assets/orna-data-export.mjs"></script><script type="module" src="/assets/orna-data-clear.mjs"></script>
 </head>
 <body class="account-page">
   <header class="site-header">
     <div class="shell nav">
       <a class="wordmark" href="/" aria-label="SwordLab home"><img src="/assets/swordlab.svg" width="30" height="30" alt=""><span class="brand-sword">Sword</span>Lab</a>
-      <nav aria-label="Main navigation" data-account-nav>
+      <nav aria-label="Main navigation" data-account-nav data-share-session="initial">
         <div class="product-menu">
           <button type="button" class="menu-toggle" aria-expanded="false" aria-controls="product-list">Products <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
           <div id="product-list" class="dropdown" hidden>
