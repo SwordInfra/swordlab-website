@@ -82,6 +82,21 @@ next_cursor for subsequent pages, continue while has_more, and persist the
 cursor for future incremental sync. Do not advance the pull cursor based on a
 push response (it could skip unseen changes from another device).
 
+Both `change` and `row` support an optional top-level `last_read_at` for live
+records. Send a positive safe-integer UTC Unix millisecond timestamp for an
+actual read. Omit it when unknown. Categories and tombstones reject this field.
+It stays outside the payload and the public `field_times` map, so older clients
+can still read and edit records. Deploy the server before sending this field.
+
+For the same key and `created_at`, an accepted CAS write keeps the greater of
+the stored and submitted read times. An older client can omit the timestamp
+without erasing it. A conflict returns the current row for normal rebasing.
+The server keeps the submitted timestamp alongside the winning value in the
+existing JSON column for exact retries. A replay with a different submitted
+timestamp conflicts. Deletion, re-enrollment with a new `created_at`, and a
+cloud reset discard the old value. Page position and editable field clocks
+are independent of reading recency.
+
 `change` contains key, payload, base_revision, mutation_id (UUID v4),
 and optional field_times or deleted_at (for a tombstone only). For a record the allowed timestamp keys are title,
 category_id and reading_status; for a category only name. Each timestamp is a

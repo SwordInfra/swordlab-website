@@ -13,7 +13,7 @@ const record=(url='https://example.test/book.pdf',source='online_pdf')=>({kind:'
 const category=()=>({kind:'category',id:crypto.randomUUID(),name:'Books'});
 const mutation=(payload,user='a',base_revision=0)=>({key:keyFor(user,payload),payload,base_revision,mutation_id:crypto.randomUUID()});
 
-test('Orna library: plain metadata, consent, account isolation, incremental enumeration, CAS and deletion',async()=>{
+test('Orna library: plain metadata, consent, account isolation, incremental enumeration, CAS and deletion',async t=>{
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},compatibilityDate:'2026-10-26'}));
   try {
     const db=await mf.getD1Database('AUTH_DB');
@@ -108,7 +108,57 @@ test('Orna library: plain metadata, consent, account isolation, incremental enum
     const writes=await Promise.all([1,2].map(i=>read('push',{changes:[mutation({...extra[1].payload,name:'New '+i},'a',1)]})));
     assert.deepEqual(writes.map(w=>w.results[0].status).sort(),['applied','conflict']);
     assert.ok(writes.every(w=>w.results[0].record.revision===2));
+    await t.test('last read survives old writers, retries and concurrent CAS, scoped to one record lifetime',async()=>{
+      const push=async c=>(await read('push',{changes:[c]},'b')).results[0];
+      const list=async after=>(await read('list',{after},'b')).records;
+      const change=(revision,fields={})=>({...mutation(pdf,'b',revision),...fields});
+      const [initial]=await list(0);
+      assert.equal('last_read_at' in initial,false);
+      const first=await push(change(1,{last_read_at:200,field_times:{title:110}}));
+      assert.equal(first.status,'applied');
+      assert.deepEqual(first.record.payload,pdf);
+      assert.deepEqual(first.record.field_times,{title:110});
+      assert.equal(first.record.last_read_at,200);
+      assert.deepEqual(await list(initial.sequence),[first.record]);
+
+      const legacy=change(2);
+      const kept=await push(legacy);
+      assert.equal(kept.record.last_read_at,200);
+      assert.equal(kept.record.field_times,null);
+      assert.deepEqual(await push(legacy),kept);
+      const older=change(3,{last_read_at:150,field_times:{reading_status:210,title:110}});
+      const merged=await push(older);
+      assert.equal(merged.status,'applied');
+      assert.equal(merged.record.last_read_at,200);
+      assert.deepEqual(merged.record.field_times,older.field_times);
+      assert.deepEqual(await push({...older,field_times:{title:110,reading_status:210}}),merged);
+      assert.equal((await push({...older,last_read_at:149})).status,'conflict');
+      assert.equal((await push({...older,last_read_at:200})).status,'conflict');
+
+      const updates=[250,300].map(last_read_at=>change(4,{last_read_at}));
+      const race=await Promise.all(updates.map(push));
+      assert.deepEqual(race.map(r=>r.status).sort(),['applied','conflict']);
+      assert.deepEqual(race[0].record,race[1].record);
+      const retry=await push({...updates[race.findIndex(r=>r.status==='conflict')],base_revision:5});
+      assert.equal(retry.status,'applied');
+      assert.equal(retry.record.last_read_at,300);
+      assert.equal(retry.record.field_times,null);
+      assert.deepEqual(await list(merged.record.sequence),[retry.record]);
+      const replacement=await push(change(6,{payload:{...pdf,created_at:350}}));
+      assert.equal(replacement.status,'applied');
+      assert.equal('last_read_at' in replacement.record,false);
+      await push(change(7,{payload:replacement.record.payload,last_read_at:360}));
+      const removed=await push(change(8,{payload:null,deleted_at:370}));
+      assert.equal(removed.status,'applied');
+      assert.equal('last_read_at' in removed.record,false);
+      const restored=await push(change(9,{payload:{...pdf,created_at:400}}));
+      assert.equal(restored.status,'applied');
+      assert.equal('last_read_at' in restored.record,false);
+    });
     for(const bad of [
+      ...[null,0,-1,1.5,Number.MAX_SAFE_INTEGER+1,'200'].map(last_read_at=>({...change,last_read_at})),
+      {...change,field_times:{last_read_at:200}}, {...change,payload:{...pdf,last_read_at:200}},
+      {...deletion,last_read_at:200}, {...mutation(cat),last_read_at:200},
       {...change,field_times:{title:-1}}, {...change,field_times:{title:0}},
       {...change,field_times:{title:1.5}}, {...change,field_times:{name:12}},
       {...change,field_times:{title:'12'}}, {...change,field_times:[]},

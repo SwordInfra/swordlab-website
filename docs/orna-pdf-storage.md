@@ -29,6 +29,12 @@ Follow [multi-provider PDF storage Epic #272](https://github.com/SwordInfra/swor
 - POST .../upload-part: authenticate the same session and return a ten-minute signed S3 UploadPart PUT URL bound to one object, part number and content length. The browser sends the part directly to R2, not to the Worker. At most 128 parts.
 - POST .../upload-complete: verify the ordered R2 part ETags, completed object size and PDF signature, then atomically publish the D1 pointer using a stable PDF generation (ordinary category/reading-status edits do not invalidate it; rename, deletion and recreation do); .../upload-abort aborts an incomplete transfer.
 - POST .../open-direct: authenticate and return a two-hour signed R2 S3 GET URL. Browser GET/range requests go straight to R2. No SwordLab bearer goes to R2; the signature is a temporary bearer capability. Already-issued URLs cannot be individually revoked by signing out or toggling storage off; object deletion or expiry ends access.
+- A successful `open-direct` response may include `cache_version` alongside `url`.
+  This opaque, unpadded base64url SHA-256 digest identifies the R2 object generation
+  or the verified external locator and revision. Each open still requires authorization.
+  Reuse local bytes only for the same account, record and matching version returned by
+  that request. A missing version requires a normal download. Never persist reader URLs
+  or treat the version as an access token. The existing object check supplies the version.
 - Legacy Orna 0.0.16 compatibility only: PUT same path (32 MiB), POST .../open and GET/HEAD .../content. New clients never use those data paths.
 - POST /api/orna/v1/pdf/:key/open: returns a private PDF URL with a two-hour, record-scoped ticket bound to the verified extension session. No account bearer in the URL. Revocation of the session or storage setting blocks subsequent legacy Worker reads.
 - GET/HEAD /api/orna/v1/pdf/:key/content: PDF bytes, single byte-range support; authenticated bearer or signed read ticket; private, no-store.

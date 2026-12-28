@@ -57,9 +57,31 @@ function serializeTimes(t){
 // Timed tombstones share the existing JSON column but retain the old
 // public field_times=null shape for clients that predate deletion times.
 const mutationTimes=c=>serializeTimes(c.payload===null&&c.deleted_at!==undefined?{deleted_at:c.deleted_at}:c.field_times);
+// Only rows with a known read time need an envelope. Keep the submitted time
+// distinct from the winning time so exact CAS retries remain identifiable.
+const storedTimes=c=>c.last_read_at===undefined?mutationTimes(c):JSON.stringify({
+  last_read_at:c.last_read_at,submitted_read_at:c.last_read_at,fields:c.field_times??null
+});
+function unpackTimes(row){
+  const stored=JSON.parse(row.field_times);
+  return stored?.last_read_at?stored:{fields:stored};
+}
 const changeFields=['key','payload','base_revision','mutation_id'];
 async function validChange(userId,c){
-  return (exact(c,changeFields)||exact(c,[...changeFields,'field_times'])&&validFieldTimes(c.payload,c.field_times)||exact(c,[...changeFields,'deleted_at'])&&c.payload===null&&Number.isSafeInteger(c.deleted_at)&&c.deleted_at>0)&&validKey(c.key)&&validCounter(c.base_revision)&&validUUID(c.mutation_id)&&validPayload(c.payload)&&
+  const keys=[...changeFields];
+  if(c?.last_read_at!==undefined){
+    if(c.payload?.kind!=='record'||!Number.isSafeInteger(c.last_read_at)||c.last_read_at<=0)return false;
+    keys.push('last_read_at');
+  }
+  if(c?.field_times!==undefined){
+    if(!validFieldTimes(c.payload,c.field_times))return false;
+    keys.push('field_times');
+  }
+  if(c?.deleted_at!==undefined){
+    if(c.payload!==null||!Number.isSafeInteger(c.deleted_at)||c.deleted_at<=0)return false;
+    keys.push('deleted_at');
+  }
+  return exact(c,keys)&&validKey(c.key)&&validCounter(c.base_revision)&&validUUID(c.mutation_id)&&validPayload(c.payload)&&
     (c.payload===null||(encoder.encode(serialize(c.payload)).length<=MAX_PAYLOAD&&c.key===await expectedKey(userId,c.payload)));
 }
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
@@ -90,9 +112,10 @@ const enabled=result=>result.results[0]?.sync_mode==='orna_cloud';
 const deserialize=row=>{
   if(!row)return null;
   const {page_count,cover_key,plan_quota_blocked,...rest}=row;
-  const times=row.field_times===null?null:JSON.parse(row.field_times);
+  const {fields:times,last_read_at}=unpackTimes(row);
   const payload=row.payload===null?null:JSON.parse(row.payload);
   return {...rest,payload,field_times:payload?times:null,
+    ...(payload?.kind==='record'&&last_read_at?{last_read_at}:{}),
     ...(!payload&&times?.deleted_at?{deleted_at:times.deleted_at}:{}),
     ...(payload&&(page_count||cover_key)?{pdf_metadata:publicMetadata(row)}:{})};
 };
@@ -156,7 +179,12 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVers
         ${quota.args.length?'AND '+quota.sql:''}
       ON CONFLICT(user_id,record_key) DO UPDATE SET
         payload=excluded.payload,revision=orna_library.revision+1,sequence=excluded.sequence,
-        mutation_id=excluded.mutation_id,updated_at=excluded.updated_at,field_times=excluded.field_times,
+        mutation_id=excluded.mutation_id,updated_at=excluded.updated_at,
+        field_times=CASE WHEN json_extract(orna_library.payload,'$.created_at')=json_extract(excluded.payload,'$.created_at')
+          AND json_extract(orna_library.field_times,'$.last_read_at')>COALESCE(json_extract(excluded.field_times,'$.last_read_at'),0)
+          THEN json_object('last_read_at',json_extract(orna_library.field_times,'$.last_read_at'),
+                           'submitted_read_at',?,'fields',json(?))
+          ELSE excluded.field_times END,
         pdf_generation=CASE WHEN orna_library.payload IS NULL OR excluded.payload IS NULL
           OR json_extract(orna_library.payload,'$.title') IS NOT json_extract(excluded.payload,'$.title')
           OR json_extract(orna_library.payload,'$.url') IS NOT json_extract(excluded.payload,'$.url')
@@ -174,7 +202,8 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVers
           OR json_extract(excluded.field_times,'$.deleted_at') IS NULL
           OR json_extract(orna_library.payload,'$.kind')<>'record'
           OR json_extract(orna_library.payload,'$.created_at')<=json_extract(excluded.field_times,'$.deleted_at'))`)
-      .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,mutationTimes(c),userId,MAX_REVISION,userId,...gate.args,userId,c.key,c.base_revision,serialize(c.payload),...quota.args,c.base_revision,MAX_REVISION),
+      .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,storedTimes(c),userId,MAX_REVISION,userId,...gate.args,
+        userId,c.key,c.base_revision,serialize(c.payload),...quota.args,c.last_read_at??null,mutationTimes(c),c.base_revision,MAX_REVISION),
     select(db,userId,c.key,quota.args.length?quota:null)
   ];});
   const [mode,stateResult,...results]=await readingBatch(db,userId,resetVersion,[modeStatement(db,userId,now),stateStatement(db,userId),...statements]);
@@ -182,10 +211,14 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVers
   if(failure)return failure;
   return json({results:body.changes.map((c,i)=>{
     const row=results[i*3+2].results[0]||null;
-    const applied=row?.mutation_id===c.mutation_id&&row.payload===serialize(c.payload)&&row.revision===c.base_revision+1&&row.field_times===mutationTimes(c);
+    const applied=row?.mutation_id===c.mutation_id&&row.payload===serialize(c.payload)&&row.revision===c.base_revision+1&&matchesTimes(row,c);
     const record=deserialize(row);
     const resurrectionBlocked=row?.plan_quota_blocked===1&&row.payload===null&&row.revision===c.base_revision&&
       row.mutation_id!==c.mutation_id&&c.payload?.kind==='record'&&(!record.deleted_at||c.payload.created_at>record.deleted_at);
     return {key:c.key,status:applied?'applied':resurrectionBlocked||!row&&c.base_revision===0&&c.payload!==null?'quota':'conflict',record};
   })});
+}
+function matchesTimes(row,c){
+  const {fields,submitted_read_at}=unpackTimes(row);
+  return (submitted_read_at??undefined)===c.last_read_at&&serializeTimes(fields??undefined)===mutationTimes(c);
 }

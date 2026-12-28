@@ -129,7 +129,13 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     const range=await request(path+'/content','GET',undefined,'a',{Range:'bytes=0-4'});
     assert.equal(range.status,206);assert.equal(await range.text(),'%PDF-');
     const directOpen=await request(path+'/open-direct','POST');assert.equal(directOpen.status,200);assert.equal((await request(path+'/open-direct','POST',undefined,'b')).status,403);
-    const directRead=new URL((await directOpen.json()).url);assert.equal(directRead.hostname,target.hostname);assert.equal(directRead.pathname,target.pathname);assert.ok(directRead.searchParams.get('X-Amz-Signature'));assert.equal(directRead.searchParams.get('X-Amz-Expires'),'7200');
+    const {url:directUrl,cache_version}=await directOpen.json();
+    const directRead=new URL(directUrl);assert.equal(directRead.hostname,target.hostname);assert.equal(directRead.pathname,target.pathname);assert.ok(directRead.searchParams.get('X-Amz-Signature'));assert.equal(directRead.searchParams.get('X-Amz-Expires'),'7200');
+    assert.match(cache_version,/^[A-Za-z0-9_-]{43}$/);
+    const version=async()=>(await (await request(path+'/open-direct','POST')).json()).cache_version;
+    assert.equal(await version(),cache_version);
+    await bucket.put(objectKey,pdf);
+    assert.notEqual(await version(),cache_version,'a new object generation invalidates the cached copy');
     const open=await request(path+'/open','POST');assert.equal(open.status,200);
     const {url}=await open.json();
     assert.equal(new URL(url).origin,'https://swordlab.dev');assert.ok(!url.includes('a'.repeat(43)));
@@ -146,6 +152,7 @@ for(const source of ['online_pdf','local_pdf'])test('private '+source+' archive:
     assert.equal(await (await request(path+'/content')).text(),pdf);
     await db.prepare(`UPDATE orna_settings SET ${flag}=0,${otherFlag}=1 WHERE user_id='a'`).run();
     assert.equal((await request(path+'/content')).status,409);
+    assert.equal(await version(),undefined);
     await db.prepare(`UPDATE orna_settings SET ${flag}=1 WHERE user_id='a'`).run();
     assert.equal((await meta({page_count:123,cover:jpeg.toString('base64')})).status,200);
     assert.equal((await bucket.list({prefix:'covers/a/'})).objects.length,1);
