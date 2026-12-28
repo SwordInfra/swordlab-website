@@ -9,3 +9,6 @@ wrangler.auth.jsonc
 .dev.vars*
 
 .wrangler-widget.json
+
+public/assets/orna-presentation.js
+public/assets/orna-presentation.css

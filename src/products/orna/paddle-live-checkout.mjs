@@ -23,17 +23,22 @@ export async function liveProviderRequest(env,path,transport=fetch,body,method=b
 }
 const pendingCheckout=(checkout,linked)=>!!checkout&&(!linked||(linked.provider===provider&&checkout.replaces_subscription_id===linked.subscription_id&&checkout.bound_customer_id===linked.customer_id));
 const checkoutResult=(env,transactionId,customer)=>({transaction_id:transactionId,initialize:liveCheckoutOptions(env,customer??null)});
+export const identityStatement=(db,user)=>db.prepare('SELECT provider,customer_id,subscription_id FROM orna_payment_identities WHERE user_id=?').bind(user);
+export const reservationStatement=(db,user)=>db.prepare('SELECT * FROM orna_paddle_live_checkout WHERE user_id=?').bind(user);
 async function checkoutState(db,user){
   const [reservations,identities,subscriptions]=await db.batch([
-    db.prepare('SELECT * FROM orna_paddle_live_checkout WHERE user_id=?').bind(user),
-    db.prepare('SELECT provider,customer_id,subscription_id FROM orna_payment_identities WHERE user_id=?').bind(user),
+    reservationStatement(db,user),
+    identityStatement(db,user),
     db.prepare('SELECT * FROM orna_subscriptions WHERE user_id=?').bind(user)
   ]);
   return {checkout:reservations.results[0]??null,linked:identities.results[0]??null,subscription:subscriptions.results[0]??null};
 }
 export async function liveCheckoutStatus(env,user){
   if(!ready(env))return {ready:false,checkout:null};
-  const {checkout,linked,subscription}=await checkoutState(env.AUTH_DB,user),pending=pendingCheckout(checkout,linked);
+  return checkoutView(env,await checkoutState(env.AUTH_DB,user));
+}
+export function checkoutView(env,{checkout,linked,subscription}){
+  const pending=pendingCheckout(checkout,linked);
   return {ready:true,checkout:checkout?{plan:checkout.requested_plan,status:pending?(checkout.transaction_id?'awaiting_payment':'creating'):'linked'}:null,
     can_resubscribe:!pending&&linked?.provider===provider&&subscription?.status==='canceled',
     initialize:liveCheckoutOptions(env,linked?.provider===provider?linked.customer_id:null)};

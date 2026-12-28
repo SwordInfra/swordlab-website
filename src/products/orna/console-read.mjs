@@ -2,7 +2,7 @@ import {membershipStatement,ornaProductAccessAllowed} from './membership.mjs';
 
 // One instance per console GET. D1 time excludes the DB work already
 // included in authentication. Only aggregate durations leave the Worker.
-export function consoleReader(env){
+export function consoleReader(env,phases){
   const db=env.AUTH_DB,start=Date.now();
   let auth=0,d1=0;
   async function measure(key,fn){
@@ -53,6 +53,7 @@ export function consoleReader(env){
       const total=Date.now()-start,app=Math.max(0,total-auth-d1);
       const headers=new Headers(response.headers);
       headers.set('Server-Timing',`auth;dur=${auth}, d1;dur=${d1}, app;dur=${app}, total;dur=${total}`);
+      if(phases)for(const name of ['init','lookup','cold'])headers.append('Server-Timing',name+';dur='+phases[name]);
       return new Response(response.body,{status:response.status,headers});
     }
   };

@@ -53,15 +53,17 @@ async function request(path,body,initial){
   return data;
 }
 const api=(path,body)=>request(root+path,body);
-async function session(){
-  const result=await request('/api/auth/get-session',undefined,accountId?undefined:window.ornaInitialSession?.()).catch(error=>{if(error.status===200){location.replace(signIn);return null;}throw error;});
+async function session(fresh=false){
+  const url='/api/auth/get-session';
+  const initial=fresh?fetch(url,{credentials:'same-origin',cache:'no-store'}):accountId?undefined:window.ornaInitialSession?.();
+  const result=await request(url,undefined,initial).catch(error=>{if(error.status===200){location.replace(signIn);return null;}throw error;});
   if(!result?.user?.emailVerified||!result.user.id){location.replace(signIn);return null;}
   if(accountId&&accountId!==result.user.id){const e=Error('session changed');e.code='session_changed';throw e;}
   accountId=result.user.id;return result.user;
 }
 async function refresh(){
-  // All three GETs authenticate independently. Consume nothing until the
-  // session is verified. Mutations still recheck identity before sending.
+  // The grouped read supplies all three projections. Standalone requests
+  // still work on callbacks. Mutations always recheck identity separately.
   const verified=session();
   const pending=Promise.all([api('trial'),checkoutEnabled?api('checkout'):Promise.resolve({ready:true,checkout:null})])
     .then(value=>({value}),error=>({error}));
@@ -168,7 +170,7 @@ $('plan-next').onclick=()=>{
 async function run(fn,{refreshAfter=true}={}){
   if(busy||checkoutOpen||processing)return;
   busy=true;acting=true;syncDisabled();message();
-  try{if(!await session())return;await fn();}
+  try{if(!await session(true))return;await fn();}
   catch(error){failure(error);}
   finally{
     if(refreshAfter&&!checkoutOpen&&!processing){try{await refresh();}catch(error){failure(error);visible('details',false);visible('retry',true);}}

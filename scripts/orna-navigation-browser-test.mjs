@@ -121,3 +121,58 @@ export async function testEarlyReads(browser,url){
     assert.equal(calls.filter(c=>c.endsWith('/translation/config')).length,1);
   }finally{unblock();await page.close();}
 }
+
+export async function testSingleSession(browser,url){
+  await import("./build-console.mjs");
+  const {consoleDocument}=await import('../src/products/orna/console-asset.mjs');
+  const page=await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const root='/console/orna/',calls=[],errors=[];
+  let owner='one';
+  const reads={
+    'settings':{user_id:'one',sync_mode:'off',sync_local_pdfs:false,store_online_pdfs:false,capabilities:{cloud_sync:true},providers:[{mode:'off',available:true}]},
+    'billing/v1/cloud-usage':{effective_plan:'pro',storage_bytes:0,synced_records:0,limits:{storage_bytes:100e9,synced_records:null},capabilities:{cloud_sync:true},retention:{state:'eligible'}},
+    'billing/v1/trial':{effective_plan:'free',source:'free',entitlements:{limits:{}},trial:{status:'not_started'}},
+    'billing/v1/checkout':{ready:true,checkout:null},
+    'devices':{plan:'pro',online:0,limit:10,devices:[]},
+    'translation/config':{configured:false},
+    'storage-auth/v1/connections':{can_authorize:true,providers:['google_drive','dropbox'].map(provider=>({provider,configured:true})),connections:[]},
+    'retain/v1/initialize':{initialize:null},
+    'data/v1/clear':{scope:'all_reading_data',user_id:'one',reset_version:0,clearing:false,settings_updated_at:0,remaining:{catalog:0,progress:0,uploads:0,activity:0}}
+  };
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route(url+root+'**',async route=>{
+    const path=new URL(route.request().url()).pathname;
+    const html=await readFile('public'+path+'index.html','utf8');
+    await route.fulfill({contentType:'text/html',body:consoleDocument(path,html.replace('data-checkout-enabled="false"','data-checkout-enabled="true"'))});
+  });
+  await page.route('**/api/**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    calls.push(path);
+    if(!path.startsWith('/api/products/orna/console/v1/open/'))return route.fulfill({status:500,json:{}});
+    return route.fulfill({json:{user:{id:owner,name:owner,emailVerified:true},reads}});
+  });
+  try{
+    const views=[['subscription/','billing-details'],['devices/','device-content'],['','cloud-usage-metrics'],['reading/','translation-form'],['authorizations/','authorization-list'],['data/','clear-action']];
+    for(const [path,id] of views){
+      calls.length=0;
+      await page.goto(url+root+path);
+      await page.locator('#'+id).waitFor();
+      await page.waitForFunction(()=>document.querySelector('.nav-profile-name').textContent==='one');
+      assert.deepEqual(calls,['/api/products/orna/console/v1/open/'+(path.slice(0,-1)||'cloud')]);
+    }
+    for(const [path,id] of [...views,views[0]]){
+      calls.length=0;
+      await page.locator('.settings-nav-item[href="'+root+path+'"]').evaluate(el=>el.click());
+      await page.waitForURL(url+root+path);
+      await page.locator('#'+id).waitFor();
+      await page.waitForLoadState('networkidle');
+      assert.deepEqual(calls,['/api/products/orna/console/v1/open/'+(path.slice(0,-1)||'cloud')]);
+    }
+    assert.deepEqual(errors,[]);
+    owner='two';
+    await Promise.all([page.waitForEvent('domcontentloaded'),page.locator('.settings-nav-item[href="'+root+'devices/"]').click()]);
+    await page.waitForFunction(()=>document.querySelector('.nav-profile-name').textContent==='two');
+    assert.equal(await page.locator('main').count(),1);
+  }finally{await page.close();}
+}

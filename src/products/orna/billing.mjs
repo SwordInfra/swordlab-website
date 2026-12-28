@@ -118,7 +118,7 @@ export async function setAccountGrant(db,userId,{plan,ends_at,reason=''},actor,n
 
 // Trial status is read-only. New verified registrations receive an automatic
 // trial through the database migration; legacy accounts cannot manually claim.
-function trialQueries(db,userId){
+export function trialQueries(db,userId){
   return [
     db.prepare('SELECT emailVerified FROM user WHERE id=?').bind(userId),
     db.prepare('SELECT * FROM orna_subscriptions WHERE user_id=?').bind(userId),
@@ -126,7 +126,7 @@ function trialQueries(db,userId){
     db.prepare('SELECT * FROM orna_admin_grants WHERE user_id=?').bind(userId)
   ];
 }
-function trialStatus(results,now){
+export function trialStatus(results,now){
   const [account,subscription,trial,grant]=results.map(r=>r.results[0]??null);
   const view=resolveEntitlements(subscription,trial,now,grant);
   const reason=account?.emailVerified!==1?'account_ineligible':trial?'trial_used':subscription?'subscription_exists':'automatic_trial_only';

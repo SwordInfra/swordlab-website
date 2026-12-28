@@ -92,19 +92,23 @@ export async function getBillingUsage(db,userId,now=Date.now()){
   return row;
 }
 
+export const usageStatement=(db,userId)=>db.prepare(`SELECT ${pdfUsageSql('u.id')} AS storage_bytes,
+      (SELECT COUNT(*) FROM orna_library l WHERE l.user_id=u.id AND json_extract(l.payload,'$.kind')='record') AS synced_records
+      FROM user u WHERE u.id=?`).bind(userId);
+
 // Use a single D1 batch snapshot for the cloud-only metrics and grant rows.
 // No device count is needed here. The validated entitlement view retains
 // every grant's time bounds, including grants that do not win plan precedence.
 export async function getCloudUsage(db,userId,now=Date.now()){
   const [usage,subscription,trial,grant]=(await db.batch([
-    db.prepare(`SELECT ${pdfUsageSql('u.id')} AS storage_bytes,
-      (SELECT COUNT(*) FROM orna_library l WHERE l.user_id=u.id AND json_extract(l.payload,'$.kind')='record') AS synced_records
-      FROM user u WHERE u.id=?`).bind(userId),
+    usageStatement(db,userId),
     ...['orna_subscriptions','orna_trials','orna_admin_grants'].map(table=>
       db.prepare('SELECT * FROM '+table+' WHERE user_id=?').bind(userId))
   ])).map(result=>result.results[0]??null);
+  return cloudUsageView(usage,resolveEntitlements(subscription,trial,now,grant),now);
+}
+export function cloudUsageView(usage,view,now){
   if(!usage||!['storage_bytes','synced_records'].every(key=>Number.isSafeInteger(usage[key])&&usage[key]>=0))throw Error('billing_usage_unavailable');
-  const view=resolveEntitlements(subscription,trial,now,grant);
   // Match cloudAccess's historical-grant semantics, not merely the winning
   // plan. Future-only grants do not constitute a retained entitlement.
   const hadGrant=[view.subscription?.period_start_at,view.trial.started_at,view.admin_grant?.started_at].some(start=>start!=null&&start<=now);

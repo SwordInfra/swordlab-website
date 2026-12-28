@@ -3,7 +3,7 @@ import { sendAccountEmail } from './email.mjs';
 export function createAuth(env,origin,ctx,onEmailFailure){
   return configureAuth(env,origin,{ctx,onEmailFailure});
 }
-function configureAuth(env,origin,{ctx,onEmailFailure=()=>{},sessionOnly=false}){
+function configureAuth(env,origin,{ctx,onEmailFailure=()=>{},sessionOnly=false,consoleOnly=false}){
   const send=async (user,kind,url)=>{
     try { await sendAccountEmail(env,user.email,kind,url); }
     catch(error) { onEmailFailure(); throw error; }
@@ -31,7 +31,7 @@ function configureAuth(env,origin,{ctx,onEmailFailure=()=>{},sessionOnly=false})
       '/update-user':{window:60,max:20},'/change-password':{window:900,max:10}
     }},
     advanced:{
-      ...(sessionOnly?{database:{joins:true}}:{}),
+      ...(sessionOnly?{database:{joins:true,validateSchema:!consoleOnly}}:{}),
       ipAddress:{ipAddressHeaders:['cf-connecting-ip']},
       defaultCookieAttributes:{httpOnly:true,sameSite:'lax',secure:origin.startsWith('https:'),path:'/'}
     }
@@ -52,5 +52,27 @@ export async function readSession(env,origin,request){
   // Publish only a fully initialized instance. Never share pending I/O
   // between Worker requests or retain a failed initialization.
   if(!reuse&&(!response||result.ok))readers.set(db,{origin,secret,auth});
+  return result;
+}
+
+// Only the console's fixed GET projection uses this adapter. Validate the
+// migrated schema in the auth integration suite. Avoid inspecting every D1
+// table on each cold read. The default reader, auth routes and writes keep
+// runtime validation. Better Auth still checks the signed cookie, session
+// expiration and user on every open, including after a revocation.
+const pageReaders=new WeakMap();
+export async function pageSession(env,origin,request,timing){
+  const {AUTH_DB:db,BETTER_AUTH_SECRET:secret}=env;
+  const cached=pageReaders.get(db);
+  const reuse=cached?.origin===origin&&cached.secret===secret;
+  const start=Date.now();
+  const auth=reuse?cached.auth:configureAuth({AUTH_DB:db,BETTER_AUTH_SECRET:secret},origin,{sessionOnly:true,consoleOnly:true});
+  await auth.$context;
+  const ready=Date.now();
+  const result=await auth.api.getSession({headers:request.headers,returnHeaders:true});
+  timing.init=ready-start;
+  timing.lookup=Date.now()-ready;
+  timing.cold=reuse?0:1;
+  if(!reuse)pageReaders.set(db,{origin,secret,auth});
   return result;
 }

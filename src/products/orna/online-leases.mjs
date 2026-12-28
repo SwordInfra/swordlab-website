@@ -29,11 +29,16 @@ export async function renewOnlineLease(db,userId,sessionId,now=Date.now(),descri
   return Boolean(row);
 }
 export async function listOnlineSessions(db,userId,now=Date.now()){
-  const [plan,rows]=await db.batch([
+  return onlineView(await db.batch(onlineStatements(db,userId,now)));
+}
+export function onlineStatements(db,userId,now){
+  return [
     db.prepare(`SELECT (${effectivePlanSql}) AS plan`).bind(userId,now),
     db.prepare(`SELECT id,browser,platform,last_ip AS ip,created_at,last_active_at,lease_expires_at
       FROM orna_device_session WHERE user_id=? AND lease_expires_at>? ORDER BY last_active_at DESC,id`).bind(userId,now)
-  ]);
+  ];
+}
+export function onlineView([plan,rows]){
   const effective=plan.results[0]?.plan??'free';
   const limit=plans[effective].limits.devices;
   return {plan:effective,limit,online:rows.results.length,over_limit:rows.results.length>limit,devices:rows.results};

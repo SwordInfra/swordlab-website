@@ -181,7 +181,8 @@ export async function testCommercialAccessWithoutCheckout(browser,url){
 export async function testAuthenticatedRetain(browser,url){
  const page=await browser.newPage({locale:'en-US'});
  const root='/console/orna/',routes=[root,root+'subscription/',root+'devices/','/console/'];
- const retain='/api/products/orna/retain/v1/initialize';
+ const retain='/api/products/orna/retain/v1/initialize',open='/api/products/orna/console/v1/open/';
+ const identityRead=r=>{const path=new URL(r.url()).pathname;return path===retain||path.startsWith(open);};
  const identity={token:'live_fixture',pwCustomer:{id:'ctm_owner'}};
  let owner=true,linked=true,malformed=false,providerLoads=0,retainReads=0,failSdk=false;
  const errors=[],payments=[];
@@ -198,10 +199,20 @@ export async function testAuthenticatedRetain(browser,url){
   });
   await page.route('**/api/**',route=>{
    const path=new URL(route.request().url()).pathname;
-   if(path===retain){
+   if(path===retain||path.startsWith(open)){
     retainReads++;assert.equal(route.request().method(),'GET');
     assert.equal(new URL(route.request().url()).search,'');
-    return route.fulfill(owner?{json:{initialize:malformed?{token:'test_fixture',pwCustomer:{id:'ctm_owner'}}:linked?identity:null}}:{status:401,json:{error:'sign_in_required'}});
+    if(!owner)return route.fulfill({status:401,json:{error:'sign_in_required'}});
+    const options={initialize:malformed?{token:'test_fixture',pwCustomer:{id:'ctm_owner'}}:linked?identity:null};
+    if(path===retain)return route.fulfill({json:options});
+    const reads={'retain/v1/initialize':options};
+    if(path===open+'devices')reads.devices={plan:'pro',online:0,limit:10,devices:[]};
+    if(path===open+'subscription')reads['billing/v1/trial']={effective_plan:'pro',source:'admin_grant',admin_grant:{ends_at:Date.now()+86400000},trial:{status:'not_started'},entitlements:{limits:{}}};
+    if(path===open+'cloud'){
+      reads.settings={sync_mode:'off',sync_local_pdfs:false,store_online_pdfs:false,capabilities:{cloud_sync:true},providers:[{mode:'off',available:true}]};
+      reads['billing/v1/cloud-usage']={effective_plan:'pro',storage_bytes:0,synced_records:0,limits:{storage_bytes:100e9,synced_records:null},capabilities:{cloud_sync:true},retention:{state:'eligible'}};
+    }
+    return route.fulfill({json:{user:{id:'test',name:'Reader',emailVerified:true},reads}});
    }
    if(path==='/api/auth/get-session')return route.fulfill({json:owner?{user:{id:'test',name:'Reader',emailVerified:true}}:null});
    if(path==='/api/products/orna/settings')return route.fulfill(owner?{json:{sync_mode:'off',sync_local_pdfs:false,store_online_pdfs:false,online_pdf_preference:'source',updated_at:100,capabilities:{cloud_sync:true,local_pdf_storage:true},providers:[{mode:'off',available:true},{mode:'orna_cloud',available:true}]}}:{status:401,json:{}});
@@ -230,7 +241,7 @@ export async function testAuthenticatedRetain(browser,url){
   // No identity or malformed data must never trigger a provider SDK load.
   linked=false;
   for(const [i,path] of routes.entries()){
-   const read=page.waitForResponse(r=>new URL(r.url()).pathname===retain);
+   const read=page.waitForResponse(identityRead);
    await page.goto(url+path);
    await read;
    await page.locator(panels[i]).waitFor({state:'visible'});
@@ -238,7 +249,7 @@ export async function testAuthenticatedRetain(browser,url){
   }
   assert.equal(providerLoads,routes.length);
   linked=true;malformed=true;
-  const bad=page.waitForResponse(r=>new URL(r.url()).pathname===retain);
+  const bad=page.waitForResponse(identityRead);
   await page.goto(url+root);await bad;
   await page.locator('#sync-panel').waitFor({state:'visible'});
   assert.equal(await page.evaluate(()=>!!window.Paddle),false);
