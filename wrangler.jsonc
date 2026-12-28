@@ -1,4 +1,5 @@
 {
+  "build": {"command": "node scripts/build-console.mjs"},
   "name": "swordlab-website",
   "keep_vars": true,
   "compatibility_date": "2026-11-28",

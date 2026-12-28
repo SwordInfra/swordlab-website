@@ -242,3 +242,36 @@ Run the main-only Production console timings job in SwordInfra/Orna with
 the deployed baseline and candidate. Compare direct, first sidebar, and
 immediate return separately. The marker is the early script, and the
 harness exports only numeric durations for known metrics.
+
+## Single authenticated page reads
+
+Normal foreground entries and sidebar navigation use one same-origin GET
+to /api/products/orna/console/v1/open/{view}. The six fixed view names are
+cloud, reading, subscription, devices, authorizations and data. No client
+supplies a user ID or list of queries. The public shell starts the GET before
+presentation scripts. Only a verified display name and ID, the verification
+flag and the current panel's public response fields are returned. No session
+object, password, Reader secret or provider authorization credential is
+embedded in HTML or persisted in browser storage.
+
+Each visit verifies the signed session against D1 and reads one owner-scoped
+snapshot. Its first result gates access where membership is required. Data
+management stays available to verified owners independently of membership.
+The dedicated read-only adapter skips schema introspection across unrelated
+tables. Test the migrations with normal Better Auth schema validation before
+deploying. Sign-in, the normal session reader and writes keep validation.
+Checkout actions use a new session check. Query callbacks retain standalone
+requests, including the transaction and OAuth return flows.
+
+In addition to the existing timing fields, cold is 1 on a new page adapter
+and 0 on a reuse. It does not identify a cold Worker. Init measures setup
+through the Better Auth context. Lookup measures the session call, including
+its database work. Both are part of auth. Compare browser request duration
+against total for remaining transport and scheduling time. Do not interpret
+that difference as a pure network round trip.
+
+Wrangler runs scripts/build-console.mjs to concatenate the original classic
+scripts and stylesheets in order. npm run build creates the same public assets.
+Check the two presentation files and all six HTML entries after deploying.
+The production harness requires one page read per candidate visit and rejects
+an extra get-session request. A cached panel may still be visible first.

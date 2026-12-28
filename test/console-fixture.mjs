@@ -7,13 +7,13 @@ import {createAuth} from '../src/shared/auth/auth.mjs';
 
 // Local D1 only. Use a real verified session and all schema migrations. Never
 // log request headers, SQL bindings, account information or response bodies.
-export async function consoleFixture(){
+export async function consoleFixture(options={}){
   const {outputFiles}=await build({entryPoints:[fileURLToPath(new URL('./console-worker.mjs',import.meta.url))],
     bundle:true,format:'esm',platform:'node',target:'es2022',conditions:['workerd'],write:false});
   const secret=crypto.randomUUID()+crypto.randomUUID();
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:outputFiles[0].text,
     d1Databases:{AUTH_DB:'perf'},compatibilityDate:'2026-11-28',compatibilityFlags:['nodejs_compat'],
-    bindings:{BETTER_AUTH_SECRET:secret,ORNA_ADMISSION_MODE:'waitlist',AUTH_ORIGIN:'https://swordlab.dev'}}));
+    bindings:{...options,BETTER_AUTH_SECRET:secret,ORNA_ADMISSION_MODE:'waitlist',AUTH_ORIGIN:'https://swordlab.dev'}}));
   try{
     const db=await mf.getD1Database('AUTH_DB'),origin='https://swordlab.dev';
     const dir=new URL('../migrations/auth/',import.meta.url);

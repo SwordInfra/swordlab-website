@@ -63,7 +63,7 @@ async function navigate(path,push){
   try{
     let next=pages.get(path);
     const first=!next;
-    window.ornaStartReads?.(first?path:null,checkoutEnabled);
+    window.ornaStartReads?.(path,checkoutEnabled,first);
     const markup=first?await prepare(path):null;
     if(ticket!==sequence)return;
     if(locked()){

@@ -58,15 +58,17 @@ if (accountNav) {
     let user = null, shared;
     delete window.ornaInitialSession;
     try {
-      const pending = (globalThis.ornaRead??fetch)('/api/auth/get-session', {
+      const opening=id===1?window.ornaHeader:null;
+      delete window.ornaHeader;
+      const pending = (opening??(globalThis.ornaRead??fetch)('/api/auth/get-session', {
         credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(5000)
-      }).then(response=>{
+      })).then(response=>{
         if(id===requestId)delete window.ornaInitialSession;
         return {response,copy:shared?response.clone():null};
       });
       // Only the initial page load can join this request. Restores, retries
       // and billing actions must always revalidate with the server.
-      if(id===1&&document.body?.dataset?.shareSession==='initial'){
+      if(!opening&&id===1&&document.body?.dataset?.shareSession==='initial'){
         window.ornaInitialSession=()=>{
           delete window.ornaInitialSession;
           shared=true;

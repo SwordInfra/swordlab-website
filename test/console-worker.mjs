@@ -31,6 +31,6 @@ export default {
     const binding=bindings.get(env.AUTH_DB);
     const response=await worker.fetch(request,{...env,AUTH_DB:binding},ctx);
     const body=await response.json();
-    return Response.json({timing:response.headers.get('server-timing'),calls,statements,schema,status:response.status,body});
+    return Response.json({cache:response.headers.get('cache-control'),timing:response.headers.get('server-timing'),calls,statements,schema,status:response.status,body});
   }
 };

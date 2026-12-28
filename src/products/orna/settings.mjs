@@ -37,8 +37,8 @@ export function validVersionedSettings(input){
   if(input.sync_mode==='off')return input.confirm_disable===true;
   return !Object.hasOwn(input,'confirm_disable')&&typeof input.sync_local_pdfs==='boolean'&&typeof input.store_online_pdfs==='boolean';
 }
-const settingsStatement=(db,userId)=>db.prepare('SELECT sync_mode,updated_at,sync_local_pdfs,store_online_pdfs,online_pdf_preference,pdf_storage_provider FROM orna_settings WHERE user_id=?').bind(userId);
-const response=(userId,row)=>({user_id:userId,sync_mode:row?.sync_mode||'off',sync_local_pdfs:row?.sync_local_pdfs===1,store_online_pdfs:row?.store_online_pdfs===1,online_pdf_preference:row?.online_pdf_preference||'source',updated_at:row?.updated_at??null,providers,pdf_storage_provider:row?.pdf_storage_provider||'orna_cloud',pdf_storage_providers:pdfStorageProviders});
+export const settingsStatement=(db,userId)=>db.prepare('SELECT sync_mode,updated_at,sync_local_pdfs,store_online_pdfs,online_pdf_preference,pdf_storage_provider FROM orna_settings WHERE user_id=?').bind(userId);
+export const settingsResponse=(userId,row)=>({user_id:userId,sync_mode:row?.sync_mode||'off',sync_local_pdfs:row?.sync_local_pdfs===1,store_online_pdfs:row?.store_online_pdfs===1,online_pdf_preference:row?.online_pdf_preference||'source',updated_at:row?.updated_at??null,providers,pdf_storage_provider:row?.pdf_storage_provider||'orna_cloud',pdf_storage_providers:pdfStorageProviders});
 // The web console needs preferences and current grants from one snapshot.
 // Mutations retain their own authorization and version checks.
 export async function getConsoleSettings(db,userId,now=Date.now()){
@@ -48,9 +48,9 @@ export async function getConsoleSettings(db,userId,now=Date.now()){
       db.prepare('SELECT * FROM '+table+' WHERE user_id=?').bind(userId))
   ])).map(result=>result.results[0]??null);
   const billing=resolveEntitlements(subscription,trial,now,grant);
-  return {settings:response(userId,row),billing};
+  return {settings:settingsResponse(userId,row),billing};
 }
-export async function getSettings(db,userId){return response(userId,await settingsStatement(db,userId).first());}
+export async function getSettings(db,userId){return settingsResponse(userId,await settingsStatement(db,userId).first());}
 export async function setSettings(db,userId,input,now=Date.now(),proof=null){
   if(!validSettings(input))throw Error('Unsupported settings');
   const {sync_mode:mode,sync_local_pdfs:local,store_online_pdfs:online,online_pdf_preference:preference,pdf_storage_provider:pdfProvider}=input;
@@ -64,7 +64,7 @@ export async function setSettings(db,userId,input,now=Date.now(),proof=null){
       WHERE user_id=? AND sync_mode='orna_cloud' AND updated_at=?`)
       .bind(now,local===undefined?null:Number(local),online===undefined?null:Number(online),preference??null,userId,version);
     const [saved,row]=await db.batch([update,settingsStatement(db,userId)]);
-    return saved.meta.changes===1?response(userId,row.results[0]):null;
+    return saved.meta.changes===1?settingsResponse(userId,row.results[0]):null;
   }
 
   if(pdfProvider&&!pdfStorageProviders.some(p=>p.provider===pdfProvider&&p.available))throw Error('pdf_provider_unavailable');
@@ -90,7 +90,7 @@ export async function setSettings(db,userId,input,now=Date.now(),proof=null){
         pdf_storage_provider=COALESCE(?,orna_settings.pdf_storage_provider)
       WHERE orna_settings.updated_at=?`).bind(userId,mode,now,Number(local),Number(online),preference??null,pdfProvider??null,version,userId,userId,version,...enableArgs,preference??null,pdfProvider??null,version);
     const [saved,row]=await db.batch([write,settingsStatement(db,userId)]);
-    return saved.meta.changes===1?response(userId,row.results[0]):null;
+    return saved.meta.changes===1?settingsResponse(userId,row.results[0]):null;
   }
 
   if(local===undefined){

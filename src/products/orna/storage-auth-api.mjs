@@ -54,11 +54,7 @@ export async function storageAuthorizationRequest(request,env,{
     };
     if(reader&&path===base+'/connections'){
       const id=session.user.id;
-      return await reader.read(id,async db=>{
-        const [links,...grants]=await db.batch([connectionsStatement(db,id),...entitlementStatements(db,[id])]);
-        const [subscription,trial,grant]=grants.map(r=>r.results[0]??null);
-        return overview(resolveEntitlements(subscription,trial,Date.now(),grant).effective_plan==='pro',links.results);
-      },()=>json(ornaActivationRequired,403));
+      return await reader.read(id,async db=>json(await connectionOverview(db,id,env)),()=>json(ornaActivationRequired,403));
     }
     if(!await productAccess(session.user.id))return callback?redirect(provider,'failed'):json(ornaActivationRequired,403);
     if(path===base+'/connections')return overview(await entitled(session.user.id),await list(env.AUTH_DB,session.user.id));
@@ -94,4 +90,15 @@ export async function storageAuthorizationRequest(request,env,{
     if(remove&&['storage_connection_busy','storage_connection_changed','storage_connection_invalid'].includes(e.message))return error(409,e.message);
     return callback?redirect(provider,'failed'):error(503,'storage_auth_unavailable');
   }
+}
+
+export async function connectionOverview(db,id,env){
+  const [links,...grants]=await db.batch([connectionsStatement(db,id),...entitlementStatements(db,[id])]);
+  const [subscription,trial,grant]=grants.map(r=>r.results[0]??null);
+  const ring=storageKeyring(env);
+  return {
+    can_authorize:resolveEntitlements(subscription,trial,Date.now(),grant).effective_plan==='pro',
+    providers:providers.map(p=>({provider:p,configured:configured(env,p,ring)})),
+    connections:links.results
+  };
 }

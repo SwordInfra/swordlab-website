@@ -6,7 +6,7 @@ const transactionQuery=()=>[...new URLSearchParams(location.search).keys()].some
 export function getRetainInitialization(){
   if(transactionQuery())return Promise.resolve(null);
   if(!optionsPromise)optionsPromise=(async()=>{
-    const response=await fetch(endpoint,{credentials:'same-origin',cache:'no-store'});
+    const response=await (globalThis.ornaRead??fetch)(endpoint,{credentials:'same-origin',cache:'no-store'});
     if(response.status===401)return null;
     if(!response.ok)throw Error('Retain unavailable');
     const {initialize}=await response.json();

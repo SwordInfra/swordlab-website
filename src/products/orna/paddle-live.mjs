@@ -39,6 +39,9 @@ export function liveCheckoutOptions(env,boundCustomerId){
 // server-bound Live customer may identify a signed-in user to Paddle.js.
 export async function liveRetainInitialization(env,userId){
   const linked=await env.AUTH_DB.prepare('SELECT provider,customer_id FROM orna_payment_identities WHERE user_id=?').bind(userId).first();
+  return retainView(env,linked);
+}
+export function retainView(env,linked){
   if(linked?.provider!=='paddle_live')return {initialize:null};
   if(!id(linked.customer_id,'ctm'))throw Error('live_customer_identity');
   return {initialize:liveCheckoutOptions(env,linked.customer_id)};

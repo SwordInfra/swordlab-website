@@ -39,6 +39,10 @@ export async function testConsoleLayout(browser,url){
         settingsRequests++;
         return route.fulfill({json:{sync_mode:plan==='free'?'off':'orna_cloud',sync_local_pdfs:false,store_online_pdfs:onlineEnabled,online_pdf_preference:'source',updated_at:100,capabilities:capabilities(),providers:[{mode:'off',available:true},{mode:'orna_cloud',available:plan!=='free'}]}});
       }
+      if(path.endsWith('/console/v1/open/devices'))return route.fulfill({json:{
+        user:{id:'reader',name:'Reader',emailVerified:true},
+        reads:{devices:deviceFixture??{plan,online:above?5:3,limit:3,devices:[]},'retain/v1/initialize':{initialize:null}}
+      }});
       if(path.endsWith('/orna/devices')){
         if(route.request().method()==='POST'){
           const {device_id}=route.request().postDataJSON();removed.push(device_id);

@@ -1,3 +1,5 @@
+import {consoleAsset} from './products/orna/console-asset.mjs';
+import {openConsole,openPath} from './products/orna/console-open.mjs';
 import {mobilePrefix,mobileRequest} from './products/orna/mobile.mjs';
 import {readingReset,readingAccess} from './products/orna/reading-reset.mjs';
 import {preparePdfProviderSelection} from './products/orna/pdf-provider-selection.mjs';
@@ -59,6 +61,17 @@ async function readBody(request,maxBytes=16384) {
   if(!value || typeof value!=='object' || Array.isArray(value))throw new Error('invalid_request');
   return value;
 }
+function settingsView(settings,billing,current,reset=null,requireVersion=false){
+  const entitlement=billing.entitlements,capabilities=entitlement.capabilities;
+  return {...settings,...(reset?.version?{reading_reset:reset}:{}),
+    providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||capabilities.cloud_sync&&current.allowed)})),
+    pdf_storage_providers:settings.pdf_storage_providers.map(provider=>({...provider,implemented:provider.available,available:provider.available&&capabilities.cloud_sync&&current.allowed&&(provider.provider==='orna_cloud'||billing.effective_plan==='pro')})),
+    sync_mode:current.allowed?settings.sync_mode:'off',
+    store_online_pdfs:current.allowed&&settings.store_online_pdfs&&capabilities.online_pdf_storage,
+    sync_local_pdfs:current.allowed&&settings.sync_local_pdfs&&capabilities.local_pdf_storage,
+    ...(!requireVersion?{capabilities}:{entitlement_limits:{synced_records:entitlement.limits.synced_records,storage_bytes:entitlement.limits.storage_bytes}}),
+    local_pdf_progress_sync:current.allowed&&settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync};
+}
 async function settingsRequest(request,env,userId,requireVersion=false){
   const snapshot=!requireVersion&&request.method==='GET'?await getConsoleSettings(env.AUTH_DB,userId):null;
   const billing=snapshot?.billing??await getEntitlements(env.AUTH_DB,userId);
@@ -68,14 +81,7 @@ async function settingsRequest(request,env,userId,requireVersion=false){
   const access=snapshot?{allowed:capabilities.cloud_sync}:await cloudAccess(env.AUTH_DB,userId);
   const allowed=capabilities.cloud_sync&&access.allowed;
   const canStart=allowed;
-  const view=(settings,current=access)=>({...settings,...(reset?.version?{reading_reset:reset}:{}),
-    providers:settings.providers.map(provider=>({...provider,available:provider.available&&(provider.mode==='off'||capabilities.cloud_sync&&current.allowed)})),
-    pdf_storage_providers:settings.pdf_storage_providers.map(provider=>({...provider,implemented:provider.available,available:provider.available&&capabilities.cloud_sync&&current.allowed&&(provider.provider==='orna_cloud'||billing.effective_plan==='pro')})),
-    sync_mode:current.allowed?settings.sync_mode:'off',
-    store_online_pdfs:current.allowed&&settings.store_online_pdfs&&capabilities.online_pdf_storage,
-    sync_local_pdfs:current.allowed&&settings.sync_local_pdfs&&capabilities.local_pdf_storage,
-    ...(!requireVersion?{capabilities}:{entitlement_limits:{synced_records:entitlement.limits.synced_records,storage_bytes:entitlement.limits.storage_bytes}}),
-    local_pdf_progress_sync:current.allowed&&settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync});
+  const view=(settings,current=access)=>settingsView(settings,billing,current,reset,requireVersion);
   if(request.method==='GET')return json(view(snapshot?.settings??await getSettings(env.AUTH_DB,userId)));
   let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
   if(!(requireVersion?validVersionedSettings(input):validSettings(input)))return error(400,'invalid_sync_mode');
@@ -226,7 +232,10 @@ async function handle(request,env,ctx,reader) {
     }
     return crxInstallRelease(request,env,{initialDownload:enforced});
   }
-  if(!path.startsWith('/api/'))return await deviceManagementAsset(request,env)??await liveBillingAsset(request,env)??env.ASSETS.fetch(request);
+  if(!path.startsWith('/api/')){
+    const asset=await deviceManagementAsset(request,env)??await liveBillingAsset(request,env);
+    return await consoleAsset(request,env,url,asset)??env.ASSETS.fetch(request);
+  }
   if(path===paddleSandboxWebhook)return processSandboxWebhook(request,env);
   // Keep verified event delivery independent of the new-purchase release gate.
   if(path===liveWebhookPath){
@@ -244,6 +253,7 @@ async function handle(request,env,ctx,reader) {
   if(!accountAvailable)return error(503,'account_unavailable');
   // Do not trust arbitrary Host headers for auth links. Preview requires an explicitly configured origin.
   if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
+  if(path.startsWith(openPath))return openConsole(request,env,url,settingsView);
   if(path.startsWith(mobilePrefix)){
     try{return await mobileRequest(request,env,ctx,{readBody,bearer});}
     catch(e){return syncFailure(e,'mobile_unavailable');}
