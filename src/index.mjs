@@ -16,7 +16,7 @@ import {liveManagementPath,createLivePortal,cancelLiveSubscription,resumeLiveSub
 import {liveRetainInitialization,liveConfiguration} from './products/orna/paddle-live.mjs';
 import {monitorLivePayments} from './products/orna/payment-alerts.mjs';
 import {liveBillingAsset,getBillingUsage,getCloudUsage} from './products/orna/live-billing-ui.mjs';
-import {getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
+import {getConsoleSettings,getSettings,setSettings,validSettings,validVersionedSettings} from './products/orna/settings.mjs';
 import {readingActivityRequest} from './products/orna/reading-activity.mjs';
 import {translationConfigRequest} from './products/orna/translation-config.mjs';
 import { progressRequest } from './products/orna/progress.mjs';
@@ -28,7 +28,7 @@ import { libraryRequest } from './products/orna/library.mjs';
 import {annotationsRequest,annotationBytes} from './products/orna/annotations.mjs';
 import {checkoutEnabled,getEntitlements,getTrialStatus} from './products/orna/billing.mjs';
 import {cloudAccess} from './products/orna/cloud-retention.mjs';
-import { createAuth } from './shared/auth/auth.mjs';
+import { createAuth,readSession } from './shared/auth/auth.mjs';
 import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice, admitExtension } from './shared/auth/extension.mjs';
 import {deviceManagementAsset} from './products/orna/device-ui.mjs';
 import {deviceDescription,listOnlineSessions,removeOnlineSession} from './products/orna/online-leases.mjs';
@@ -59,11 +59,12 @@ async function readBody(request,maxBytes=16384) {
   return value;
 }
 async function settingsRequest(request,env,userId,requireVersion=false){
-  const billing=await getEntitlements(env.AUTH_DB,userId);
+  const snapshot=!requireVersion&&request.method==='GET'?await getConsoleSettings(env.AUTH_DB,userId):null;
+  const billing=snapshot?.billing??await getEntitlements(env.AUTH_DB,userId);
   const entitlement=billing.entitlements;
   const reset=requireVersion?await readingReset(env.AUTH_DB,userId):null;
   const capabilities=entitlement?.capabilities;
-  const access=await cloudAccess(env.AUTH_DB,userId);
+  const access=snapshot?{allowed:capabilities.cloud_sync}:await cloudAccess(env.AUTH_DB,userId);
   const allowed=capabilities.cloud_sync&&access.allowed;
   const canStart=allowed;
   const view=(settings,current=access)=>({...settings,...(reset?.version?{reading_reset:reset}:{}),
@@ -74,7 +75,7 @@ async function settingsRequest(request,env,userId,requireVersion=false){
     sync_local_pdfs:current.allowed&&settings.sync_local_pdfs&&capabilities.local_pdf_storage,
     ...(!requireVersion?{capabilities}:{entitlement_limits:{synced_records:entitlement.limits.synced_records,storage_bytes:entitlement.limits.storage_bytes}}),
     local_pdf_progress_sync:current.allowed&&settings.sync_mode==='orna_cloud'&&capabilities.local_pdf_progress_sync});
-  if(request.method==='GET')return json(view(await getSettings(env.AUTH_DB,userId)));
+  if(request.method==='GET')return json(view(snapshot?.settings??await getSettings(env.AUTH_DB,userId)));
   let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
   if(!(requireVersion?validVersionedSettings(input):validSettings(input)))return error(400,'invalid_sync_mode');
   if(input.sync_mode==='orna_cloud'&&!canStart)
@@ -244,8 +245,11 @@ async function handle(request,env,ctx) {
     try{return await mobileRequest(request,env,ctx,{readBody,bearer});}
     catch(e){return syncFailure(e,'mobile_unavailable');}
   }
+  const consoleSession=()=>request.method==='GET'
+    ?readSession(env,origin,request)
+    :createAuth(env,origin,ctx).api.getSession({headers:request.headers});
   if(storageAuthPath(path))return storageAuthorizationRequest(request,env,{
-    getSession:()=>createAuth(env,origin,ctx).api.getSession({headers:request.headers}),productAccess
+    getSession:consoleSession,productAccess
   });
   if(path.startsWith(admissionBase+'/')){
     const mode=await admissionMode(env);
@@ -329,6 +333,7 @@ async function handle(request,env,ctx) {
       if(endpoint==='sign-up/email'&&!result.ok)return result;
       return json({status:'check_email'});
     }
+    if(endpoint==='get-session'&&request.method==='GET')return readSession(env,origin,request);
     return createAuth(env,origin,ctx).handler(request);
   }
   if(path==='/api/account/authorize'&&request.method==='POST'){
@@ -345,7 +350,7 @@ async function handle(request,env,ctx) {
   if(path==='/api/products/orna/devices'){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
     if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
-    const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+    const user=(await consoleSession())?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
     if(!await productAccess(user.id))return activationDenied();
     if(request.method==='GET')return json(await listOnlineSessions(env.AUTH_DB,user.id));
@@ -386,14 +391,14 @@ async function handle(request,env,ctx) {
     if(request.method!=='GET')return error(405,'method_not_allowed');
     if(request.headers.has('origin')&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     if(url.search)return error(400,'invalid_request');
-    const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+    const user=(await consoleSession())?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
     if(!await productAccess(user.id))return activationDenied();
     try{return json(await liveRetainInitialization(env,user.id));}catch{return error(503,'live_retain_unavailable');}
   }
   if(['/api/products/orna/billing/v1/usage','/api/products/orna/billing/v1/cloud-usage'].includes(path)){
     if(request.method!=='GET')return error(405,'method_not_allowed');
-    const user=(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+    const user=(await consoleSession())?.user;
     if(!user?.emailVerified)return error(401,'sign_in_required');
     if(!await productAccess(user.id))return activationDenied();
     try{return json(await (path.endsWith('/cloud-usage')?getCloudUsage:getBillingUsage)(env.AUTH_DB,user.id));}catch{return error(503,'billing_usage_unavailable');}
@@ -468,7 +473,7 @@ async function handle(request,env,ctx) {
     if(extension?request.method!=='GET':!['GET','POST','DELETE'].includes(request.method))return error(405,'method_not_allowed');
     if(!extension&&request.method!=='GET'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
     const user=extension?await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID):
-      (await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user;
+      (await consoleSession())?.user;
     if(!user||(!extension&&!user.emailVerified))return error(401,'sign_in_required');
     if(!extension&&!await productAccess(user.id))return activationDenied();
     let body;
@@ -492,7 +497,7 @@ async function handle(request,env,ctx) {
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
     const web=path.startsWith('/api/products/');
     if(web&&request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
-    const user=web?(await createAuth(env,origin,ctx).api.getSession({headers:request.headers}))?.user:
+    const user=web?(await consoleSession())?.user:
       await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
     if(!user||(web&&!user.emailVerified))return error(401,'sign_in_required');
     if(web&&!await productAccess(user.id))return activationDenied();
@@ -511,8 +516,8 @@ async function handle(request,env,ctx) {
     if(url.search)return error(400,'invalid_request');
     if(!(request.method==='POST'||path===clearPath&&request.method==='GET'))return error(405,'method_not_allowed');
     if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
-    const auth=createAuth(env,origin,ctx);
-    const session=await auth.api.getSession({headers:request.headers});
+    const auth=request.method==='POST'?createAuth(env,origin,ctx):null;
+    const session=auth?await auth.api.getSession({headers:request.headers}):await consoleSession();
     if(!session?.user?.emailVerified||!session.session?.id)return error(401,'sign_in_required');
     try{
       if(request.method==='GET')return json(await clearStatus(env.AUTH_DB,session));
@@ -572,7 +577,7 @@ async function handle(request,env,ctx) {
   if(path==='/api/products/orna/settings'){
     if(!['GET','POST'].includes(request.method))return error(405,'method_not_allowed');
     if(request.method==='POST'&&request.headers.get('origin')!==origin)return error(403,'invalid_origin');
-    const session=await createAuth(env,origin,ctx).api.getSession({headers:request.headers});
+    const session=await consoleSession();
     if(!session?.user.emailVerified)return error(401,'sign_in_required');
     if(!await productAccess(session.user.id))return activationDenied();
     return settingsRequest(request,env,session.user.id);

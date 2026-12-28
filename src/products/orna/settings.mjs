@@ -1,6 +1,6 @@
 import {pdfStorageProviders,providerSelectionFence} from './pdf-provider-selection.mjs';
 import {cloudAccessCondition} from './cloud-retention.mjs';
-import {effectivePlanSql} from './billing.mjs';
+import {effectivePlanSql,resolveEntitlements} from './billing.mjs';
 // Reading sync is independent of the PDF byte storage provider. Keep the
 // existing internal mode values for library/progress consent and CAS.
 export const providers=Object.freeze([
@@ -39,6 +39,17 @@ export function validVersionedSettings(input){
 }
 const settingsStatement=(db,userId)=>db.prepare('SELECT sync_mode,updated_at,sync_local_pdfs,store_online_pdfs,online_pdf_preference,pdf_storage_provider FROM orna_settings WHERE user_id=?').bind(userId);
 const response=(userId,row)=>({user_id:userId,sync_mode:row?.sync_mode||'off',sync_local_pdfs:row?.sync_local_pdfs===1,store_online_pdfs:row?.store_online_pdfs===1,online_pdf_preference:row?.online_pdf_preference||'source',updated_at:row?.updated_at??null,providers,pdf_storage_provider:row?.pdf_storage_provider||'orna_cloud',pdf_storage_providers:pdfStorageProviders});
+// The web console needs preferences and current grants from one snapshot.
+// Mutations retain their own authorization and version checks.
+export async function getConsoleSettings(db,userId,now=Date.now()){
+  const [row,subscription,trial,grant]=(await db.batch([
+    settingsStatement(db,userId),
+    ...['orna_subscriptions','orna_trials','orna_admin_grants'].map(table=>
+      db.prepare('SELECT * FROM '+table+' WHERE user_id=?').bind(userId))
+  ])).map(result=>result.results[0]??null);
+  const billing=resolveEntitlements(subscription,trial,now,grant);
+  return {settings:response(userId,row),billing};
+}
 export async function getSettings(db,userId){return response(userId,await settingsStatement(db,userId).first());}
 export async function setSettings(db,userId,input,now=Date.now(),proof=null){
   if(!validSettings(input))throw Error('Unsupported settings');

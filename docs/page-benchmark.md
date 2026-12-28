@@ -145,3 +145,46 @@ All 120 measured visits reached their page-specific ready condition. Both
 Data and Subscription made one initial session request instead of two in
 every sample. This comparison precedes relocating the opt-in attribute from
 the shared navigation to the page body. The PR includes the verification run.
+
+## Console Worker reads
+
+Run `BENCH_SAMPLES=15 node scripts/benchmark-console.mjs` after `npm ci`.
+For a baseline, copy the same script and test/console-{fixture,worker}.mjs into
+the base checkout. Use the same dependency versions. Run the two builds
+sequentially. Only the local Miniflare D1 instance is used.
+
+The harness applies all auth migrations, signs in a synthetic verified user,
+performs membership cutover and invokes the bundled Worker. It records JSON
+lines with binding calls, SQL statement counts (including batches), schema
+probes, one priming call and all measured samples. It never sends mail,
+contacts providers or returns credentials in its log. The data benchmark
+uses the read-only status GET. Both trials and grants follow server time.
+
+Baseline 190ddd8 compared with this branch on Apple M3, macOS arm64,
+Node 24.13.0. Each latency cell shows before → after P50/P95 in ms, 15
+measured requests after priming for each endpoint per setting. P95 is the
+slowest sample. The second setting adds 20 ms to each D1 binding invocation.
+The full two-build run completed all 480 measured requests.
+
+| GET | D1 calls | Statements | Local ms | +20 ms per D1 call |
+| --- | ---: | ---: | ---: | ---: |
+| Session | 7 → 3 | 61 → 3 | 5.64/7.06 → 3.37/4.72 | 177.96/243.87 → 85.08/102.36 |
+| Cloud settings | 9 → 3 | 65 → 6 | 6.27/8.54 → 2.05/8.01 | 225.51/294.66 → 81.38/92.73 |
+| Cloud usage | 7 → 3 | 64 → 6 | 6.14/9.63 → 1.74/2.18 | 172.74/216.2 → 82.35/111.66 |
+| Subscription trial | 7 → 3 | 64 → 6 | 5.22/8.17 → 1.82/2.43 | 170.39/193.88 → 79.43/118.91 |
+| Devices | 7 → 3 | 62 → 4 | 6.91/10.35 → 2.74/5.87 | 172.94/275.01 → 75.81/86.12 |
+| Reader config | 7 → 3 | 61 → 3 | 7.11/199.41 → 1.89/4.46 | 176.28/294.8 → 80.04/88.97 |
+| Storage connections | 8 → 4 | 64 → 6 | 6.44/10.92 → 2/3.57 | 205.68/248.7 → 104.05/137.12 |
+| Data clear status | 6 → 2 | 61 → 3 | 7.07/14.53 → 1.47/3.32 | 150.84/250.69 → 55.96/76.71 |
+
+The first read in a new isolate still validates the schema. The warmed
+session reader reuses the adapter with the same D1 binding, origin and
+secret. Session and user data are looked up on every request. There is no
+cache of memberships, grants or page responses. A different binding or
+configuration initializes another adapter. Requests that send mail and
+mutation handlers retain their request-specific context.
+
+These figures cover local dispatch through response parsing. They exclude
+production traffic, browser rendering and network routes. In particular the
+single large Reader config outlier affects its local baseline P95. Do not
+sum parallel API timings to forecast page latency.
