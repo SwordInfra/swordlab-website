@@ -78,8 +78,8 @@
     if (persist) {try {globalThis.localStorage?.setItem(key,value);} catch {}}
     renderAll();
   }
-  function localizeStatic() {
-    const walker=doc.createTreeWalker(doc.documentElement,4);
+  function localizeStatic(root=doc) {
+    const walker=doc.createTreeWalker(root===doc?doc.documentElement:root,4);
     for (let node=walker.nextNode();node;node=walker.nextNode()) {
       if (node.parentElement?.closest('script,style,template,[data-i18n-ignore],[data-i18n-source]')) continue;
       const raw=node.nodeValue, source=normalized(raw);
@@ -90,10 +90,10 @@
       const update=()=>{if(target.isConnected){const compact=(locale.startsWith('zh-')||locale==='ja')&&target.parentElement?.closest('[data-i18n-compact]');target.nodeValue=compact?t(source):leading+t(source)+trailing;}};
       staticBindings.push(update);update();
     }
-    for (const el of doc.querySelectorAll('[data-i18n-source]')) {
+    for (const el of root.querySelectorAll('[data-i18n-source]')) {
       bindText(el,el.dataset.i18nSource);
     }
-    for (const el of doc.querySelectorAll('[aria-label],[title],[placeholder],[alt],meta[name="description"]')) {
+    for (const el of root.querySelectorAll('[aria-label],[title],[placeholder],[alt],meta[name="description"]')) {
       if(el.closest('[data-i18n-ignore]'))continue;
       for(const name of ['aria-label','title','placeholder','alt','content']){
         const source=el.getAttribute(name);
@@ -131,5 +131,5 @@
   if(doc)doc.documentElement.lang=locale;
   globalThis.addEventListener?.('storage',event=>{if(event.key===key)selectPreference(valid(event.newValue)?event.newValue:'auto',false);});
   globalThis.addEventListener?.('languagechange',()=>{if(preference==='auto')selectPreference('auto',false);});
-  globalThis.SwordLabI18n=Object.freeze({t,bindText,bindAttribute,bindRichText,initPage,resolveLocale,setPreference:selectPreference,get locale(){return locale;},get preference(){return preference;}});
+  globalThis.SwordLabI18n=Object.freeze({t,bindText,bindAttribute,bindRichText,initPage,localizeStatic,initialTitle:doc?.title,resolveLocale,setPreference:selectPreference,get locale(){return locale;},get preference(){return preference;}});
 })();

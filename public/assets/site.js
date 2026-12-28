@@ -34,6 +34,15 @@ if (accountNav) {
   accountNav.dataset.sessionState = 'loading';
   function renderAccount(user) {
     const signedIn = user?.emailVerified === true && typeof user.name === 'string' && user.name.trim().length > 0;
+    if(document.body?.classList?.contains('account-page')&&document.querySelector('.orna-settings-layout')){
+      const owner=signedIn?user.id:null;
+      if(accountNav.ornaOwner&&accountNav.ornaOwner!==owner){
+        document.querySelector('.orna-settings-layout').hidden=true;
+        location.reload();
+        return;
+      }
+      accountNav.ornaOwner=owner;
+    }
     for (const link of guests) link.hidden = signedIn;
     consoleLink.hidden = profile.hidden = !signedIn;
     name.textContent = signedIn ? user.name : '';

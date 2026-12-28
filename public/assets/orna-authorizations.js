@@ -33,9 +33,9 @@ function render(data){
   $('authorization-entitlement').hidden=data.can_authorize;
   list.hidden=false;updateButtons();
 }
-async function load(notice=''){
+async function load(notice='',warm=false){
   if(busy)return;
-  busy=true;updateButtons();retry.hidden=true;say('Loading authorizations…');
+  busy=true;updateButtons();retry.hidden=true;if(!warm)say('Loading authorizations…');
   try{const data=await request('/connections');if(data){render(data);say(notice);}}
   catch{list.hidden=true;say('Unable to load authorizations. Please retry.');retry.hidden=false;}
   finally{busy=false;updateButtons();}
@@ -74,4 +74,8 @@ $('authorization-confirm').onclick=async()=>{
   await load(notice);
 };
 retry.onclick=()=>load();
+list.closest('main').ornaView={refresh(warm){
+  if(!warm&&!busy)list.hidden=true;
+  return load('',warm);
+}};
 await load(authorizationResult(pendingResult)||'');

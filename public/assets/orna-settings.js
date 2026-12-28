@@ -144,12 +144,12 @@ async function loadUsage(pending=fetchUsage()){
     refresh();
   }
 }
-async function load(){
-  if(loading||saving)return;loading=true;++usageGeneration;refresh();retry.hidden=true;say('Loading settings…');
+async function load(warm=false){
+  if(loading||saving)return;loading=true;++usageGeneration;refresh();retry.hidden=true;if(!warm)say('Loading settings…');
   const settings=request();
   const usage=fetchUsage();
   try{const value=await settings;if(value){render(value);uncertain=false;stale=false;say('');void initializeAuthenticatedRetain();if(value.capabilities)void loadUsage(usage);else $('cloud-usage').hidden=true;}}
-  catch{current=null;$('cloud-usage').hidden=true;say('Unable to load settings. Please try again.','error');retry.hidden=false;}
+  catch{current=null;$('sync-panel').hidden=true;$('cloud-usage').hidden=true;say('Unable to load settings. Please try again.','error');retry.hidden=false;}
   finally{loading=false;refresh();}
 }
 async function autosave(){
@@ -227,4 +227,11 @@ form.onchange=()=>{
 };
 form.onsubmit=event=>event.preventDefault();
 retry.onclick=()=>current&&!stale?autosave():load();
+const main=form.closest?.('main');
+if(main)main.ornaView={
+  refresh(warm){
+    if(!warm&&!loading&&!saving)$('sync-panel').hidden=true;
+    return load(warm);
+  }
+};
 await load();

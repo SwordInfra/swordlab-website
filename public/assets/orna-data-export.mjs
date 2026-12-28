@@ -36,6 +36,7 @@ function setup(){
   function close(){
     active?.abort();active=null;password.value='';password.disabled=false;submit.disabled=false;dialog.close();download.focus();
   }
+  download.closest('main').cancelExport=()=>{active?.abort();active=null;password.value='';};
   download.addEventListener('click',()=>{say($('data-message'),'');say($('data-verify-message'),'');dialog.showModal();password.focus();});
   $('data-cancel').addEventListener('click',close);
   dialog.addEventListener('cancel',event=>{event.preventDefault();close();});

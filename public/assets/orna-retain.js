@@ -29,8 +29,24 @@ export function loadPaddleSdk(){
   }).catch(error=>{sdkPromise=null;throw error;});
   return sdkPromise;
 }
-// Only used on non-checkout pages. Billing owns the single SDK instance
-// on Subscription, so its checkout event callback is preserved there.
+// One SDK instance survives sidebar navigation. A Retain-first visit must
+// still receive checkout events when the subscription panel is opened later.
+let identity,checkoutEvent;
+export function initializePaddle(paddle,init,callback){
+  const next=init.token+':'+(init.pwCustomer?.id||'');
+  if(!identity){
+    paddle.Initialize({token:init.token,...(init.pwCustomer?{pwCustomer:{id:init.pwCustomer.id}}:{}),
+      eventCallback:event=>checkoutEvent?.(event)});
+  }else if(identity!==next){
+    if(identity!==init.token+':'||!init.pwCustomer||typeof paddle.Update!=='function'){
+      const error=Error('identity changed');error.code='checkout_identity_changed';throw error;
+    }
+    paddle.Update({pwCustomer:{id:init.pwCustomer.id}});
+  }
+  identity=next;
+  if(callback)checkoutEvent=callback;
+  return paddle;
+}
 export function initializeAuthenticatedRetain(){
   if(transactionQuery())return Promise.resolve();
   if(!retainPromise)retainPromise=(async()=>{
@@ -39,10 +55,7 @@ export function initializeAuthenticatedRetain(){
     const paddle=await loadPaddleSdk();
     if(transactionQuery())return;
     // Official authenticated-page configuration.
-    paddle.Initialize({
-      token:initialize.token,
-      pwCustomer:{id:initialize.pwCustomer.id},
-    });
+    initializePaddle(paddle,initialize);
   })().catch(()=>{retainPromise=null;}); // Retain must not interrupt settings.
   return retainPromise;
 }
