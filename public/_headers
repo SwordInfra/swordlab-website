@@ -1,0 +1,17 @@
+# Short browser reuse for shared, public presentation files only.
+/assets/site-i18n-catalog.js
+  Cache-Control: public, max-age=300, must-revalidate
+/assets/site-i18n.js
+  Cache-Control: public, max-age=300, must-revalidate
+/assets/site-i18n-page.js
+  Cache-Control: public, max-age=300, must-revalidate
+/assets/theme.js
+  Cache-Control: public, max-age=300, must-revalidate
+/assets/site.css
+  Cache-Control: public, max-age=300, must-revalidate
+/assets/account.css
+  Cache-Control: public, max-age=300, must-revalidate
+/assets/orna-billing.css
+  Cache-Control: public, max-age=300, must-revalidate
+/assets/site-copy.mjs
+  Cache-Control: public, max-age=300, must-revalidate
