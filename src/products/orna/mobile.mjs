@@ -187,7 +187,9 @@ async function media(env,request,user,token,settings,row,cover){
     const pointer=cover?'cover_key':'object_id';
     current=latest?.[pointer]===row[pointer]&&
       JSON.parse(latest.payload).created_at===JSON.parse(row.payload).created_at;
-    return current?result:unavailable();
+    if(!current)return unavailable();
+    if(!cover)result.headers.set('X-Orna-File-Version',await digest(row.object_id));
+    return result;
   }finally{
     if(!current)await result.body?.cancel();
   }
@@ -212,7 +214,8 @@ export async function mobileRequest(request,env,ctx,{readBody,bearer}){
   const pdf=/^pdf\/([^/]+)\/(content|cover)$/.exec(op);
   const post=['session','logout','refresh','progress'].includes(op);
   if(!post&&!pdf&&!['library','heartbeat'].includes(op))return error(404,'not_found');
-  if(request.method!==(post?'POST':'GET'))return error(405,'method_not_allowed');
+  const contentHead=pdf?.[2]==='content'&&request.method==='HEAD';
+  if(!contentHead&&request.method!==(post?'POST':'GET'))return error(405,'method_not_allowed');
   if(request.headers.has('origin')&&request.headers.get('origin')!==url.origin)return error(403,'invalid_origin');
   let body;
   if(post)try{body=await readBody(request,4096);}catch{return invalid();}
