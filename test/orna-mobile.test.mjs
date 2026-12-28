@@ -23,8 +23,8 @@ test('mobile Reader uses real verified login, restricted leases and the shared P
     const run=(sql,...args)=>db.prepare(sql).bind(...args).run();
     await run('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)','a','Reader',email,iso,iso);
     await run("INSERT INTO account(id,accountId,providerId,userId,password,createdAt,updatedAt) VALUES ('a','a','credential','a',?,?,?)",await hashPassword(password),iso,iso);
-    const request=(path,token,body,headers={})=>worker.fetch(new Request('https://swordlab.dev/api/orna/v1/'+path,{
-      method:body?'POST':'GET',headers:{'content-type':'application/json','cf-connecting-ip':'192.0.2.11',...(token?{authorization:'Bearer '+token}:{}),...headers},
+    const request=(path,token,body,headers={},method=body?'POST':'GET')=>worker.fetch(new Request('https://swordlab.dev/api/orna/v1/'+path,{
+      method,headers:{'content-type':'application/json','cf-connecting-ip':'192.0.2.11',...(token?{authorization:'Bearer '+token}:{}),...headers},
       body:body?JSON.stringify(body):undefined}),env,{waitUntil(){}});
     const login=()=>request('mobile/session',null,{email,password,platform:'ipados'});
     const accepted=async res=>{assert.equal(res.status,200,await res.clone().text());return res.json();};
@@ -143,7 +143,9 @@ test('mobile Reader uses real verified login, restricted leases and the shared P
     assert.equal(updated.records[0].cover_version.length,43);
     assert.deepEqual(updated.removed_keys,[]);
     const coverPath='mobile/pdf/'+key+'/cover';
-    assert.deepEqual(Buffer.from(await (await request(coverPath,access,null,headers)).arrayBuffer()),jpeg);
+    const coverResponse=await request(coverPath,access,null,headers);
+    assert.equal(coverResponse.headers.get('X-Orna-File-Version'),null);
+    assert.deepEqual(Buffer.from(await coverResponse.arrayBuffer()),jpeg);
     await reason(await request(coverPath,access,null,{...headers,'X-Orna-Record-Created-At':'101'}),'record_unavailable');
     const push={key,page:42,operation_at:now,base_revision:0,created_at:100,mutation_id:crypto.randomUUID()};
     const send=change=>request('mobile/progress',access,change,headers);
@@ -223,12 +225,28 @@ test('mobile Reader uses real verified login, restricted leases and the shared P
     const archive=await worker.fetch(new Request('https://swordlab.dev/api/orna/v1/pdf/'+changes[0].key,{
       method:'PUT',headers:{authorization:'Bearer '+desktop,'content-type':'application/pdf'},body:'%PDF-1.7 test'}),env,{});
     assert.equal(archive.status,200,await archive.text());
-    assert.equal(await (await request(pdf,access,null,headers)).text(),'%PDF-1.7 test');
+    const content=await request(pdf,access,null,headers);
+    assert.equal(content.status,200);
+    assert.equal(await content.text(),'%PDF-1.7 test');
     const stored=await delta(preUpload);
     assert.equal(stored.delta,true);
     assert.equal(stored.records.length,1);
     assert.equal(stored.records[0].stored,true);
     assert.equal(stored.records[0].file_version.length,43);
+    const versionHeader='X-Orna-File-Version';
+    assert.equal(content.headers.get(versionHeader),stored.records[0].file_version);
+    const head=()=>request(pdf,access,null,headers,'HEAD');
+    const metadata=await head();
+    assert.equal(metadata.status,200);
+    assert.equal(metadata.headers.get(versionHeader),stored.records[0].file_version);
+    assert.equal(metadata.headers.get('content-length'),'13');
+    assert.equal(metadata.body,null);
+    assert.equal((await request(coverPath,access,null,headers,'HEAD')).status,405);
+    const probe=await request(pdf,access,null,{...headers,Range:'bytes=0-0'});
+    assert.equal(probe.status,206);
+    assert.equal(probe.headers.get(versionHeader),stored.records[0].file_version);
+    assert.equal(probe.headers.get('content-range'),'bytes 0-0/13');
+    assert.equal(await probe.text(),'%');
     assert.equal((await lookup(changes[0].key)).records[0].revision,0);
     // Replacing a PDF while the bucket read is in flight must not return
     // content from a different generation to a stale catalog view.
@@ -239,7 +257,9 @@ test('mobile Reader uses real verified login, restricted leases and the shared P
       await setLocalGeneration(101);
       return bucket.get(...args);
     }};
-    await reason(await request(pdf,access,null,headers),'record_unavailable');
+    const stale=await request(pdf,access,null,headers);
+    assert.equal(stale.headers.get(versionHeader),null);
+    await reason(stale,'record_unavailable');
     env.ORNA_STORAGE=bucket;
     await setLocalGeneration(100);
     const localPush={...push,key:changes[0].key,mutation_id:crypto.randomUUID()};
@@ -302,6 +322,9 @@ test('mobile Reader uses real verified login, restricted leases and the shared P
     });
     await run("UPDATE orna_subscriptions SET plan='plus'");
     await reason(await request(pdf,access,null,headers),'pdf_storage_not_entitled');
+    const deniedHead=await head();
+    assert.equal(deniedHead.status,403);
+    assert.equal(deniedHead.headers.get(versionHeader),null);
     await reason(await send(localPush),'pdf_storage_not_entitled');
     assert.equal((await lookup(changes[0].key)).records[0].page,42);
     await run("INSERT INTO orna_membership_cutover (id,cutover_at) VALUES (1,?)",now);
