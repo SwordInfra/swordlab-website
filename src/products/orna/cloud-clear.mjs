@@ -30,11 +30,12 @@ const view=(id,{cleared_at,...s},r)=>({user_id:id,...s,scope:s.clearing?operatio
 const fence='EXISTS(SELECT 1 FROM orna_cloud_reset WHERE user_id=? AND reset_version=? AND clearing=1)';
 const zero=()=>({catalog:0,progress:0,uploads:0,activity:0});
 
+export const clearStatements=(db,id)=>[state(db,id),remaining(db,id)];
+export const clearView=(id,[s,r])=>view(id,s.results[0],r.results[0]);
 export async function clearStatus(db,session){
   if(!validSession(session))throw invalid();
   const id=session.user.id;
-  const [s,r]=await db.batch([state(db,id),remaining(db,id)]);
-  return view(id,s.results[0],r.results[0]);
+  return clearView(id,await db.batch(clearStatements(db,id)));
 }
 
 async function capability(secret,session,version,now){

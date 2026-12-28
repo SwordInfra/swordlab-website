@@ -11,16 +11,16 @@ const cases={
   reading:['translation/config'],
   data:['data/v1/clear']
 };
-test('even a cold page uses one verified session and one owner snapshot, only public response fields',async t=>{
+test('even a cold page uses one verified owner batch, only public response fields',async t=>{
   const f=await consoleFixture();
   t.after(()=>f.dispose());
   for(const [page,apis] of Object.entries(cases)){
     const r=await f.measure(open+page);
     assert.equal(r.status,200,page);
-    assert.equal(r.calls,2,page);
+    assert.equal(r.calls,1,page);
     assert.equal(r.schema,0);
     assert.equal(r.cache,'no-store');
-    assert.match(r.timing,/auth;dur=\d+.*init;dur=\d+.*lookup;dur=\d+.*cold;dur=[01]/);
+    assert.match(r.timing,/snapshot;dur=\d+.*total;dur=\d+/);
     assert.deepEqual(r.body.user,{id:f.id,name:'Reader',emailVerified:true});
     assert.deepEqual(Object.keys(r.body.reads).sort(),[...apis].sort());
     assert.doesNotMatch(JSON.stringify(r.body),/"(?:session|sessionId|email|api_key|encrypted_config|password|token)":/);
@@ -79,10 +79,60 @@ test('subscription snapshot obeys the live checkout gate and matches the owner s
   t.after(()=>f.dispose());
   const r=await f.measure(open+'subscription');
   assert.equal(r.status,200);
-  assert.equal(r.calls,2);
+  assert.equal(r.calls,1);
   const actual=r.body.reads['billing/v1/checkout'];
   assert.equal(actual.ready,true);
   const original=await f.measure('/api/products/orna/billing/v1/checkout');
   assert.deepEqual(actual,original.body);
   assert.doesNotMatch(JSON.stringify(r.body),/apikey_fixture|signing-secret/);
+});
+
+test('invalid signatures and expired sessions cannot disclose the speculative rows',async t=>{
+  const f=await consoleFixture();
+  t.after(()=>f.dispose());
+  const {token}=await f.db.prepare('SELECT token FROM session WHERE userId=?').bind(f.id).first();
+  const forged=await f.measure(open+'data',0,'__Secure-better-auth.session_token='+token+'.invalid');
+  assert.equal(forged.status,401);
+  assert.equal(forged.calls,0);
+  await f.db.prepare("UPDATE session SET expiresAt='2000-01-01T00:00:00.000Z' WHERE userId=?").bind(f.id).run();
+  const expired=await f.measure(open+'cloud');
+  assert.equal(expired.status,401);
+  assert.equal(expired.body.reads,undefined);
+  assert.equal(expired.timing,null);
+});
+
+test('built documents start the correct API without an asset round trip and keep callbacks dynamic',async()=>{
+  const {bundle}=await import('../scripts/build-console.mjs');
+  const {builtConsole}=await import('../src/products/orna/console-asset.mjs');
+  const origin='https://swordlab.dev';
+  const env={AUTH_DB:{},BETTER_AUTH_SECRET:'x'.repeat(32)};
+  for(const view of Object.keys(cases)){
+    const url=new URL('/console/orna/'+(view==='cloud'?'':view+'/'),origin);
+    const get=(u,dest='document')=>builtConsole(new Request(u,{headers:{'Sec-Fetch-Dest':dest}}),env,u,bundle);
+    const response=get(url);
+    assert.equal(response.headers.get('Cache-Control'),'no-store');
+    const html=await response.text();
+    assert.ok(html.indexOf(open+view)>0&&html.indexOf(open+view)<1024);
+    assert.ok(html.includes('<style>')&&html.includes('SwordLabTranslations'));
+    assert.doesNotMatch(html,/orna-presentation\.|data-checkout-enabled="true"/);
+    const panel=await get(url,'empty').text();
+    assert.ok(panel.includes('orna-console.mjs')&&!panel.includes('SwordLabTranslations'));
+    assert.equal(get(new URL('?return=1',url)),null);
+    assert.equal(get(new URL(url.pathname,'https://other.invalid')),null);
+  }
+});
+
+test('a changed session query falls back to verified ID and mismatched snapshots fail closed',async()=>{
+  const {pageSnapshot}=await import('../src/products/orna/console-snapshot.mjs');
+  const session={user:{id:'A'},session:{id:'s'}};
+  const db={prepare:sql=>({bind:value=>({sql,value})}),batch:async statements=>[
+    {results:[{id:'s',userId:'B'}]},...statements.slice(1)
+  ]};
+  const select=(db,id)=>[db.prepare('SELECT name FROM user WHERE id=?').bind(id)];
+  const fallback=pageSnapshot(db,select,{});
+  assert.equal(fallback.db.prepare('SELECT 1').bind(1).value,1);
+  assert.equal((await fallback.rows(session)).length,1);
+  const read=pageSnapshot(db,select,{});
+  await read.db.prepare('select * from (select * from "session" where "session"."token" = ?) as "primary"').bind('fixture').all();
+  await assert.rejects(read.rows(session),/owner_mismatch/);
 });

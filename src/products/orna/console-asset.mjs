@@ -1,6 +1,9 @@
+import {liveBillingPage} from './live-billing-ui.mjs';
+import {checkoutEnabled} from './billing.mjs';
+import {liveConfiguration} from './paddle-live.mjs';
 // Only a public, fixed URL is inserted. The private response never enters
 // HTML, caches, attributes, or the background panel preloader.
-const pages=new Map(['cloud','reading','subscription','devices','authorizations','data']
+export const pages=new Map(['cloud','reading','subscription','devices','authorizations','data']
   .map(view=>['/console/orna/'+(view==='cloud'?'':view+'/'),view]));
 export function consoleDocument(path,html){
   const view=pages.get(path);
@@ -29,4 +32,32 @@ export async function consoleAsset(request,env,url,response){
   for(const name of ['content-length','content-encoding','etag','last-modified'])headers.delete(name);
   headers.set('Cache-Control','no-store');
   return new Response(html,{headers});
+}
+
+// Resolve flags at request time. Query-bearing callbacks, aliases and
+// unconfigured environments retain the original asset handlers.
+export function builtConsole(request,env,url,bundle){
+  const path=url.pathname;
+  if(!bundle||!pages.has(path)||url.search||request.method!=='GET'||
+     url.origin!==(env.AUTH_ORIGIN||'https://swordlab.dev')||!env.AUTH_DB||!(env.BETTER_AUTH_SECRET?.length>=32))return null;
+  let html=bundle.templates[path];
+  if(pages.get(path)==='subscription'){
+    html=liveBillingPage(path,html,{checkout:checkoutEnabled(env)&&liveConfiguration(env).ready});
+  }
+  if(!html)return null;
+  html=consoleDocument(path,html);
+  // The panel preloader parses markup only. Never duplicate inline assets
+  // in its five background responses.
+  if(request.headers.get('Sec-Fetch-Dest')!=='empty'){
+    const modules=[...html.matchAll(/<script type="module" src="([^"]+)"/g)]
+      .map(([,src])=>'<link rel="modulepreload" href="'+src+'">').join('');
+    const imports=html.match(/<link rel="modulepreload" [^>]+>/g)??[];
+    html=html.replace(/<link rel="modulepreload" [^>]+>/g,'')
+      .replace(/<script src="\/assets\/orna-presentation\.js"( data-checkout)?><\/script>/,
+        (_,flag='')=>modules+imports.join('')+'<script'+flag+'>'+bundle.script+'</script>')
+      .replace('<link rel="stylesheet" href="/assets/orna-presentation.css">',()=>'<style>'+bundle.style+'</style>')
+      .replace('<script src="/assets/site.js" defer></script>','')
+      .replace('</body>',()=>'<script>'+bundle.header+'</script></body>');
+  }
+  return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
 }

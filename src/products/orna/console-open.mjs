@@ -1,9 +1,9 @@
 import {pageSession} from '../../shared/auth/auth.mjs';
-import {consoleReader} from './console-read.mjs';
-import {ornaActivationRequired} from './membership.mjs';
-import {clearStatus} from './cloud-clear.mjs';
+import {pageSnapshot} from './console-snapshot.mjs';
+import {ornaActivationRequired,membershipStatement,ornaProductAccessAllowed} from './membership.mjs';
+import {clearStatements,clearView} from './cloud-clear.mjs';
 import {translationConfigRequest,translationStatement} from './translation-config.mjs';
-import {connectionOverview} from './storage-auth-api.mjs';
+import {connectionQueries,connectionView} from './storage-auth-api.mjs';
 import {onlineStatements,onlineView} from './online-leases.mjs';
 import {trialQueries,trialStatus,resolveEntitlements,entitlementStatements,checkoutEnabled} from './billing.mjs';
 import {settingsStatement,settingsResponse} from './settings.mjs';
@@ -23,50 +23,67 @@ function retain(env,identity){
 
 // Each view is a fixed projection, never a list of caller-supplied URLs,
 // statements or IDs. All its results come from the same gated snapshot.
-async function memberView(db,env,id,view,settingsView){
-  const now=Date.now();
+function statements(db,id,view,now,checkout){
+  if(view==='data')return clearStatements(db,id);
+  if(view==='reading')return [translationStatement(db,id)];
+  if(view==='authorizations')return connectionQueries(db,id);
+  const identity=identityStatement(db,id);
+  if(view==='devices')return [identity,...onlineStatements(db,id,now)];
+  if(view==='subscription')return [identity,...trialQueries(db,id),...(checkout?[reservationStatement(db,id)]:[])];
+  return [identity,settingsStatement(db,id),usageStatement(db,id),...entitlementStatements(db,[id])];
+}
+
+async function render(results,env,id,view,now,enabled,settingsView){
+  if(view==='data')return {'data/v1/clear':clearView(id,results)};
+  if(view==='authorizations')return {'storage-auth/v1/connections':connectionView(env,results)};
   if(view==='reading'){
-    const [row]=await db.batch([translationStatement(db,id)]);
-    const result=await translationConfigRequest({env,userId:id,method:'GET',snapshot:first(row)});
+    const result=await translationConfigRequest({env,userId:id,method:'GET',snapshot:first(results[0])});
     if(!result.ok)return result;
     return {'translation/config':await result.json()};
   }
-  if(view==='authorizations')return {'storage-auth/v1/connections':await connectionOverview(db,id,env)};
-  const identity=identityStatement(db,id);
+  const [linked,...rows]=results;
   if(view==='devices'){
-    const [linked,...rows]=await db.batch([identity,...onlineStatements(db,id,now)]);
     return {devices:onlineView(rows),[retainKey]:retain(env,first(linked))};
   }
   if(view==='subscription'){
-    const enabled=checkoutEnabled(env)&&liveConfiguration(env).ready;
-    const [linked,...rows]=await db.batch([identity,...trialQueries(db,id),...(enabled?[reservationStatement(db,id)]:[])]);
     const checkout=enabled?first(rows.pop()):null;
     const status=trialStatus(rows,now);
     if(status.reason==='account_ineligible')return json({error:'trial_ineligible'},403);
     return {'billing/v1/trial':status,[retainKey]:retain(env,first(linked)),
       ...(enabled?{'billing/v1/checkout':checkoutView(env,{linked:first(linked),checkout,subscription:first(rows[1])})}:{})};
   }
-  const [linked,settings,usage,subscription,trial,grant]=(await db.batch([
-    identity,settingsStatement(db,id),usageStatement(db,id),...entitlementStatements(db,[id])
-  ])).map(first);
+  const [settings,usage,subscription,trial,grant]=rows.map(first);
   const billing=resolveEntitlements(subscription,trial,now,grant);
   return {settings:settingsView(settingsResponse(id,settings),billing,{allowed:billing.entitlements.capabilities.cloud_sync}),
-    'billing/v1/cloud-usage':cloudUsageView(usage,billing,now),[retainKey]:retain(env,linked)};
+    'billing/v1/cloud-usage':cloudUsageView(usage,billing,now),[retainKey]:retain(env,first(linked))};
 }
 
 export async function openConsole(request,env,url,settingsView){
   const view=url.pathname.slice(openPath.length);
   if(!views.has(view)||url.search)return json({error:'not_found'},404);
   if(request.method!=='GET')return json({error:'method_not_allowed'},405);
-  const timing={},reader=consoleReader(env,timing);
-  const {headers,response:session}=await reader.session(()=>pageSession(env,url.origin,request,timing));
+  const now=Date.now(),timing={};
+  const enabled=view==='subscription'&&checkoutEnabled(env)&&liveConfiguration(env).ready;
+  const gated=view!=='data',legacy=gated&&env.ORNA_ADMISSION_MODE===undefined;
+  const select=(db,id)=>[
+    ...(gated&&!legacy?[membershipStatement(db,id)]:[]),
+    ...statements(db,id,view,now,enabled)
+  ];
+  const snapshot=pageSnapshot(env.AUTH_DB,select,timing);
+  const {headers,response:session}=await pageSession({...env,AUTH_DB:snapshot.db},url.origin,request,timing);
   const user=session?.user;
   if(!user?.emailVerified||!user.id||!session.session?.id)return json({error:'sign_in_required'},401);
-  const reads=view==='data'
-    ?{'data/v1/clear':await reader.database(()=>clearStatus(env.AUTH_DB,session))}
-    :await reader.read(user.id,db=>memberView(db,env,user.id,view,settingsView),()=>json(ornaActivationRequired,403));
+  if(legacy&&!await ornaProductAccessAllowed(env,user.id))return json(ornaActivationRequired,403);
+  const rows=await snapshot.rows(session);
+  if(gated&&!legacy){
+    const access=first(rows.shift());
+    if(!access)throw Error('membership_unavailable');
+    if(access.enforced&&!access.member)return json(ornaActivationRequired,403);
+  }
+  const reads=await render(rows,env,user.id,view,now,enabled,settingsView);
   if(reads instanceof Response)return reads;
-  const response=reader.finish(json({user:{id:user.id,name:user.name,emailVerified:true},reads}));
+  const response=json({user:{id:user.id,name:user.name,emailVerified:true},reads});
+  response.headers.set('Server-Timing',`snapshot;dur=${timing.snapshot}, init;dur=${timing.init}, total;dur=${Date.now()-now}`);
   for(const cookie of headers.getSetCookie())response.headers.append('Set-Cookie',cookie);
   return response;
 }

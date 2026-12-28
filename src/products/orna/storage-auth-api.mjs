@@ -93,7 +93,10 @@ export async function storageAuthorizationRequest(request,env,{
 }
 
 export async function connectionOverview(db,id,env){
-  const [links,...grants]=await db.batch([connectionsStatement(db,id),...entitlementStatements(db,[id])]);
+  return connectionView(env,await db.batch(connectionQueries(db,id)));
+}
+export const connectionQueries=(db,id)=>[connectionsStatement(db,id),...entitlementStatements(db,[id])];
+export function connectionView(env,[links,...grants]){
   const [subscription,trial,grant]=grants.map(r=>r.results[0]??null);
   const ring=storageKeyring(env);
   return {
