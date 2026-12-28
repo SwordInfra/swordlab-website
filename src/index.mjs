@@ -1,4 +1,4 @@
-import {consoleAsset} from './products/orna/console-asset.mjs';
+import {consoleAsset,builtConsole} from './products/orna/console-asset.mjs';
 import {openConsole,openPath} from './products/orna/console-open.mjs';
 import {mobilePrefix,mobileRequest} from './products/orna/mobile.mjs';
 import {readingReset,readingAccess} from './products/orna/reading-reset.mjs';
@@ -150,7 +150,7 @@ function ambiguousProtectedPath(path){
 }
 const consoleReads=new Set(['settings','translation/config','devices','storage-auth/v1/connections',
   'billing/v1/trial','billing/v1/checkout','billing/v1/cloud-usage','data/v1/clear'].map(path=>'/api/products/orna/'+path));
-async function handle(request,env,ctx,reader) {
+async function handle(request,env,ctx,reader,bundle) {
   const url=new URL(request.url),path=url.pathname,origin=url.origin;
   const productAccess=userId=>ornaProductAccessAllowed(env,userId);
   // A configured deployment must not open registration before its membership
@@ -233,6 +233,8 @@ async function handle(request,env,ctx,reader) {
     return crxInstallRelease(request,env,{initialDownload:enforced});
   }
   if(!path.startsWith('/api/')){
+    const document=builtConsole(request,env,url,bundle);
+    if(document)return document;
     const asset=await deviceManagementAsset(request,env)??await liveBillingAsset(request,env);
     return await consoleAsset(request,env,url,asset)??env.ASSETS.fetch(request);
   }
@@ -707,10 +709,10 @@ export default {async scheduled(_event,env,ctx){
   ctx.waitUntil(reconcileSandboxSubscriptions(env).then(result=>{
     if(result.checked)console.log('sandbox_subscription_reconciliation',result);
   }).catch(()=>console.warn('sandbox_subscription_reconciliation_failed')));
-},async fetch(request,env,ctx){
+},async fetch(request,env,ctx,bundle){
   try{
     const reader=request.method==='GET'&&consoleReads.has(new URL(request.url).pathname)?consoleReader(env):null;
-    const response=await handle(request,env,ctx,reader);
+    const response=await handle(request,env,ctx,reader,bundle);
     return reader?reader.finish(response):response;
   }catch{return error(503,'account_unavailable');}
 }};

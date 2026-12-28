@@ -60,19 +60,11 @@ export async function readSession(env,origin,request){
 // table on each cold read. The default reader, auth routes and writes keep
 // runtime validation. Better Auth still checks the signed cookie, session
 // expiration and user on every open, including after a revocation.
-const pageReaders=new WeakMap();
+// The console binding owns one request's batch. Never cache it.
 export async function pageSession(env,origin,request,timing){
-  const {AUTH_DB:db,BETTER_AUTH_SECRET:secret}=env;
-  const cached=pageReaders.get(db);
-  const reuse=cached?.origin===origin&&cached.secret===secret;
   const start=Date.now();
-  const auth=reuse?cached.auth:configureAuth({AUTH_DB:db,BETTER_AUTH_SECRET:secret},origin,{sessionOnly:true,consoleOnly:true});
+  const auth=configureAuth(env,origin,{sessionOnly:true,consoleOnly:true});
   await auth.$context;
-  const ready=Date.now();
-  const result=await auth.api.getSession({headers:request.headers,returnHeaders:true});
-  timing.init=ready-start;
-  timing.lookup=Date.now()-ready;
-  timing.cold=reuse?0:1;
-  if(!reuse)pageReaders.set(db,{origin,secret,auth});
-  return result;
+  timing.init=Date.now()-start;
+  return auth.api.getSession({headers:request.headers,returnHeaders:true});
 }

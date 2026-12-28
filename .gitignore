@@ -12,3 +12,4 @@ wrangler.auth.jsonc
 
 public/assets/orna-presentation.js
 public/assets/orna-presentation.css
+src/console-bundle.mjs

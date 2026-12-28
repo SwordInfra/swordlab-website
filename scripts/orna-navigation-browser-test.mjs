@@ -123,8 +123,8 @@ export async function testEarlyReads(browser,url){
 }
 
 export async function testSingleSession(browser,url){
-  await import("./build-console.mjs");
-  const {consoleDocument}=await import('../src/products/orna/console-asset.mjs');
+  const {bundle}=await import("./build-console.mjs");
+  const {builtConsole}=await import('../src/products/orna/console-asset.mjs');
   const page=await browser.newPage();
   page.setDefaultTimeout(5000);
   const root='/console/orna/',calls=[],errors=[];
@@ -142,9 +142,13 @@ export async function testSingleSession(browser,url){
   };
   page.on('pageerror',e=>errors.push(e.message));
   await page.route(url+root+'**',async route=>{
-    const path=new URL(route.request().url()).pathname;
-    const html=await readFile('public'+path+'index.html','utf8');
-    await route.fulfill({contentType:'text/html',body:consoleDocument(path,html.replace('data-checkout-enabled="false"','data-checkout-enabled="true"'))});
+    const target=new URL(route.request().url());
+    const req=new Request(target,{headers:await route.request().allHeaders()});
+    const env={AUTH_ORIGIN:target.origin,AUTH_DB:{},BETTER_AUTH_SECRET:'x'.repeat(32),
+      ORNA_CHECKOUT_ENABLED:'true',PADDLE_LIVE_API_KEY:'pdl_live_apikey_fixture',PADDLE_LIVE_CLIENT_TOKEN:'live_fixture',
+      PADDLE_LIVE_PLUS_PRICE_ID:'pri_live_plus',PADDLE_LIVE_PRO_PRICE_ID:'pri_live_pro',PADDLE_LIVE_WEBHOOK_SECRET:'fixture-live-signing-secret'};
+    const response=builtConsole(req,env,target,bundle);
+    await route.fulfill({contentType:'text/html',body:await response.text()});
   });
   await page.route('**/api/**',route=>{
     const path=new URL(route.request().url()).pathname;
@@ -159,6 +163,13 @@ export async function testSingleSession(browser,url){
       await page.goto(url+root+path);
       await page.locator('#'+id).waitFor();
       await page.waitForFunction(()=>document.querySelector('.nav-profile-name').textContent==='one');
+      if(path==='subscription/')assert.equal(await page.locator('[data-live-billing]').getAttribute('data-checkout-enabled'),'true');
+      const english=await page.locator('main h1').textContent();
+      for(const locale of ['zh-CN','zh-TW','ja','en']){
+        await page.evaluate(value=>SwordLabI18n.setPreference(value),locale);
+        const title=await page.locator('main h1').textContent();
+        assert.equal(title===english,locale==='en',path+locale);
+      }
       assert.deepEqual(calls,['/api/products/orna/console/v1/open/'+(path.slice(0,-1)||'cloud')]);
     }
     for(const [path,id] of [...views,views[0]]){
