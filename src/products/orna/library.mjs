@@ -105,6 +105,15 @@ function activeRecordQuota(userId,change,now){
     OR (SELECT COUNT(*) FROM orna_library WHERE user_id=? AND json_extract(payload,'$.kind')='record')<?
   )`,args:[userId,now,userId,change.key,userId,plans.plus.limits.synced_records]};
 }
+// Share extensions may add a single server-constructed record. Use the same
+// identity, payload validation and in-transaction Plus limit as desktop sync.
+export async function newLibraryRecord(userId,payload){
+  if(payload?.kind!=='record'||!validPayload(payload))return null;
+  const value=serialize(payload);
+  if(encoder.encode(value).length>MAX_PAYLOAD)return null;
+  const key=await expectedKey(userId,payload);
+  return {key,value,quota:now=>activeRecordQuota(userId,{key,payload},now)};
+}
 const select=(db,userId,key,quota)=>db.prepare('SELECT '+columns+metadataColumns+
   (quota?',NOT '+quota.sql+' AS plan_quota_blocked':'')+' FROM orna_library WHERE user_id=? AND record_key=?')
   .bind(...(quota?.args??[]),userId,key);
