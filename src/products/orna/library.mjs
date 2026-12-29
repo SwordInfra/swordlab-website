@@ -40,7 +40,7 @@ function serialize(p){
   if(p===null)return null;
   return JSON.stringify(Object.fromEntries((p.kind==='category'?categoryFields:recordFields).map(k=>[k,p[k]])));
 }
-async function expectedKey(userId,p){
+export async function expectedKey(userId,p){
   const identity=p.kind==='category'?p.id:p.source==='local_pdf'?p.local_id:p.url;
   const type=p.kind==='category'?'category':p.source;
   return base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(JSON.stringify(['orna-library-v1',userId,type,identity])))));
@@ -90,6 +90,15 @@ const disabled=()=>error(409,'sync_mode_inactive');
 const stateStatement=(db,userId)=>db.prepare('SELECT consent_version,sequence FROM orna_library_state WHERE user_id=?').bind(userId);
 const columns='record_key AS key,payload,revision,sequence,mutation_id,updated_at,field_times';
 const metadataColumns=',(SELECT page_count FROM orna_pdf_metadata m WHERE m.user_id=orna_library.user_id AND m.record_key=orna_library.record_key) AS page_count,(SELECT cover_key FROM orna_pdf_metadata m WHERE m.user_id=orna_library.user_id AND m.record_key=orna_library.record_key) AS cover_key';
+// One cursor and record query serves synchronization and the shelf projection.
+// A delta includes tombstones and categories so the revision gap is auditable.
+export function catalogStatement(db,id,{after=0,key=null,ceiling=null,shelf=false,limit=BATCH_SIZE}={}){
+  const extra=shelf?",(SELECT object_id FROM orna_pdf_locations p WHERE p.user_id=orna_library.user_id AND p.record_key=orna_library.record_key AND provider='orna_cloud') AS object_id":"";
+  return db.prepare(`SELECT ${columns}${metadataColumns}${extra} FROM orna_library WHERE user_id=?
+    AND ${key?'record_key=?':'sequence>?'} ${ceiling!==null?'AND sequence<=?':''}
+    ${shelf&&ceiling===null?"AND json_extract(payload,'$.source') IN ('online_pdf','local_pdf','web')":''}
+    ORDER BY sequence LIMIT ?`).bind(id,key??after,...(ceiling!==null?[ceiling]:[]),limit+1);
+}
 // Only a new or resurrected active record consumes a Plus record slot.
 // Evaluate against all entitlement sources and existing rows inside the same D1
 // transaction as the CAS write; concurrent requests cannot both take the last
@@ -105,14 +114,46 @@ function activeRecordQuota(userId,change,now){
     OR (SELECT COUNT(*) FROM orna_library WHERE user_id=? AND json_extract(payload,'$.kind')='record')<?
   )`,args:[userId,now,userId,change.key,userId,plans.plus.limits.synced_records]};
 }
-// Share extensions may add a single server-constructed record. Use the same
-// identity, payload validation and in-transaction Plus limit as desktop sync.
-export async function newLibraryRecord(userId,payload){
-  if(payload?.kind!=='record'||!validPayload(payload))return null;
-  const value=serialize(payload);
-  if(encoder.encode(value).length>MAX_PAYLOAD)return null;
-  const key=await expectedKey(userId,payload);
-  return {key,value,quota:now=>activeRecordQuota(userId,{key,payload},now)};
+// A client with add-only access can supply one new, unread record. Derive
+// omitted keys here so every client uses the same URL canonicalization.
+async function prepareCreate(userId,body,now,staged){
+  if(!exact(body,['changes'])||!Array.isArray(body.changes)||body.changes.length!==1)return false;
+  const c=body.changes[0],p=c?.payload;
+  if(c?.base_revision!==0||p?.kind!=='record'||p.category_id!==null||p.reading_status!=='unread'||
+    !validCounter(p.created_at)||!p.created_at||c.field_times!==undefined||c.last_read_at!==undefined)return false;
+  if(staged){
+    if(p.source!=='local_pdf'||p.url!==null||c.key!==staged.key)return false;
+  }else{
+    if(!['web','online_pdf'].includes(p.source)||!validText(p.url,4096))return false;
+    try{
+      const url=new URL(p.url);
+      if(url.hostname==='swordlab.dev'&&/^\/(?:orna\/pdf|api\/orna\/v1)\//.test(url.pathname)||
+        url.hostname.endsWith('.r2.cloudflarestorage.com')||
+        [...url.searchParams.keys()].some(k=>/^(?:x-amz|x-goog)-signature$/i.test(k)))return false;
+      if(p.source==='online_pdf'){
+        if(url.protocol!=='https:')return false;
+        url.hash='';
+      }
+      p.url=url.href;
+    }catch{return false;}
+  }
+  p.created_at=Math.min(p.created_at,now);
+  if(c.key===undefined)c.key=await expectedKey(userId,p);
+  return true;
+}
+
+// Recheck the actual token and lease in the write transaction. An upload
+// can outlive a sign-out, rotation, settings change or subscription.
+function creationGuard(userId,session,now,staged){
+  const live=`EXISTS (SELECT 1 FROM orna_device_session d
+    JOIN user u ON u.id=d.user_id AND u.emailVerified=1
+    JOIN orna_library_state l ON l.user_id=d.user_id AND l.consent_version=1
+    WHERE d.user_id=? AND d.client_id=? AND d.access_hash=? AND d.access_expires_at>? AND d.lease_expires_at>?
+      AND (NOT EXISTS (SELECT 1 FROM orna_membership_cutover WHERE id=1)
+        OR EXISTS (SELECT 1 FROM orna_memberships WHERE user_id=d.user_id)))`;
+  const args=[userId,session.clientId,session.hash,now,now];
+  if(!staged)return {sql:live,args};
+  return {sql:live+' AND ('+staged.live.sql+')',args:[...args,...staged.live.args]};
 }
 const select=(db,userId,key,quota)=>db.prepare('SELECT '+columns+metadataColumns+
   (quota?',NOT '+quota.sql+' AS plan_quota_blocked':'')+' FROM orna_library WHERE user_id=? AND record_key=?')
@@ -133,8 +174,17 @@ function accessError(mode,state){
   if(!state)return error(403,'library_consent_required');
   return null;
 }
-export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVersion=0}={}){
+export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVersion=0,writeSession=null,staged=null}={}){
   const gate=cloudAccessCondition(userId,now);
+  const checks=[];
+  if(writeSession){
+    if(op!=='push'||!await prepareCreate(userId,body,now,staged))return error(400,'invalid_request');
+    const live=creationGuard(userId,writeSession,now,staged);
+    const space=staged?.space??{sql:'1',args:[]};
+    checks.push(db.prepare(`SELECT (${live.sql}) AS live,(${space.sql}) AS space`).bind(...live.args,...space.args));
+    gate.sql+=` AND (${live.sql}) AND (${space.sql})`;
+    gate.args.push(...live.args,...space.args);
+  }
   if(op==='consent'){
     if(!exact(body,['version'])||body.version!==1)return error(400,'invalid_request');
   }else if(op==='list'){
@@ -160,7 +210,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVers
     // during pagination moves forward and will be seen in a later page.
     const [mode,stateResult,rows]=await readingSnapshot(db,userId,resetVersion,[
       modeStatement(db,userId,now),stateStatement(db,userId),
-      db.prepare('SELECT '+columns+metadataColumns+' FROM orna_library WHERE user_id=? AND sequence>? ORDER BY sequence LIMIT ?').bind(userId,body.after,BATCH_SIZE+1)
+      catalogStatement(db,userId,{after:body.after})
     ]);
     const state=stateResult.results[0],failure=accessError(mode,state);
     if(failure)return failure;
@@ -198,7 +248,9 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVers
           OR json_extract(orna_library.payload,'$.title') IS NOT json_extract(excluded.payload,'$.title')
           OR json_extract(orna_library.payload,'$.url') IS NOT json_extract(excluded.payload,'$.url')
           THEN excluded.pdf_generation ELSE COALESCE(NULLIF(orna_library.pdf_generation,''),orna_library.mutation_id) END
-      WHERE orna_library.revision=? AND orna_library.mutation_id<>excluded.mutation_id
+      WHERE ${writeSession
+        ?"orna_library.payload IS NULL AND max(orna_library.updated_at,coalesce(json_extract(orna_library.field_times,'$.deleted_at'),0))<?"
+        :"orna_library.revision=?"} AND orna_library.mutation_id<>excluded.mutation_id
         AND orna_library.revision<?
         AND (orna_library.payload IS NOT NULL OR excluded.payload IS NULL
           OR json_extract(orna_library.field_times,'$.deleted_at') IS NULL
@@ -210,14 +262,27 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVers
         AND (excluded.payload IS NOT NULL OR orna_library.payload IS NULL
           OR json_extract(excluded.field_times,'$.deleted_at') IS NULL
           OR json_extract(orna_library.payload,'$.kind')<>'record'
-          OR json_extract(orna_library.payload,'$.created_at')<=json_extract(excluded.field_times,'$.deleted_at'))`)
+          OR json_extract(orna_library.payload,'$.created_at')<=json_extract(excluded.field_times,'$.deleted_at'))
+      ${writeSession?'RETURNING record_key':''}`)
       .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,storedTimes(c),userId,MAX_REVISION,userId,...gate.args,
-        userId,c.key,c.base_revision,serialize(c.payload),...quota.args,c.last_read_at??null,mutationTimes(c),c.base_revision,MAX_REVISION),
+        userId,c.key,c.base_revision,serialize(c.payload),...quota.args,c.last_read_at??null,mutationTimes(c),writeSession?c.payload.created_at:c.base_revision,MAX_REVISION),
     select(db,userId,c.key,quota.args.length?quota:null)
   ];});
-  const [mode,stateResult,...results]=await readingBatch(db,userId,resetVersion,[modeStatement(db,userId,now),stateStatement(db,userId),...statements]);
+  const [mode,stateResult,...results]=await readingBatch(db,userId,resetVersion,[
+    modeStatement(db,userId,now),stateStatement(db,userId),...checks,...statements,...(staged?.commit??[])
+  ]);
   const failure=accessError(mode,stateResult.results[0]);
   if(failure)return failure;
+  if(writeSession){
+    const {live,space}=results.shift().results[0],row=results[2].results[0];
+    if(!live)return error(409,'record_unavailable');
+    if(!row?.payload&&!space)return error(409,'storage_quota_exceeded');
+    if(row&&!row.payload&&!row.plan_quota_blocked)return error(409,'record_unavailable');
+    // Keep push statuses but never expose an existing record or private path.
+    const {key}=body.changes[0];
+    const status=!row?.payload?'quota':results[1].results.length?'applied':'conflict';
+    return json({results:[{key,status}]});
+  }
   return json({results:body.changes.map((c,i)=>{
     const row=results[i*3+2].results[0]||null;
     const applied=row?.mutation_id===c.mutation_id&&row.payload===serialize(c.payload)&&row.revision===c.base_revision+1&&matchesTimes(row,c);
