@@ -22,7 +22,7 @@ export async function shelfAccess(env,id,request){
   const reset=await readingAccess(db,id,request,false);
   if(reset.error)return error(409,reset.error);
   const row=await db.prepare(`SELECT (${effectivePlanSql}) AS plan,s.sync_mode,s.store_online_pdfs,
-    s.sync_local_pdfs,s.online_pdf_preference,c.sequence,c.shelf_revision,c.consent_version FROM user u
+    s.sync_local_pdfs,s.online_pdf_preference,c.* FROM user u
     LEFT JOIN orna_settings s ON s.user_id=u.id
     LEFT JOIN orna_library_state c ON c.user_id=u.id WHERE u.id=? AND u.emailVerified=1`)
     .bind(id,Date.now(),id).first();
@@ -30,7 +30,9 @@ export async function shelfAccess(env,id,request){
   if(!['plus','pro'].includes(row.plan))return error(403,'cloud_sync_not_entitled');
   if(row.sync_mode!=='orna_cloud')return error(409,'sync_mode_inactive');
   if(row.consent_version!==1)return error(403,'library_consent_required');
-  return {catalog_cursor:row.sequence,shelf_version:row.shelf_revision,shelf_scope:'library-web',
+  // A staged D1 rollout may not have a committed revision counter yet.
+  // Never synthesize a checkpoint from export activity or the catalog cursor.
+  return {catalog_cursor:row.sequence,shelf_version:row.shelf_revision??null,shelf_scope:'library-web',
     plan:row.plan,reset_version:reset.version,sync_local_pdfs:row.plan==='pro'&&row.sync_local_pdfs===1,
     store_online_pdfs:row.store_online_pdfs===1,online_pdf_preference:row.online_pdf_preference};
 }
@@ -55,7 +57,7 @@ export async function listShelf(db,id,settings,input){
     !Number.isSafeInteger(after)||after<0||
     since!==null&&(key!==null||!Object.hasOwn(input,'after')||!Number.isSafeInteger(since)||since<0))return invalid();
   const gap=settings.shelf_version-since;
-  let delta=since!==null&&scope===settings.shelf_scope&&gap>=0&&after<=settings.catalog_cursor;
+  let delta=Number.isSafeInteger(settings.shelf_version)&&since!==null&&scope===settings.shelf_scope&&gap>=0&&after<=settings.catalog_cursor;
   let rows=[],progress_hints=[];
   if(delta&&gap){
     rows=await catalog(db,id,settings.reset_version,null,after,settings.catalog_cursor);

@@ -388,18 +388,22 @@ async function handle(request,env,ctx,reader,bundle) {
   let admitted=null,session=null,writeSession=null,shelf;
   const accessShelf=()=>shelf??=shelfAccess(env,admitted.id,request);
   if(path.startsWith('/api/orna/v1/')&&!authOperation&&!pdfTicket){
-    const auth=await admitDevice(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID,Date.now(),description,productAccess,readerOperation);
-    if(auth?.error)return extensionFailure(auth);
-    if(!auth)return error(401,'sign_in_required');
-    ({user:admitted,session}=auth);
-    if(session.restricted){
+    // Reject revoked rights and malformed reader operations before extending
+    // their lease. Reuse this authorization snapshot for the requested view.
+    const authorize=async(id,restricted)=>{
+      if(!restricted)return productAccess(id);
       if(foreignOrigin)return error(403,'invalid_origin');
       if(catalogWrite&&!createOnly)return error(403,'create_only_required');
       if((catalogWrite||mediaRead||path.endsWith('/progress/push'))&&!request.headers.has('X-Orna-Reset-Version'))
         return error(409,'reading_reset_required');
-      const grant=await accessShelf();
-      if(grant instanceof Response)return grant;
-    }
+      shelf=await shelfAccess(env,id,request);
+      return shelf instanceof Response?shelf:true;
+    };
+    const auth=await admitDevice(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID,Date.now(),description,authorize,readerOperation);
+    if(auth instanceof Response)return auth;
+    if(auth?.error)return extensionFailure(auth);
+    if(!auth)return error(401,'sign_in_required');
+    ({user:admitted,session}=auth);
     if(catalogWrite&&createOnly)writeSession=session;
   }
   if(path==='/api/orna/v1/account/heartbeat'&&request.method==='POST'){
@@ -657,6 +661,7 @@ async function handle(request,env,ctx,reader,bundle) {
   };
   const metadataPath=/^\/api\/orna\/v1\/pdf-metadata\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(metadataPath){
+    if(metadataPath[2]==='cover'&&request.method!=='GET')return error(405,'method_not_allowed');
     const user=admitted;
     const reset=await readingAccess(env.AUTH_DB,user.id,request,request.method==='POST');
     if(reset.error)return error(409,reset.error);

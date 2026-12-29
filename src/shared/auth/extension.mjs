@@ -164,9 +164,11 @@ export async function admitDevice(db,token,officialId,now,description,authorize,
   const hash=await digest(token);
   const row=await principalRow(db,hash,officialId,now,allowReader);
   if(!row)return null;
-  if(!await authorize(row.id))return ornaActivationRequired;
-  if(!row.device_id)return sessionRequired;
   const restricted=row.client_id===nativeClient;
+  const allowed=await authorize(row.id,restricted);
+  if(allowed instanceof Response)return allowed;
+  if(!allowed)return ornaActivationRequired;
+  if(!row.device_id)return sessionRequired;
   if(!await renewOnlineLease(db,row.id,row.device_id,now,restricted?{ip:description?.ip}:description))return leaseDenied;
   return {user:publicUser(row),session:{hash,device:row.device_id,clientId:row.client_id,restricted}};
 }

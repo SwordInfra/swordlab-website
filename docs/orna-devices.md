@@ -1,6 +1,6 @@
 # Orna device API
 
-All clients use `/api/orna/v1/`. The authenticated device determines permissions. Neither a platform string nor a version header authorizes an operation. A reader grant cannot access the full sync log, settings, billing or general uploads. All shelf operations require active cloud access, consent, a verified account and a device lease. Deploy the existing AUTH_DB migration 0055 before this Worker. Replace internal app installations in the same rollout. There is no fallback endpoint.
+All clients use `/api/orna/v1/`. The authenticated device determines permissions. Neither a platform string nor a version header authorizes an operation. A reader grant cannot access the full sync log, settings, billing or general uploads. All shelf operations require active cloud access, consent, a verified account and a device lease. AUTH_DB migration 0055 enables delta checkpoints. Without a committed shelf revision the same API returns full pages with a null version. Replace internal app installations in the same rollout. There is no fallback endpoint.
 
 | Method | Path | Contract |
 | --- | --- | --- |

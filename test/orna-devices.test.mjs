@@ -17,7 +17,7 @@ test('device grants share the catalog, files and progress with scoped permission
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},r2Buckets:['ORNA_STORAGE'],compatibilityDate:'2026-10-26'}));
   try{
     const db=await mf.getD1Database('AUTH_DB'),bucket=await mf.getR2Bucket('ORNA_STORAGE');
-    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0043_orna_reader_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0045_orna_pdf_provider_settings','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0021_orna_cloud_retention','0034_orna_cloud_datasets','0035_orna_retention_deadline','0023_orna_paddle_live_management','0025_orna_admin_grants','0028_orna_pdf_upload_reservations','0029_orna_online_leases','0042_orna_cloud_reset','0052_orna_account_reading_reset','0031_orna_automatic_trial','0039_orna_memberships','0041_orna_cloud_export','0050_orna_reading_activity','0054_orna_pdf_annotations','0055_orna_mobile_shelf'])await migrate(db,name);
+    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0043_orna_reader_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0045_orna_pdf_provider_settings','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0021_orna_cloud_retention','0034_orna_cloud_datasets','0035_orna_retention_deadline','0023_orna_paddle_live_management','0025_orna_admin_grants','0028_orna_pdf_upload_reservations','0029_orna_online_leases','0042_orna_cloud_reset','0052_orna_account_reading_reset','0031_orna_automatic_trial','0039_orna_memberships','0041_orna_cloud_export','0050_orna_reading_activity','0054_orna_pdf_annotations'])await migrate(db,name);
     const env={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:'a'.repeat(32),ORNA_STORAGE:bucket,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()};
     const now=Date.now(),iso=new Date(now).toISOString(),password=crypto.randomUUID(),email='reader@example.com';
     const run=(sql,...args)=>db.prepare(sql).bind(...args).run();
@@ -58,6 +58,10 @@ test('device grants share the catalog, files and progress with scoped permission
     for(const op of ['settings','pdf/anything/upload-start','translation/config','account/me']){
       assert.equal((await request(op,access,{})).status,401,op);
     }
+    const initial=await accepted(await list({after:0,since:0,scope:'library-web'}));
+    assert.equal(initial.shelf_version,null);
+    assert.equal(initial.delta,false,'no revision proof until the counter is installed');
+    await migrate(db,'0055_orna_mobile_shelf');
     const other=await seedDevice(db,randomToken(),env.ORNA_CRX_EXTENSION_ID,'a',now+3600000);
     await reason(await login(),'device_limit_reached');
     await run('DELETE FROM orna_device_session WHERE id=?',other);
@@ -325,7 +329,10 @@ test('device grants share the catalog, files and progress with scoped permission
     await reason(await list(),'orna_activation_required');
     await run("INSERT INTO orna_memberships(user_id,activated_at,source) VALUES ('a',?,'grandfathered')",now);
     await run("UPDATE orna_subscriptions SET status='canceled'");
+    await run('UPDATE orna_device_session SET lease_expires_at=1 WHERE id=?',user.device_id);
     await reason(await heartbeat(),'cloud_sync_not_entitled');
+    const lease=await db.prepare('SELECT lease_expires_at AS expiry FROM orna_device_session WHERE id=?').bind(user.device_id).first();
+    assert.equal(lease.expiry,1,'an ineligible reader must not renew a device slot');
     await run("UPDATE orna_subscriptions SET status='active',plan='pro'");
     const reset={'X-Orna-Reset-Version':'0'};
     const addOnly={'X-Orna-Create-Only':'1'};
