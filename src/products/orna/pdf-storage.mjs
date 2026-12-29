@@ -253,13 +253,31 @@ export async function onPdfLibraryMutation(db,bucket,user,results,resetVersion=0
   }
   await collectPdfGarbage(db,bucket,user);
 }
-async function readPdf(request){
+// A mobile share has no catalog row until the original is safely staged.
+// Use the same journal, bounded legacy body and capacity reservation as PUT.
+export async function stageMobilePdf(env,user,key,title,bytes,resetVersion){
+  const db=env.AUTH_DB,provider=createR2PdfProvider(env);
+  const filename=pdfFilename(title),object=candidateKey(user,key,filename);
+  await trackObject(db,user,key,object,resetVersion);
+  const discard=()=>removeObject(db,provider,object).catch(()=>{});
+  try{
+    const reservation=await reservePdfPart(db,user,key,object,0,bytes.length,Date.now(),resetVersion);
+    if(reservation!=='ok'){
+      await discard();
+      return error(409,reservation==='quota'?'storage_quota_exceeded':'pdf_retry');
+    }
+    const result=await provider.write(object,bytes);
+    if(result.size!==bytes.length)throw Error('short_upload');
+    return {filename,object,size:bytes.length,discard};
+  }catch(e){await discard();throw e;}
+}
+export async function readPdf(request,oversized=null){
   if(request.headers.get('content-type')?.split(';')[0].trim()!=='application/pdf')return null;
-  if(Number(request.headers.get('content-length'))>LIMIT)return null;
+  if(Number(request.headers.get('content-length'))>LIMIT)return oversized;
   const reader=request.body?.getReader();if(!reader)return null;
   const chunks=[];let length=0;
   try{
-    while(true){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>LIMIT)return null;chunks.push(value);}
+    while(true){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>LIMIT)return oversized;chunks.push(value);}
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
   const bytes=new Uint8Array(length);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
   if(length<5||String.fromCharCode(...bytes.subarray(0,5))!=='%PDF-')return null;

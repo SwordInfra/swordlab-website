@@ -7,6 +7,7 @@ import {readingAccess,readingSnapshot} from './reading-reset.mjs';
 import {progressRequest} from './progress.mjs';
 import {metadataRequest} from './pdf-metadata.mjs';
 import {pdfRequest} from './pdf-storage.mjs';
+import {mobileShare} from './mobile-share.mjs';
 
 export const mobilePrefix='/api/orna/v1/mobile/';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
@@ -20,7 +21,8 @@ const validKey=k=>typeof k==='string'&&keyPattern.test(k);
 // Leave headroom for D1's bind limit in the batched position lookup.
 const batchSize=80;
 const hintLimit=8;
-const mobileV2=request=>request.headers.get('X-Orna-Mobile-Version')==='2';
+const mobileV3=request=>request.headers.get('X-Orna-Mobile-Version')==='3';
+const versionedMobile=request=>mobileV3(request)||request.headers.get('X-Orna-Mobile-Version')==='2';
 
 // Check live access on each operation. The effective plan includes active
 // subscriptions, trials and grants. Disabled sync must not look like an empty shelf.
@@ -41,9 +43,9 @@ async function permission(env,id,request){
   if(!['plus','pro'].includes(row.plan))return error(403,'cloud_sync_not_entitled');
   if(row.sync_mode!=='orna_cloud')return error(409,'sync_mode_inactive');
   if(row.consent_version!==1)return error(403,'library_consent_required');
-  const versioned=mobileV2(request),independent=versioned&&row.shelf_revision!=null;
+  const versioned=versionedMobile(request),independent=versioned&&row.shelf_revision!=null;
   return {catalog_cursor:row.sequence,shelf_version:independent?row.shelf_revision:row.export_revision,
-    ...(versioned?{shelf_scope:independent?'library':'export'}:{}),
+    ...(versioned?{shelf_scope:(independent?'library':'export')+(mobileV3(request)?'-web':'')}:{}),
     plan:row.plan,reset_version:reset.version,sync_local_pdfs:row.plan==='pro'&&row.sync_local_pdfs===1,
     store_online_pdfs:row.store_online_pdfs===1,online_pdf_preference:row.online_pdf_preference};
 }
@@ -100,14 +102,15 @@ async function refresh(env,request,body,ip){
 const progressKey=(id,payload)=>digest(JSON.stringify(['orna-progress-v1',id,
   payload.source==='local_pdf'?'local:'+payload.local_id:payload.url]));
 
-async function catalog(db,id,version,key,after=0,ceiling=null){
+async function catalog(db,id,version,key,after=0,ceiling=null,withWeb=false){
   const delta=ceiling!==null;
   const [rows]=await readingSnapshot(db,id,version,[db.prepare(`SELECT l.record_key AS key,l.payload,l.sequence,
     m.cover_key,m.page_count,p.object_id FROM orna_library l
     LEFT JOIN orna_pdf_metadata m ON m.user_id=l.user_id AND m.record_key=l.record_key
     LEFT JOIN orna_pdf_locations p ON p.user_id=l.user_id AND p.record_key=l.record_key AND p.provider='orna_cloud'
     WHERE l.user_id=? AND ${key?'l.record_key=?':delta?'l.sequence>? AND l.sequence<=?':'l.sequence>?'}
-    ${delta?'':"AND json_extract(l.payload,'$.source') IN ('online_pdf','local_pdf')"}
+    ${delta?'':withWeb?"AND json_extract(l.payload,'$.source') IN ('online_pdf','local_pdf','web')":
+      "AND json_extract(l.payload,'$.source') IN ('online_pdf','local_pdf')"}
     ORDER BY l.sequence LIMIT ?`).bind(id,key??after,...(delta?[ceiling]:[]),batchSize+1)]);
   return rows.results;
 }
@@ -121,7 +124,8 @@ async function library(db,id,settings,params){
   // both counters happen to match. Legacy clients omit the scope entirely.
   const sameScope=params.get('scope')===(settings.shelf_scope??null);
   const gap=settings.shelf_version-Number(since);
-  const independent=settings.shelf_scope==='library';
+  const independent=['library','library-web'].includes(settings.shelf_scope);
+  const withWeb=settings.shelf_scope?.endsWith('-web');
   let delta=since!==null&&sameScope&&gap>=0&&(independent||gap<=batchSize)&&after<=settings.catalog_cursor;
   let rows=[],progress_hints=[];
   if(delta&&gap){
@@ -147,20 +151,25 @@ async function library(db,id,settings,params){
     }
   }
   const cursor=since!==null&&!delta?0:after;
-  if(!delta)rows=await catalog(db,id,settings.reset_version,key,cursor);
+  if(!delta)rows=await catalog(db,id,settings.reset_version,key,cursor,null,withWeb);
   const page=rows.slice(0,batchSize);
-  const items=delta?page.filter(r=>['online_pdf','local_pdf'].includes(JSON.parse(r.payload)?.source)):page;
+  const sources=withWeb?['online_pdf','local_pdf','web']:['online_pdf','local_pdf'];
+  const items=delta?page.filter(r=>sources.includes(JSON.parse(r.payload)?.source)):page;
   const removed_keys=delta?page.filter(r=>r.payload===null).map(r=>r.key):[];
-  const keys=await Promise.all(items.map(row=>progressKey(id,JSON.parse(row.payload))));
+  const payloads=items.map(row=>JSON.parse(row.payload));
+  const keys=await Promise.all(payloads.map(p=>p.source==='web'?null:progressKey(id,p)));
+  const positions=keys.filter(Boolean);
   const progress=new Map();
-  if(keys.length){
+  if(positions.length){
     const [result]=await readingSnapshot(db,id,settings.reset_version,[db.prepare(
-      'SELECT record_key,page,revision,operation_at FROM orna_progress WHERE user_id=? AND record_key IN ('+keys.map(()=>'?').join(',')+')'
-    ).bind(id,...keys)]);
+      'SELECT record_key,page,revision,operation_at FROM orna_progress WHERE user_id=? AND record_key IN ('+positions.map(()=>'?').join(',')+')'
+    ).bind(id,...positions)]);
     for(const record of result.results)progress.set(record.record_key,record);
   }
   const records=await Promise.all(items.map(async(item,i)=>{
-    const {source,url,title,created_at}=JSON.parse(item.payload),pos=progress.get(keys[i]);
+    const {source,url,title,created_at}=payloads[i],pos=progress.get(keys[i]);
+    if(source==='web')return {key:item.key,progress_key:null,title,created_at,source,url,page_count:null,
+      cover:false,stored:false,cover_version:null,file_version:null,page:null,operation_at:null,revision:0};
     const online=source==='online_pdf';
     const stored=!!item.object_id&&(online?settings.store_online_pdfs:settings.sync_local_pdfs);
     return {key:item.key,progress_key:keys[i],title,created_at,source,url:online?url:null,page_count:item.page_count,
@@ -212,10 +221,11 @@ async function saveProgress(db,user,settings,body,row,payload,versioned){
 export async function mobileRequest(request,env,ctx,{readBody,bearer}){
   const url=new URL(request.url),op=url.pathname.slice(mobilePrefix.length);
   const pdf=/^pdf\/([^/]+)\/(content|cover)$/.exec(op);
+  const share=op==='share'&&mobileV3(request);
   const post=['session','logout','refresh','progress'].includes(op);
-  if(!post&&!pdf&&!['library','heartbeat'].includes(op))return error(404,'not_found');
+  if(!share&&!post&&!pdf&&!['library','heartbeat'].includes(op))return error(404,'not_found');
   const contentHead=pdf?.[2]==='content'&&request.method==='HEAD';
-  if(!contentHead&&request.method!==(post?'POST':'GET'))return error(405,'method_not_allowed');
+  if(share?!['POST','PUT'].includes(request.method):!contentHead&&request.method!==(post?'POST':'GET'))return error(405,'method_not_allowed');
   if(request.headers.has('origin')&&request.headers.get('origin')!==url.origin)return error(403,'invalid_origin');
   let body;
   if(post)try{body=await readBody(request,4096);}catch{return invalid();}
@@ -243,6 +253,7 @@ export async function mobileRequest(request,env,ctx,{readBody,bearer}){
   if(op==='heartbeat')return json(settings);
   if(op==='library')return library(db,user.id,settings,url.searchParams);
   if(!request.headers.has('X-Orna-Reset-Version'))return error(409,'reading_reset_required');
+  if(share)return mobileShare(request,env,{...user,accessHash},settings,readBody);
   const key=pdf?pdf[1]:body.key;
   if(!validKey(key))return invalid();
   const [row]=await catalog(db,user.id,settings.reset_version,key);
@@ -255,7 +266,7 @@ export async function mobileRequest(request,env,ctx,{readBody,bearer}){
     if(!settings.sync_local_pdfs)return error(409,'pdf_storage_inactive');
     if(!row.object_id)return error(404,'pdf_missing');
   }
-  if(op==='progress')return saveProgress(db,{...user,accessHash},settings,body,row,payload,mobileV2(request));
+  if(op==='progress')return saveProgress(db,{...user,accessHash},settings,body,row,payload,versionedMobile(request));
   if(!row.object_id)return error(404,'pdf_missing');
   return media(env,request,user,token,settings,row,false);
 }

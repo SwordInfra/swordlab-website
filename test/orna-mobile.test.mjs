@@ -337,6 +337,114 @@ test('mobile Reader uses real verified login, restricted leases and the shared P
     await run("UPDATE orna_subscriptions SET status='canceled'");
     await reason(await request('mobile/heartbeat',access),'cloud_sync_not_entitled');
     await run("UPDATE orna_subscriptions SET status='active',plan='pro'");
+    const v3={'X-Orna-Mobile-Version':'3','X-Orna-Reset-Version':'0'};
+    const share=(body,token=access,h=v3)=>request('mobile/share',token,body,h);
+    const upload=(data,extra={},token=access)=>worker.fetch(new Request('https://swordlab.dev/api/orna/v1/mobile/share',{
+      method:'PUT',headers:{...v3,authorization:'Bearer '+token,'content-type':'application/pdf',
+        'X-Orna-Shared-At':String(now),'X-Orna-Title':encodeURIComponent('移动端资料.pdf'),...extra},body:data
+    }),env,{waitUntil(){}});
+    const v3get=async path=>accepted(await request('mobile/'+path,access,null,v3));
+    const shareBody={url:'https://Example.com/blog/?article=1#section',title:'Article',shared_at:now};
+    const fileData='%PDF-1.7 original mobile file';
+    await t.test('v3 mobile shares are create-only and preserve PDF progress and web fragments',async()=>{
+      const base=await v3get('heartbeat');
+      assert.equal(base.shelf_scope,'library-web');
+      await reason(await share(shareBody,desktop),'sign_in_required');
+      assert.equal((await share(shareBody,access,v2)).status,404);
+      await reason(await share(shareBody,access,{'X-Orna-Mobile-Version':'3'}),'reading_reset_required');
+      await reason(await share(shareBody,access,{...v3,'X-Orna-Reset-Version':'5'}),'reading_reset_required');
+      for(const url of ['javascript:alert(0)','file:///example.pdf','https://user:secret@example.org/x.pdf',
+        'https://swordlab.dev/orna/pdf/abc','https://swordlab.dev/api/orna/v1/pdf/test/content?ticket=secret',
+        'https://private.r2.cloudflarestorage.com/orna-storage/a.pdf?X-Amz-Signature=secret']){
+        await reason(await share({...shareBody,url}),'invalid_request');
+      }
+      await reason(await share({...shareBody,source:'local_pdf'}),'invalid_request');
+      await reason(await share({...shareBody,category_id:crypto.randomUUID()}),'invalid_request');
+      await reason(await share({...shareBody,source:'online_pdf',url:'http://example.org/book.pdf'}),'invalid_request');
+      await reason(await share({...shareBody,shared_at:null}),'invalid_request');
+      const url='https://example.com/blog/?article=1#section';
+      const web=await accepted(await share(shareBody));
+      assert.deepEqual(web,{key:hash(['orna-library-v1','a','web',url]),source:'web',status:'added'});
+      assert.deepEqual(await accepted(await share({...shareBody,title:'Do not overwrite'})),{...web,status:'existing'});
+      const changes=await v3get('library?after='+base.catalog_cursor+'&since='+base.shelf_version+'&scope='+base.shelf_scope);
+      assert.equal(changes.delta,true);
+      assert.equal(changes.catalog_changes,1);
+      assert.equal(changes.records[0].title,'Article');
+      assert.equal(changes.records[0].url,url);
+      assert.equal(changes.records[0].progress_key,null);
+      assert.equal((await get('library?key='+web.key)).records.length,0);
+      await reason(await request('mobile/progress',access,{...push,key:web.key,created_at:now},v3),'record_unavailable');
+      const scopeChange=await v3get('library?after='+base.catalog_cursor+'&since='+base.shelf_version+'&scope=library');
+      assert.equal(scopeChange.delta,false);
+      // The fixture includes a legacy web entry sharing a URL with a PDF.
+      const webPage=scopeChange.records.find(r=>r.source==='web'&&r.url==='https://example.org/book.pdf');
+      assert.ok(webPage);
+      assert.equal(webPage.page,null);
+      assert.equal((await get('library?after='+base.catalog_cursor+'&since='+base.shelf_version+'&scope=library-web')).delta,false);
+      const book=await lookup(key);
+      const prior=await accepted(await share({...shareBody,url:'https://example.org/book.pdf#page=30'}));
+      assert.deepEqual(prior,{key,source:'online_pdf',status:'existing'});
+      assert.deepEqual((await lookup(key)).records,book.records);
+      const source='online_pdf',href='https://example.org/download?item=24';
+      const add=await accepted(await share({source,url:href+'#page=17',shared_at:now}));
+      assert.deepEqual(add,{key:hash(['orna-library-v1','a',source,href]),source,status:'added'});
+      assert.equal((await lookup(add.key)).records[0].url,href);
+      const deletion={key:add.key,base_revision:1,mutation_id:crypto.randomUUID(),payload:null,deleted_at:now+100};
+      await accepted(await request('library/push',desktop,{changes:[deletion]}));
+      await reason(await share({source,url:href,shared_at:now}),'record_unavailable');
+      assert.equal((await lookup(add.key)).records.length,0);
+    });
+    await t.test('mobile PDF publishing handles malformed files, quota, races and retries',async()=>{
+      const count=async()=>db.prepare('SELECT count(*) AS n FROM orna_library WHERE user_id=? AND payload IS NOT NULL').bind('a').first();
+      const before=await count();
+      await reason(await upload('html goes here'),'invalid_pdf');
+      await reason(await upload(fileData,{'content-type':'text/html'}),'invalid_pdf');
+      await reason(await upload(fileData,{'X-Orna-Title':'%FF'}),'invalid_request');
+      await run("UPDATE orna_settings SET sync_local_pdfs=0");
+      await reason(await upload(fileData),'pdf_storage_inactive');
+      await run("UPDATE orna_settings SET sync_local_pdfs=1,pdf_storage_provider='google_drive'");
+      await reason(await upload(fileData),'pdf_provider_unavailable');
+      await run("UPDATE orna_settings SET pdf_storage_provider='orna_cloud'");
+      await run("UPDATE orna_subscriptions SET plan='plus'");
+      await reason(await upload(fileData),'pdf_storage_not_entitled');
+      await reason(await share({...shareBody,url:'https://example.org/over-limit'}),'record_quota_exceeded');
+      assert.equal((await accepted(await share(shareBody))).status,'existing');
+      await run("UPDATE orna_subscriptions SET plan='pro'");
+      await run('UPDATE orna_pdf_storage SET size_bytes=? WHERE record_key=?',Number.MAX_SAFE_INTEGER-100,changes[0].key);
+      await reason(await upload(fileData),'storage_quota_exceeded');
+      await run('UPDATE orna_pdf_storage SET size_bytes=13 WHERE record_key=?',changes[0].key);
+      env.ORNA_STORAGE={delete:bucket.delete.bind(bucket),put:async(...args)=>{
+        await run("UPDATE orna_settings SET sync_local_pdfs=0");
+        return bucket.put(...args);
+      }};
+      try{
+        await reason(await upload(fileData),'record_unavailable');
+      }finally{
+        env.ORNA_STORAGE=bucket;
+        await run("UPDATE orna_settings SET sync_local_pdfs=1");
+      }
+      assert.deepEqual(await count(),before);
+      const result=await accepted(await upload(fileData));
+      assert.equal(result.status,'added');
+      assert.equal(result.source,'local_pdf');
+      const first=await lookup(result.key);
+      const book=first.records[0];
+      assert.equal(book.stored,true);
+      assert.equal(book.title,'移动端资料.pdf');
+      assert.equal(book.url,null);
+      assert.equal(book.page,null);
+      assert.equal(await (await request('mobile/pdf/'+result.key+'/content',access,null,
+        {...v3,'X-Orna-Record-Created-At':String(book.created_at)})).text(),fileData);
+      const saved=await db.prepare('SELECT payload,revision FROM orna_library WHERE record_key=?').bind(result.key).first();
+      const payload=JSON.parse(saved.payload);
+      assert.equal(payload.content_hash,createHash('sha256').update(fileData).digest('base64url'));
+      assert.equal(payload.reading_status,'unread');
+      assert.equal(hash(['orna-library-v1','a','local_pdf',payload.local_id]),result.key);
+      assert.equal(hash(['orna-progress-v1','a','local:'+payload.local_id]),book.progress_key);
+      assert.deepEqual(await accepted(await upload(fileData,{'X-Orna-Title':'Renamed'})),{...result,status:'existing'});
+      assert.deepEqual((await lookup(result.key)).records,first.records);
+      assert.equal((await count()).n,before.n+1);
+    });
     const refresh={refresh_token:user.refresh_token,next_refresh_token:randomToken(),next_access_token:randomToken()};
     const rotated=await accepted(await request('mobile/refresh',null,refresh));
     assert.deepEqual(await accepted(await request('mobile/refresh',null,refresh)),rotated);
