@@ -46,12 +46,14 @@ async function local(request,bytes){
 
 export async function mobileShare(request,env,user,settings,readBody){
   const {id}=user,db=env.AUTH_DB,version=settings.reset_version;
-  let file,input;
+  const started=Date.now();
+  let file,input,settingsVersion;
   if(request.method==='PUT'){
     if(settings.plan!=='pro')return error(403,'pdf_storage_not_entitled');
     if(!settings.sync_local_pdfs)return error(409,'pdf_storage_inactive');
-    const prefs=await db.prepare('SELECT pdf_storage_provider FROM orna_settings WHERE user_id=?').bind(id).first();
+    const prefs=await db.prepare('SELECT pdf_storage_provider,updated_at FROM orna_settings WHERE user_id=?').bind(id).first();
     if(prefs?.pdf_storage_provider!=='orna_cloud')return error(409,'pdf_provider_unavailable');
+    settingsVersion=prefs.updated_at;
     if(!env.ORNA_STORAGE)return error(503,'pdf_storage_unavailable');
     file=await readPdf(request,error(413,'pdf_too_large'));
     if(file instanceof Response)return file;
@@ -63,7 +65,7 @@ export async function mobileShare(request,env,user,settings,readBody){
   if(!input||typeof input.title!=='string'||!Number.isSafeInteger(input.shared)||input.shared<=0)return invalid();
   const payload={kind:'record',source:input.source,url:input.url,local_id:input.local_id??null,
     content_hash:input.content_hash??null,title:input.title.trim(),category_id:null,reading_status:'unread',
-    created_at:Math.min(input.shared,Date.now())};
+    created_at:Math.min(input.shared,started)};
   const record=await newLibraryRecord(id,payload);
   if(!record)return invalid();
   const {key}=record;
@@ -75,10 +77,11 @@ export async function mobileShare(request,env,user,settings,readBody){
   const staged=file?await stageMobilePdf(env,id,key,payload.title,file,version):null;
   if(staged instanceof Response)return staged;
   try{
-    const [state,write,after]=await publish(db,user,version,record,staged,payload.created_at,lookup);
+    const [state,write,after]=await publish(db,user,version,record,staged,payload.created_at,lookup,settingsVersion);
     const check=state.results[0];
     if(!check.live)return unavailable();
-    if(write.meta.changes===1)return json({status:'added',source:payload.source,key});
+    // D1 may also count writes made by export and shelf triggers.
+    if(write.results[0]?.record_key===key)return json({status:'added',source:payload.source,key});
     if(after.results[0]?.payload)return existing();
     if(!check.space)return error(409,'storage_quota_exceeded');
     if(!check.slot)return error(409,'record_quota_exceeded');
@@ -90,7 +93,7 @@ export async function mobileShare(request,env,user,settings,readBody){
   }
 }
 
-function publish(db,user,version,record,staged,created,lookup){
+function publish(db,user,version,record,staged,created,lookup,settingsVersion){
   const {id,device,accessHash}=user,{key,value}=record,now=Date.now(),mutation=crypto.randomUUID();
   const slot=record.quota(now);
   const space=staged?storageCapacity(id,now,staged.size,staged.object):{sql:'1',args:[]};
@@ -102,10 +105,10 @@ function publish(db,user,version,record,staged,created,lookup){
       AND (NOT EXISTS (SELECT 1 FROM orna_membership_cutover WHERE id=1)
         OR EXISTS (SELECT 1 FROM orna_memberships WHERE user_id=d.user_id))
       AND (${effectivePlanSql}) IN (${staged?"'pro'":"'pro','plus'"})
-      ${staged?`AND s.sync_local_pdfs=1 AND s.pdf_storage_provider='orna_cloud'
+      ${staged?`AND s.sync_local_pdfs=1 AND s.pdf_storage_provider='orna_cloud' AND s.updated_at=?
         AND EXISTS (SELECT 1 FROM orna_pdf_objects WHERE object_key=? AND user_id=? AND record_key=?
           AND committed=0 AND upload_closed=0 AND created_at>?)`:''})`;
-  const args=[id,device,mobileClient,accessHash,now,now,id,now,...(staged?[staged.object,id,key,now-3600000]:[])];
+  const args=[id,device,mobileClient,accessHash,now,now,id,now,...(staged?[settingsVersion,staged.object,id,key,now-3600000]:[])];
   // Publish catalog row and immutable pointer in one transaction. Neither a
   // failed R2 write nor a quota/device race can leave an empty book behind.
   return readingBatch(db,id,version,[
@@ -117,7 +120,7 @@ function publish(db,user,version,record,staged,created,lookup){
         revision=orna_library.revision+1,sequence=excluded.sequence,mutation_id=excluded.mutation_id,
         updated_at=excluded.updated_at,pdf_generation=excluded.pdf_generation,field_times=NULL
       WHERE orna_library.payload IS NULL AND orna_library.revision<9007199254740991
-        AND max(orna_library.updated_at,coalesce(json_extract(orna_library.field_times,'$.deleted_at'),0))<?`)
+        AND max(orna_library.updated_at,coalesce(json_extract(orna_library.field_times,'$.deleted_at'),0))<? RETURNING record_key`)
       .bind(id,key,value,mutation,now,mutation,id,...args,...slot.args,...space.args,created),
     lookup(),
     db.prepare(`UPDATE orna_library_state SET sequence=sequence+1 WHERE user_id=?

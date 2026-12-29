@@ -8,7 +8,7 @@ import {storageCapacity,reservePdfPart,reservedManifest} from './storage-quota.m
 import {createR2PdfProvider} from './r2-pdf-provider.mjs';
 import {digest,extensionSessionScope,extensionPrincipalByScope} from '../../shared/auth/extension.mjs';
 
-const LIMIT=32*1024*1024; // legacy clients only
+const LIMIT=32*1024*1024; // single-request uploads (legacy and mobile)
 const PART_SIZE=8*1024*1024, MAX_BYTES=1024**3, MAX_PARTS=MAX_BYTES/PART_SIZE;
 const STALE=60*60*1000;
 const encoder=new TextEncoder();

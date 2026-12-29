@@ -444,6 +444,23 @@ test('mobile Reader uses real verified login, restricted leases and the shared P
       assert.deepEqual(await accepted(await upload(fileData,{'X-Orna-Title':'Renamed'})),{...result,status:'existing'});
       assert.deepEqual((await lookup(result.key)).records,first.records);
       assert.equal((await count()).n,before.n+1);
+      // A second device wins the race while the first is still writing R2.
+      // The losing upload must leave neither another pointer nor a reservation.
+      const content='%PDF-1.7 two concurrent mobile uploads';
+      let winner;
+      env.ORNA_STORAGE={delete:bucket.delete.bind(bucket),put:async(...args)=>{
+        env.ORNA_STORAGE=bucket;
+        winner=await accepted(await upload(content));
+        return bucket.put(...args);
+      }};
+      try{
+        const other=await accepted(await upload(content));
+        assert.equal(winner.status,'added');
+        assert.deepEqual(other,{...winner,status:'existing'});
+      }finally{env.ORNA_STORAGE=bucket;}
+      const rows=await db.prepare('SELECT committed,size_bytes FROM orna_pdf_objects WHERE record_key=?').bind(winner.key).all();
+      assert.deepEqual(rows.results,[{committed:1,size_bytes:content.length}]);
+      assert.equal((await count()).n,before.n+2);
     });
     const refresh={refresh_token:user.refresh_token,next_refresh_token:randomToken(),next_access_token:randomToken()};
     const rotated=await accepted(await request('mobile/refresh',null,refresh));
