@@ -10,8 +10,8 @@ Reading-duration/open-count statistics remain local. Local PDF page progress use
 Metadata is stored as ordinary JSON in D1; SwordLab can read it. HTTPS protects
 transport. No application-layer encryption, recovery key, or new secret is
 required. A SHA-256 record identifier is for stable identity, not encryption.
-All routes authenticate the verified extension bearer and scope every statement
-to its user ID. No client-provided user ID is accepted. Responses are uncached.
+All routes authenticate a verified device bearer and scope every statement
+to its user ID. See [device permissions, shelf projection and add-only writes](orna-devices.md). No client-provided user ID is accepted. Responses are uncached.
 
 Existing Orna Cloud users previously opted into progress-only synchronization.
 Before the first full library sync, Phase 3 must show the expanded data scope

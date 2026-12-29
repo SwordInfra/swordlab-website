@@ -1,5 +1,7 @@
 # Orna PDF storage
 
+The [shared device contract](orna-devices.md) also supports creating a local record and its original in a single add-only PUT.
+
 The authenticated, consented catalog record and corresponding per-account storage preference authorize archive access: Store online PDFs for online sources, Sync local PDFs for local sources. Local catalog keys derive from account and stable local UUID, never the device path. Both sources use the same private storage API and usage accounting. All users share one private R2 bucket, `orna-storage` (binding `ORNA_STORAGE`). Keys use `<user-id>/<catalog-key>/<unique-generation>/<display-title>.pdf`; separators/control characters and overly long titles are sanitized. A stable catalog key prevents same-title collisions, and unique generations prevent concurrent copies from overwriting one another. D1 tracks the live object and an object journal. Rename copies bytes to the new title, commits the pointer using catalog revision and prior-pointer CAS, then deletes the superseded key. Interrupted copies and deletes are retried by the hourly garbage collector. Cloud Sync disable prevents issuing new URLs immediately but retains catalog pointers and files; pending uploads cannot commit while synchronization is disabled.
 
 ## Browser navigation

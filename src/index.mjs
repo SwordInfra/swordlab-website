@@ -1,6 +1,7 @@
 import {consoleAsset,builtConsole} from './products/orna/console-asset.mjs';
 import {openConsole,openPath} from './products/orna/console-open.mjs';
-import {mobilePrefix,mobileRequest} from './products/orna/mobile.mjs';
+import {passwordGrant} from './products/orna/password-grant.mjs';
+import {shelfAccess,listShelf,bindProgress,readMedia} from './products/orna/shelf.mjs';
 import {readingReset,readingAccess} from './products/orna/reading-reset.mjs';
 import {preparePdfProviderSelection} from './products/orna/pdf-provider-selection.mjs';
 import {storageAuthPath,storageAuthorizationRequest} from './products/orna/storage-auth-api.mjs';
@@ -32,7 +33,7 @@ import {annotationsRequest,annotationBytes} from './products/orna/annotations.mj
 import {checkoutEnabled,getEntitlements,getTrialStatus} from './products/orna/billing.mjs';
 import {cloudAccess} from './products/orna/cloud-retention.mjs';
 import { createAuth,readSession } from './shared/auth/auth.mjs';
-import { authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeExtension, upgradeDevice, refreshDevice, admitExtension } from './shared/auth/extension.mjs';
+import { nativeClient, authorizationFailure, issueCode, exchangeCode, extensionPrincipal, revokeDevice, upgradeDevice, refreshDevice, admitDevice } from './shared/auth/extension.mjs';
 import {deviceManagementAsset} from './products/orna/device-ui.mjs';
 import {deviceDescription,listOnlineSessions,removeOnlineSession} from './products/orna/online-leases.mjs';
 import {profilePatch,passwordPatch,PROFILE_BODY_LIMIT} from './shared/auth/profile.mjs';
@@ -256,10 +257,6 @@ async function handle(request,env,ctx,reader,bundle) {
   // Do not trust arbitrary Host headers for auth links. Preview requires an explicitly configured origin.
   if(origin!==(env.AUTH_ORIGIN||'https://swordlab.dev'))return error(403,'invalid_origin');
   if(path.startsWith(openPath))return openConsole(request,env,url,settingsView);
-  if(path.startsWith(mobilePrefix)){
-    try{return await mobileRequest(request,env,ctx,{readBody,bearer});}
-    catch(e){return syncFailure(e,'mobile_unavailable');}
-  }
   const consoleSession=()=>{
     if(request.method!=='GET')return createAuth(env,origin,ctx).api.getSession({headers:request.headers});
     const load=()=>readSession(env,origin,request);
@@ -376,28 +373,67 @@ async function handle(request,env,ctx,reader,bundle) {
     return await removeOnlineSession(env.AUTH_DB,user.id,input.device_id)?json({ok:true}):error(404,'not_found');
   }
   const description=deviceDescription(request.headers.get('user-agent')??'',request.headers.get('cf-connecting-ip'));
-  // Authenticate and atomically renew before any extension online service.
-  // Token issue/refresh/upgrade and logout have independent credential checks.
+  // Resolve permissions from the authenticated session, never a client/version header.
   const authOperation=['token','upgrade','refresh','logout'].some(op=>path==='/api/orna/v1/account/'+op);
   const pdfTicket=path.startsWith('/api/orna/v1/pdf/')&&path.endsWith('/content')&&!bearer(request);
-  let admitted=null;
+  const createOnly=request.headers.get('X-Orna-Create-Only')==='1';
+  const catalogWrite=path==='/api/orna/v1/library/push'&&request.method==='POST'||
+    /^\/api\/orna\/v1\/pdf\/[A-Za-z0-9_-]{43}$/.test(path)&&request.method==='PUT';
+  const mediaRead=/^\/api\/orna\/v1\/(?:pdf\/[A-Za-z0-9_-]{43}\/content|pdf-metadata\/[A-Za-z0-9_-]{43}\/cover)$/.test(path)
+    &&['GET','HEAD'].includes(request.method);
+  const readerOperation=catalogWrite||mediaRead||request.method==='POST'&&[
+    '/api/orna/v1/account/heartbeat','/api/orna/v1/library/list','/api/orna/v1/progress/push'
+  ].includes(path);
+  const foreignOrigin=request.headers.has('origin')&&request.headers.get('origin')!==origin;
+  let admitted=null,session=null,writeSession=null,shelf;
+  const accessShelf=()=>shelf??=shelfAccess(env,admitted.id,request);
   if(path.startsWith('/api/orna/v1/')&&!authOperation&&!pdfTicket){
-    admitted=await admitExtension(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID,Date.now(),description,productAccess);
-    if(admitted?.error)return extensionFailure(admitted);
-    if(!admitted)return error(401,'sign_in_required');
+    const auth=await admitDevice(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID,Date.now(),description,productAccess,readerOperation);
+    if(auth?.error)return extensionFailure(auth);
+    if(!auth)return error(401,'sign_in_required');
+    ({user:admitted,session}=auth);
+    if(session.restricted){
+      if(foreignOrigin)return error(403,'invalid_origin');
+      if(catalogWrite&&!createOnly)return error(403,'create_only_required');
+      if((catalogWrite||mediaRead||path.endsWith('/progress/push'))&&!request.headers.has('X-Orna-Reset-Version'))
+        return error(409,'reading_reset_required');
+      const grant=await accessShelf();
+      if(grant instanceof Response)return grant;
+    }
+    if(catalogWrite&&createOnly)writeSession=session;
   }
   if(path==='/api/orna/v1/account/heartbeat'&&request.method==='POST'){
-    const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
-    return user?json({enabled:true}):error(401,'sign_in_required');
+    let input={};
+    if(request.body)try{input=await readBody(request);}catch{return error(400,'invalid_request');}
+    if(input.view!=='shelf')return json({enabled:true});
+    const grant=await accessShelf();
+    return grant instanceof Response?grant:json({enabled:true,...grant});
   }
   if(path==='/api/orna/v1/account/token'&&request.method==='POST'){
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-    const token=await exchangeCode(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID,Date.now(),description,productAccess);return token?.error?extensionFailure(token):token?json(token):error(400,'invalid_grant');
+    if(input.grant_type==='password'){
+      if(foreignOrigin)return error(403,'invalid_origin');
+      return passwordGrant(env,ctx,request,input);
+    }
+    const token=await exchangeCode(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID,Date.now(),description,productAccess);
+    return token?.error?extensionFailure(token):token?json(token):error(400,'invalid_grant');
   }
   if(['upgrade','refresh'].some(op=>path==='/api/orna/v1/account/'+op)&&request.method==='POST'){
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
-    const token=path.endsWith('/upgrade')?await upgradeDevice(env.AUTH_DB,bearer(request),input,env.ORNA_CRX_EXTENSION_ID,Date.now(),description,productAccess):await refreshDevice(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID,Date.now(),description,productAccess);
-    return token?.error?extensionFailure(token):token?json(token):error(400,'invalid_grant');
+    const native=input.client_id===nativeClient;
+    if(native&&foreignOrigin)return error(403,'invalid_origin');
+    let grant;
+    const authorize=native?async id=>{
+      grant=await shelfAccess(env,id,request);
+      return !(grant instanceof Response);
+    }:productAccess;
+    const token=path.endsWith('/upgrade')
+      ?await upgradeDevice(env.AUTH_DB,bearer(request),input,env.ORNA_CRX_EXTENSION_ID,Date.now(),description,productAccess)
+      :await refreshDevice(env.AUTH_DB,input,env.ORNA_CRX_EXTENSION_ID,Date.now(),native?{ip:description?.ip}:description,authorize);
+    if(grant instanceof Response)return grant;
+    if(token?.error)return extensionFailure(token);
+    if(!token)return native?error(401,'sign_in_required'):error(400,'invalid_grant');
+    return json(grant?{...token,plan:grant.plan,reset_version:grant.reset_version}:token);
   }
   if(path==='/api/orna/v1/account/me'&&request.method==='GET'){
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);return user?json({user}):error(401,'sign_in_required');
@@ -614,13 +650,18 @@ async function handle(request,env,ctx,reader,bundle) {
     const user=await extensionPrincipal(env.AUTH_DB,bearer(request),env.ORNA_CRX_EXTENSION_ID);
     return user?settingsRequest(request,env,user.id,true):error(401,'sign_in_required');
   }
+  const withGeneration=async(key,cover,open)=>{
+    if(!mediaRead||!session||(!session.restricted&&!request.headers.has('X-Orna-Record-Created-At')))return open();
+    const grant=await accessShelf();
+    return grant instanceof Response?grant:readMedia(env.AUTH_DB,admitted.id,request,grant,key,cover,open);
+  };
   const metadataPath=/^\/api\/orna\/v1\/pdf-metadata\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(metadataPath){
     const user=admitted;
     const reset=await readingAccess(env.AUTH_DB,user.id,request,request.method==='POST');
     if(reset.error)return error(409,reset.error);
     try{if(user&&!await cloudRequestAllowed(env.AUTH_DB,user.id))return error(409,'sync_mode_inactive');
-      return await metadataRequest(env,request,user,metadataPath[1],metadataPath[2],reset.version);}catch(e){return syncFailure(e,'pdf_metadata_unavailable');}
+      return await withGeneration(metadataPath[1],true,()=>metadataRequest(env,request,user,metadataPath[1],metadataPath[2],reset.version));}catch(e){return syncFailure(e,'pdf_metadata_unavailable');}
   }
   const pdfPath=/^\/api\/orna\/v1\/pdf\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(pdfPath){
@@ -629,7 +670,7 @@ async function handle(request,env,ctx,reader,bundle) {
     const reset=user?await readingAccess(env.AUTH_DB,user.id,request,write):null;
     if(reset?.error)return error(409,reset.error);
     try{if(isExternalUploadOperation(pdfPath[2]))return await externalPdfUploadRequest(env,request,pdfPath[1],pdfPath[2],user,token,{resetVersion:reset?.version});
-      return await pdfRequest(env,request,pdfPath[1],pdfPath[2],user,token,reset?.version);}catch(e){return syncFailure(e,'pdf_storage_unavailable');}
+      return await withGeneration(pdfPath[1],false,()=>pdfRequest(env,request,pdfPath[1],pdfPath[2],user,token,reset?.version,writeSession));}catch(e){return syncFailure(e,'pdf_storage_unavailable');}
   }
   if(path.startsWith('/api/orna/v1/annotations/')){
     if(url.search)return error(400,'invalid_request');
@@ -656,7 +697,12 @@ async function handle(request,env,ctx,reader,bundle) {
     let input;try{input=await readBody(request,op==='push'?192*1024:16384);}catch{return error(400,'invalid_request');}
     try{
       if(!await cloudRequestAllowed(env.AUTH_DB,user.id))return error(409,'sync_mode_inactive');
-      const response=await libraryRequest(env.AUTH_DB,user.id,op,input,Date.now(),{resetVersion:reset.version});
+      if(op==='list'&&input.view==='shelf'){
+        const grant=await accessShelf();
+        return grant instanceof Response?grant:await listShelf(env.AUTH_DB,user.id,grant,input);
+      }
+      if(op==='list'&&session.restricted)return error(403,'shelf_view_required');
+      const response=await libraryRequest(env.AUTH_DB,user.id,op,input,Date.now(),{resetVersion:reset.version,writeSession});
       if(op==='push'&&response.ok&&env.ORNA_STORAGE){
         const {results}=await response.clone().json();
         await onPdfLibraryMutation(env.AUTH_DB,env.ORNA_STORAGE,user.id,results,reset.version).catch(()=>{});
@@ -683,11 +729,19 @@ async function handle(request,env,ctx,reader,bundle) {
     if(reset.error)return error(409,reset.error);
     let input;try{input=await readBody(request);}catch{return error(400,'invalid_request');}
     try{if(!await cloudRequestAllowed(env.AUTH_DB,user.id))return error(409,'sync_mode_inactive');
-      return await progressRequest(env.AUTH_DB,user.id,op,input,Date.now(),{resetVersion:reset.version});}catch(e){return syncFailure(e,'progress_unavailable');}
+      let binding=null;
+      if(op==='push'&&(session.restricted||Array.isArray(input.changes)&&input.changes.some(c=>c?.record_key!==undefined))){
+        const grant=await accessShelf();
+        if(grant instanceof Response)return grant;
+        binding=await bindProgress(env.AUTH_DB,user.id,grant,session,input);
+        if(binding instanceof Response)return binding;
+      }
+      return await progressRequest(env.AUTH_DB,user.id,op,input,Date.now(),{resetVersion:reset.version,reader:binding});}catch(e){return syncFailure(e,'progress_unavailable');}
   }
   if(path==='/api/orna/v1/account/logout'&&request.method==='POST'){
     let input;try{input=await readBody(request);}catch{if(!bearer(request))return error(400,'invalid_request');}
-    await revokeExtension(env.AUTH_DB,bearer(request),input,env.ORNA_CRX_EXTENSION_ID);return json({ok:true});
+    if(input?.client_id===nativeClient&&foreignOrigin)return error(403,'invalid_origin');
+    await revokeDevice(env.AUTH_DB,bearer(request),input,env.ORNA_CRX_EXTENSION_ID);return json({ok:true});
   }
   return error(404,'not_found');
 }

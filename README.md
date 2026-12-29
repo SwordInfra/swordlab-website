@@ -216,4 +216,4 @@ configure an R2 lifecycle expiration for orphaned CI objects.
 
 ## Orna on iPhone and iPad
 
-[Mobile reading API and rollout](docs/orna-mobile.md)
+[Shared device, shelf and reader contract](docs/orna-devices.md)
