@@ -51,6 +51,12 @@ export async function getConsoleSettings(db,userId,now=Date.now()){
   return {settings:settingsResponse(userId,row),billing};
 }
 export async function getSettings(db,userId){return settingsResponse(userId,await settingsStatement(db,userId).first());}
+// Compose a mode-only change without overwriting any PDF preferences.
+export function enableSyncStatement(db,userId,now,gate){
+  return db.prepare(`INSERT INTO orna_settings(user_id,sync_mode,updated_at) SELECT ?,?,? WHERE ${gate.sql}
+      ON CONFLICT(user_id) DO UPDATE SET sync_mode=excluded.sync_mode,updated_at=MAX(orna_settings.updated_at+1,excluded.updated_at)
+      WHERE orna_settings.sync_mode<>excluded.sync_mode`).bind(userId,'orna_cloud',now,...gate.args);
+}
 export async function setSettings(db,userId,input,now=Date.now(),proof=null){
   if(!validSettings(input))throw Error('Unsupported settings');
   const {sync_mode:mode,sync_local_pdfs:local,store_online_pdfs:online,online_pdf_preference:preference,pdf_storage_provider:pdfProvider}=input;
@@ -95,9 +101,7 @@ export async function setSettings(db,userId,input,now=Date.now(),proof=null){
 
   if(local===undefined){
     // Legacy mode-only requests must not overwrite the user's PDF preferences.
-    await db.prepare(`INSERT INTO orna_settings(user_id,sync_mode,updated_at) SELECT ?,?,? WHERE ${enableSql}
-      ON CONFLICT(user_id) DO UPDATE SET sync_mode=excluded.sync_mode,updated_at=MAX(orna_settings.updated_at+1,excluded.updated_at)
-      WHERE orna_settings.sync_mode<>excluded.sync_mode`).bind(userId,mode,now,...enableArgs).run();
+    await enableSyncStatement(db,userId,now,{sql:enableSql,args:enableArgs}).run();
   }else{
     await db.prepare(`INSERT INTO orna_settings(user_id,sync_mode,updated_at,sync_local_pdfs,store_online_pdfs,online_pdf_preference) SELECT ?,?,?,?,?,COALESCE(?,'source') WHERE ${enableSql}
       ON CONFLICT(user_id) DO UPDATE SET sync_mode=excluded.sync_mode,updated_at=MAX(orna_settings.updated_at+1,excluded.updated_at),
