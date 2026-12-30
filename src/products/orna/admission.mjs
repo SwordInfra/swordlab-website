@@ -2,6 +2,7 @@ import {digest,randomToken} from '../../shared/auth/extension.mjs';
 import {sendAccountEmail} from '../../shared/auth/email.mjs';
 import {normalizeWaitlistEmail,validWaitlistEmail,allowWaitlistRequest} from './waitlist-rate.mjs';
 import {ornaMembershipCutover} from './membership.mjs';
+import {readingBatch} from './reading-reset.mjs';
 
 const WEEK=604800000,LEASE=300000;
 export const admissionBase='/api/products/orna/admission/v1';
@@ -106,12 +107,12 @@ export async function getOrnaAdmission(db,userId,mode,now=Date.now()){
   return row?{mode,status:row.status,membership:row.source?{activated_at:row.activated_at,source:row.source}:null,
     expires_at:row.status==='approved'&&mode==='waitlist'?row.expires_at:null}:null;
 }
-export async function activateOrnaAdmission(db,userId,mode,token,now=Date.now()){
+export async function activateOrnaAdmission(db,userId,mode,token,now=Date.now(),resetVersion){
   if(!['waitlist','open'].includes(mode)||!Number.isSafeInteger(now)||now<0||now>Number.MAX_SAFE_INTEGER-WEEK)throw Error('invalid_activation');
   // The verified account email itself is proof of identity for console
   // activation. A supplied link must additionally match its current digest.
   const hash=token===undefined?null:validToken(token)?await digest(token):'invalid';
-  const [,result]=await db.batch([
+  const statements=[
     db.prepare(`INSERT INTO orna_memberships(user_id,activated_at,source)
       SELECT u.id,?,'activation' FROM user u WHERE u.id=? AND u.emailVerified=1
       AND EXISTS(SELECT 1 FROM orna_membership_cutover WHERE id=1 AND cutover_at<=?)
@@ -120,7 +121,8 @@ export async function activateOrnaAdmission(db,userId,mode,token,now=Date.now())
       ON CONFLICT(user_id) DO NOTHING`).bind(now,userId,now,mode,now,hash,hash),
     db.prepare(`SELECT m.activated_at,m.source FROM orna_memberships m JOIN user u ON u.id=m.user_id
       WHERE u.id=? AND u.emailVerified=1`).bind(userId)
-  ]);
+  ];
+  const [,result]=await (resetVersion===undefined?db.batch(statements):readingBatch(db,userId,resetVersion,statements));
   const membership=result.results[0];
   return membership?{mode,status:'activated',membership,expires_at:null}:null;
 }

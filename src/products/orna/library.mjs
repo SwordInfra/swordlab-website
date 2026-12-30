@@ -183,6 +183,12 @@ function accessError(mode,state){
   if(!state)return error(403,'library_consent_required');
   return null;
 }
+export function libraryConsentStatement(db,userId,now,gate){
+  return db.prepare(`INSERT INTO orna_library_state(user_id,consent_version,consented_at)
+    SELECT ?,1,? WHERE EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
+    AND (${gate.sql})
+    ON CONFLICT(user_id) DO NOTHING`).bind(userId,now,userId,...gate.args);
+}
 export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVersion=0,writeSession=null,staged=null,reader=null}={}){
   const gate=cloudAccessCondition(userId,now);
   const checks=[];
@@ -205,10 +211,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVers
   if(op==='consent'){
     const [mode,_,stateResult]=await readingBatch(db,userId,resetVersion,[
       modeStatement(db,userId,now),
-      db.prepare(`INSERT INTO orna_library_state(user_id,consent_version,consented_at)
-        SELECT ?,1,? WHERE EXISTS (SELECT 1 FROM orna_settings WHERE user_id=? AND sync_mode='orna_cloud')
-        AND (${gate.sql})
-        ON CONFLICT(user_id) DO NOTHING`).bind(userId,now,userId,...gate.args),
+      libraryConsentStatement(db,userId,now,gate),
       stateStatement(db,userId)
     ]);
     return accessError(mode,stateResult.results[0])||json({version:1});

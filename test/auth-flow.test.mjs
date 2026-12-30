@@ -45,6 +45,13 @@ test('D1 auth: register, verify, welcome, sign in, PKCE exchange, replay and log
     assert.equal(messages.length,0);
     assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM user').first()).count,0);
     const send=env.EMAIL.send;
+    delete env.EMAIL.send;
+    const unavailable=await request('/api/auth/sign-up/email',{name:'Reader',...credentials,turnstileToken:'valid'});
+    assert.equal(unavailable.status,503);
+    assert.equal((await unavailable.json()).error,'registration_unavailable');
+    assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM user').first()).count,0);
+    const noSender=await request('/api/auth/send-verification-email',{email:credentials.email});
+    assert.equal((await noSender.json()).error,'email_unavailable');
     env.EMAIL.send=async()=>{throw Object.assign(new Error('private recipient or verification URL'),{code:'EMAIL_TEMPORARY_FAILURE'});};
     const registration=await request('/api/auth/sign-up/email',{name:'Reader',...credentials,turnstileToken:'valid'});
     assert.equal(registration.status,503,await registration.clone().text());

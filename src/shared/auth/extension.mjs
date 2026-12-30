@@ -61,13 +61,18 @@ export async function exchangeCode(db, input, officialId, now=Date.now(),descrip
   return issueDevice(db,{...session,id:row.session_id},input.client_id,now,description);
 }
 export async function issueDevice(db,session,clientId,now,description){
+  const device=await prepareDevice(db,session,clientId,now,description);
+  return device.response(await device.statement.first());
+}
+// Compose device creation with another authorized write in a single D1 batch.
+export async function prepareDevice(db,session,clientId,now,description,gate={sql:'1',args:[]}){
   const token=randomToken(),refresh=randomToken(),deviceId=crypto.randomUUID(),accessExpiry=now+ACCESS_TTL;
   const capacity=leaseCapacity(session.userId,now);
-  const created=await db.prepare(`INSERT INTO orna_device_session(id,user_id,client_id,refresh_hash,access_hash,access_expires_at,created_at,lease_expires_at,last_active_at,browser,platform,last_ip)
+  const statement=db.prepare(`INSERT INTO orna_device_session(id,user_id,client_id,refresh_hash,access_hash,access_expires_at,created_at,lease_expires_at,last_active_at,browser,platform,last_ip)
     SELECT ?,s.userId,?,?,?,?,?,?,?,?,?,? FROM session s JOIN user u ON u.id=s.userId
-    WHERE s.id=? AND s.expiresAt=? AND u.emailVerified=1 AND ${capacity.sql} RETURNING id,user_id,access_expires_at`)
-    .bind(deviceId,clientId,await digest(refresh),await digest(token),accessExpiry,now,now+LEASE_TTL,now,description?.browser??null,description?.platform??null,description?.ip??null,session.id,session.expiresAt,...capacity.args).first();
-  return created?deviceResponse({...created,name:session.name,email:session.email},token,refresh):leaseDenied;
+    WHERE s.id=? AND s.expiresAt=? AND u.emailVerified=1 AND ${capacity.sql} AND (${gate.sql}) RETURNING id,user_id,access_expires_at`)
+    .bind(deviceId,clientId,await digest(refresh),await digest(token),accessExpiry,now,now+LEASE_TTL,now,description?.browser??null,description?.platform??null,description?.ip??null,session.id,session.expiresAt,...capacity.args,...gate.args);
+  return {id:deviceId,statement,response:created=>created?deviceResponse({...created,name:session.name,email:session.email},token,refresh):leaseDenied};
 }
 // Upgrade only a live legacy credential. An exact persisted client proposal
 // may be replayed after a lost response; a different proposal cannot attach.

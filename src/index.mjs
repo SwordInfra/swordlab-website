@@ -325,7 +325,9 @@ async function handle(request,env,ctx,reader,bundle) {
       return auth.handler(new Request(request.url,{method:'POST',headers,body:JSON.stringify(patch)}));
     }
     if(['sign-up/email','send-verification-email','request-password-reset'].includes(endpoint)){
-      if(!env.EMAIL?.send)return error(503,'email_unavailable');
+      // Only a failed delivery after sign-up can send a new user to Resend.
+      const unavailable=endpoint==='sign-up/email'?'registration_unavailable':'email_unavailable';
+      if(!env.EMAIL?.send)return error(503,unavailable);
       let body;try{body=await readBody(request);}catch{return error(400,'invalid_request');}
       if(typeof body.email!=='string'||body.email.length>254)return error(400,'invalid_request');
       const verificationCallback=body.productIntent==='orna_activation'?'/account/?verified=1&product=orna&view=activation'+(body.invited===true?'&invited=1':''):body.productIntent==='orna_install'?'/account/?verified=1&product=orna&view=install':'/account/?verified=1';
@@ -343,7 +345,8 @@ async function handle(request,env,ctx,reader,bundle) {
       let emailFailed=false;
       const result=await createAuth(env,origin,ctx,()=>{emailFailed=true;}).handler(new Request(request.url,{method:'POST',headers,body:JSON.stringify(body)}));
       if(result.status===429)return result;
-      if(emailFailed||result.status>=500)return error(503,'email_unavailable');
+      if(emailFailed)return error(503,'email_unavailable');
+      if(result.status>=500)return error(503,unavailable);
       if(endpoint==='sign-up/email'&&!result.ok)return result;
       return json({status:'check_email'});
     }

@@ -17,24 +17,30 @@ const hintLimit=8;
 // Check live access on each operation. The effective plan includes active
 // subscriptions, trials and grants. Disabled sync must not look like an empty shelf.
 export async function shelfAccess(env,id,request){
+  const state=await shelfRequirements(env,id,request);
+  return state instanceof Response?state:state.required?error(state.required.status,state.required.code):state.access;
+}
+export async function shelfRequirements(env,id,request){
   if(!await ornaProductAccessAllowed(env,id))return error(403,'orna_activation_required');
   const db=env.AUTH_DB;
   const reset=await readingAccess(db,id,request,false);
   if(reset.error)return error(409,reset.error);
-  const row=await db.prepare(`SELECT (${effectivePlanSql}) AS plan,s.sync_mode,s.store_online_pdfs,
+  const row=await db.prepare(`SELECT (${effectivePlanSql}) AS plan,s.updated_at AS settings_updated_at,s.sync_mode,s.store_online_pdfs,
     s.sync_local_pdfs,s.online_pdf_preference,c.* FROM user u
     LEFT JOIN orna_settings s ON s.user_id=u.id
     LEFT JOIN orna_library_state c ON c.user_id=u.id WHERE u.id=? AND u.emailVerified=1`)
     .bind(id,Date.now(),id).first();
   if(!row)return denied();
   if(!['plus','pro'].includes(row.plan))return error(403,'cloud_sync_not_entitled');
-  if(row.sync_mode!=='orna_cloud')return error(409,'sync_mode_inactive');
-  if(row.consent_version!==1)return error(403,'library_consent_required');
+  const state={plan:row.plan,reset_version:reset.version,settings_updated_at:row.settings_updated_at??0};
+  if(row.sync_mode!=='orna_cloud')return {...state,required:{status:409,code:'sync_mode_inactive'}};
+  if(row.consent_version!==1)return {...state,required:{status:403,code:'library_consent_required'}};
   // A staged D1 rollout may not have a committed revision counter yet.
   // Never synthesize a checkpoint from export activity or the catalog cursor.
-  return {catalog_cursor:row.sequence,shelf_version:row.shelf_revision??null,shelf_scope:'library-web',
+  const access={catalog_cursor:row.sequence,shelf_version:row.shelf_revision??null,shelf_scope:'library-web',
     plan:row.plan,reset_version:reset.version,sync_local_pdfs:row.plan==='pro'&&row.sync_local_pdfs===1,
     store_online_pdfs:row.store_online_pdfs===1,online_pdf_preference:row.online_pdf_preference};
+  return {...state,access};
 }
 
 // Progress and catalog keys have distinct account-scoped identities.
