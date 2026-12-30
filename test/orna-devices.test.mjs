@@ -135,6 +135,8 @@ test('device grants share the catalog, files and progress with scoped permission
       const observe=(c,token=access,h=headers)=>request('library/push',token,{changes:[c]},h);
       const apply=async(...args)=>(await accepted(await observe(...args))).results[0];
       const first=read(140,false);
+      await reason(await observe(first,desktop,{'X-Orna-Reset-Version':'0'}),'invalid_request');
+      await reason(await observe({...changes[1],payload,key}),'create_only_required');
       for(const c of [{...first,payload},{...first,field_times:{}},{...first,mark_reading:1},
         {...first,mutation_id:'oops'},read(99),read(200.5)])await reason(await observe(c),'invalid_request');
       await reason(await observe(first,access,{'X-Orna-Record-Created-At':'100'}),'reading_reset_required');

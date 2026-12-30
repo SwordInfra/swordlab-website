@@ -377,7 +377,7 @@ async function handle(request,env,ctx,reader,bundle) {
   const authOperation=['token','upgrade','refresh','logout'].some(op=>path==='/api/orna/v1/account/'+op);
   const pdfTicket=path.startsWith('/api/orna/v1/pdf/')&&path.endsWith('/content')&&!bearer(request);
   const createOnly=request.headers.get('X-Orna-Create-Only')==='1';
-  const observation=path==='/api/orna/v1/library/push'&&!createOnly&&request.headers.has('X-Orna-Record-Created-At');
+  const boundCatalog=path==='/api/orna/v1/library/push'&&request.headers.has('X-Orna-Record-Created-At');
   const catalogWrite=path==='/api/orna/v1/library/push'&&request.method==='POST'||
     /^\/api\/orna\/v1\/pdf\/[A-Za-z0-9_-]{43}$/.test(path)&&request.method==='PUT';
   const mediaRead=/^\/api\/orna\/v1\/(?:pdf\/[A-Za-z0-9_-]{43}\/content|pdf-metadata\/[A-Za-z0-9_-]{43}\/cover)$/.test(path)
@@ -394,7 +394,7 @@ async function handle(request,env,ctx,reader,bundle) {
     const authorize=async(id,restricted)=>{
       if(!restricted)return productAccess(id);
       if(foreignOrigin)return error(403,'invalid_origin');
-      if(catalogWrite&&!createOnly&&!observation)return error(403,'create_only_required');
+      if(catalogWrite&&!createOnly&&!boundCatalog)return error(403,'create_only_required');
       if((catalogWrite||mediaRead||path.endsWith('/progress/push')||path.endsWith('/reading-activity/sync'))&&
         !request.headers.has('X-Orna-Reset-Version'))
         return error(409,'reading_reset_required');
@@ -709,11 +709,15 @@ async function handle(request,env,ctx,reader,bundle) {
         return grant instanceof Response?grant:await listShelf(env.AUTH_DB,user.id,grant,input);
       }
       if(op==='list'&&session.restricted)return error(403,'shelf_view_required');
-      if(observation){
+      // Full sync can carry the same generation header. Only the change
+      // shape selects a sparse observation. No reader gets general writes.
+      if(op==='push'&&!createOnly&&Object.hasOwn(input.changes?.[0]??{},'mark_reading')){
+        if(!boundCatalog)return error(400,'invalid_request');
         const grant=await accessShelf();
         return grant instanceof Response?grant:await observeReading(env.AUTH_DB,user.id,grant,session,input,
           request.headers.get('X-Orna-Record-Created-At'));
       }
+      if(op==='push'&&session.restricted&&!createOnly)return error(403,'create_only_required');
       const response=await libraryRequest(env.AUTH_DB,user.id,op,input,Date.now(),{resetVersion:reset.version,writeSession});
       if(op==='push'&&response.ok&&env.ORNA_STORAGE){
         const {results}=await response.clone().json();
