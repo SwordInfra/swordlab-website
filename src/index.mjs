@@ -711,13 +711,18 @@ async function handle(request,env,ctx,reader,bundle) {
       if(op==='list'&&session.restricted)return error(403,'shelf_view_required');
       // Full sync can carry the same generation header. Only the change
       // shape selects a sparse observation. No reader gets general writes.
-      if(op==='push'&&!createOnly&&Object.hasOwn(input.changes?.[0]??{},'mark_reading')){
-        if(!boundCatalog)return error(400,'invalid_request');
-        const grant=await accessShelf();
-        return grant instanceof Response?grant:await observeReading(env.AUTH_DB,user.id,grant,session,input,
-          request.headers.get('X-Orna-Record-Created-At'));
+      if(op==='push'&&!createOnly){
+        const change=input.changes?.[0]??{};
+        if(Object.hasOwn(change,'reading_started_at')||
+          Object.hasOwn(change,'last_read_at')&&!Object.hasOwn(change,'payload')){
+          if(!boundCatalog)return error(400,'invalid_request');
+          if(!request.headers.has('X-Orna-Reset-Version'))return error(409,'reading_reset_required');
+          const grant=await accessShelf();
+          return grant instanceof Response?grant:await observeReading(env.AUTH_DB,user.id,grant,session,input,
+            request.headers.get('X-Orna-Record-Created-At'));
+        }
+        if(session.restricted)return error(403,'create_only_required');
       }
-      if(op==='push'&&session.restricted&&!createOnly)return error(403,'create_only_required');
       const response=await libraryRequest(env.AUTH_DB,user.id,op,input,Date.now(),{resetVersion:reset.version,writeSession});
       if(op==='push'&&response.ok&&env.ORNA_STORAGE){
         const {results}=await response.clone().json();

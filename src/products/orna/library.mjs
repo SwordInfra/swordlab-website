@@ -71,8 +71,10 @@ const changeFields=['key','payload','base_revision','mutation_id'];
 export function readingChange(body){
   if(!exact(body,['changes'])||!Array.isArray(body.changes)||body.changes.length!==1)return null;
   const c=body.changes[0];
-  return exact(c,['key','mutation_id','last_read_at','mark_reading'])&&validKey(c.key)&&validUUID(c.mutation_id)&&
-    validCounter(c.last_read_at)&&c.last_read_at>0&&typeof c.mark_reading==='boolean'?c:null;
+  if(!exact(c,['key','mutation_id','last_read_at','reading_started_at'])||!validKey(c.key)||!validUUID(c.mutation_id)||
+    !validCounter(c.last_read_at)||!c.last_read_at)return null;
+  const start=c.reading_started_at;
+  return start===null||validCounter(start)&&start>0&&start<=c.last_read_at?c:null;
 }
 async function validChange(userId,c){
   const keys=[...changeFields];

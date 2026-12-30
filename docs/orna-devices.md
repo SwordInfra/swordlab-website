@@ -28,9 +28,11 @@ Send X-Orna-Reset-Version when writing or reading media. Bind media to X-Orna-Re
 
 ## Recording a reading session
 
-Either grant can submit a sparse PDF observation to `library/push` even when the page has not changed. Include `X-Orna-Reset-Version` and `X-Orna-Record-Created-At` for the observed edition. Omit `X-Orna-Create-Only`. Send exactly one change containing `key`, a lowercase UUID v4 `mutation_id`, epoch milliseconds `last_read_at` and a boolean `mark_reading`. Keep the mutation and event time stable on retries.
+Either grant can submit a sparse PDF observation to `library/push` even when the page has not changed. Include `X-Orna-Reset-Version` and `X-Orna-Record-Created-At` for the observed edition. Omit `X-Orna-Create-Only`. Send exactly one change containing `key`, a lowercase UUID v4 `mutation_id`, `last_read_at` and `reading_started_at`. Times are positive integer epoch milliseconds. Keep the mutation and event times stable on retries.
 
-The shared catalog CAS preserves the latest read time and only promotes unread to reading when requested and newer than the current status clock. A finished record stays finished. Each applied result includes `key`, `status`, `last_read_at`, `reading_status` and `reading_status_at` after merging. A stale edition returns `record_unavailable`. This operation leaves the page and its revision untouched.
+Always send `reading_started_at`. Use explicit null until the first qualifying forward page turn or 30 seconds of active reading. Then keep that first event time for the rest of the session, including later samples and coalesced offline uploads. A non-null start must be at or after the edition's creation and at or before `last_read_at`.
+
+The shared catalog CAS preserves the latest read time. It promotes unread to reading only if `reading_started_at` is strictly newer than the status clock, using that first event as the new clock. A manual reset at second 35 therefore wins over a start at second 30 even when the latest sample is at second 45. A finished record stays finished. Each applied result includes `key`, `status`, `last_read_at`, `reading_status` and `reading_status_at` after merging. A stale edition returns `record_unavailable`. This operation leaves the page and its revision untouched.
 
 Both grants use `reading-activity/sync` with the account reset header. Send `date` (YYYY-MM-DD) to read summaries and the activity `reset_version`. To submit measured seconds include that version, a fresh `mutation_id` and `deltas` with up to 31 distinct date/seconds pairs. Retry the identical batch until the response acknowledges its mutation ID in `ack`. Discard pending seconds on an activity reset and reload the totals.
 

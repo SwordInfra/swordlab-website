@@ -153,15 +153,18 @@ export async function observeReading(db,id,settings,session,input,created){
     const failure=checkOriginal(settings,entry);
     if(failure)return failure;
     const {row,payload}=entry;
-    if(c.last_read_at<payload.created_at)return invalid();
+    if((c.reading_started_at??c.last_read_at)<payload.created_at)return invalid();
     let {fields,last_read_at=0}=unpackTimes(row);
     const result=()=>json({results:[{key:c.key,status:'applied',...readingFields(payload,{last_read_at,fields})}]});
-    const promote=c.mark_reading&&payload.reading_status==='unread'&&c.last_read_at>(fields?.reading_status??0);
+    // A later sample or retry from the same session must not undo an
+    // explicit reset that happened after the original qualifying event.
+    const promote=payload.reading_status==='unread'&&c.reading_started_at!==null&&
+      c.reading_started_at>(fields?.reading_status??0);
     if(!promote&&c.last_read_at<=last_read_at)return result();
     if(row.mutation_id===c.mutation_id)return invalid();
     if(promote){
       payload.reading_status='reading';
-      fields={...fields,reading_status:c.last_read_at};
+      fields={...fields,reading_status:c.reading_started_at};
     }
     last_read_at=Math.max(last_read_at,c.last_read_at);
     const change={key:c.key,mutation_id:c.mutation_id,payload,base_revision:row.revision,last_read_at,
