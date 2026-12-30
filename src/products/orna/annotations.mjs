@@ -1,5 +1,6 @@
 import {readingBatch,readingSnapshot} from './reading-reset.mjs';
 import {cloudAccessCondition} from './cloud-retention.mjs';
+import {readingGuard} from './reading-guard.mjs';
 import {modeStatement} from './settings.mjs';
 
 export const annotationBytes=32*1024;
@@ -38,8 +39,9 @@ function validate(body){
 const live=`user_id=? AND record_key=? AND json_extract(payload,'$.kind')='record'
   AND json_extract(payload,'$.source') IN ('online_pdf','local_pdf')`;
 
-export async function annotationsRequest(db,userId,key,createdAt,body,resetVersion){
+export async function annotationsRequest(db,userId,key,createdAt,body,resetVersion,reader=null){
   const write=body!==undefined;
+  if(reader&&write)return error(403,'read_only');
   if(!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(key))return invalid();
   if((createdAt!==null||write)&&(!Number.isSafeInteger(Number(createdAt))||Number(createdAt)<0||
     String(Number(createdAt))!==createdAt))return invalid();
@@ -61,8 +63,9 @@ export async function annotationsRequest(db,userId,key,createdAt,body,resetVersi
       AND (${gate.sql}) RETURNING 1 AS applied`).bind(next,userId,key,Number(createdAt),body.version,body.fingerprint.toLowerCase(),userId,...gate.args));
   }
   // Read back in the same transaction, including the winner on a CAS miss.
+  const guard=readingGuard(userId,reader,now);
   statements.push(db.prepare(`SELECT annotations,json_extract(payload,'$.created_at') AS created_at
-    FROM orna_library WHERE ${live}`).bind(userId,key));
+    FROM orna_library WHERE ${live} AND (${guard.sql})`).bind(userId,key,...guard.args));
   const results=await (write?readingBatch:readingSnapshot)(db,userId,resetVersion,statements);
   if(results[0].results[0]?.sync_mode!=='orna_cloud')return error(409,'sync_mode_inactive');
   const row=results.at(-1).results[0];
