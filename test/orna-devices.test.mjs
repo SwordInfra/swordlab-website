@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
+import {translationConfigRequest} from '../src/products/orna/translation-config.mjs';
 import worker from '../src/index.mjs';
 import {hashPassword} from 'better-auth/crypto';
 import {randomToken} from '../src/shared/auth/extension.mjs';
@@ -17,7 +18,7 @@ test('device grants share the catalog, files and progress with scoped permission
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("ok")}}',d1Databases:{AUTH_DB:'test'},r2Buckets:['ORNA_STORAGE'],compatibilityDate:'2026-10-26'}));
   try{
     const db=await mf.getD1Database('AUTH_DB'),bucket=await mf.getR2Bucket('ORNA_STORAGE');
-    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0043_orna_reader_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0045_orna_pdf_provider_settings','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0021_orna_cloud_retention','0034_orna_cloud_datasets','0035_orna_retention_deadline','0023_orna_paddle_live_management','0025_orna_admin_grants','0028_orna_pdf_upload_reservations','0029_orna_online_leases','0042_orna_cloud_reset','0052_orna_account_reading_reset','0031_orna_automatic_trial','0039_orna_memberships','0041_orna_cloud_export','0050_orna_reading_activity','0054_orna_pdf_annotations'])await migrate(db,name);
+    for(const name of ['0001_auth','0002_extension','0003_orna_progress','0004_orna_settings','0005_orna_library','0006_orna_pdf_storage','0007_orna_online_pdf_preference','0043_orna_reader_preference','0008_orna_pdf_objects','0009_orna_pdf_generation','0010_orna_pdf_storage_usage','0045_orna_pdf_provider_settings','0011_orna_pdf_metadata','0012_orna_device_sessions','0013_orna_billing','0014_orna_payment_reconciliation','0017_orna_progress_operation_time','0019_orna_library_field_times','0021_orna_cloud_retention','0034_orna_cloud_datasets','0035_orna_retention_deadline','0023_orna_paddle_live_management','0025_orna_admin_grants','0028_orna_pdf_upload_reservations','0029_orna_online_leases','0042_orna_cloud_reset','0052_orna_account_reading_reset','0031_orna_automatic_trial','0039_orna_memberships','0041_orna_cloud_export','0050_orna_reading_activity','0051_orna_translation_config','0054_orna_pdf_annotations'])await migrate(db,name);
     const env={AUTH_DB:db,ORNA_CRX_EXTENSION_ID:'a'.repeat(32),ORNA_STORAGE:bucket,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()};
     const now=Date.now(),iso=new Date(now).toISOString(),password=crypto.randomUUID(),email='reader@example.com';
     const run=(sql,...args)=>db.prepare(sql).bind(...args).run();
@@ -123,6 +124,27 @@ test('device grants share the catalog, files and progress with scoped permission
       await reason(await request('annotations/'+changes[2].key,access,null,headers),'record_unavailable');
       assert.equal((await request(path,access,{...written,items:[]},headers,'PUT')).status,401);
       assert.deepEqual(await accepted(await read(headers,desktop)),written);
+    });
+    await t.test('reader grants retrieve only their own translation config over the shared GET',async()=>{
+      const path='translation/config',reset={'X-Orna-Reset-Version':'0'};
+      const get=(h=reset)=>request(path,access,null,h);
+      await reason(await get({}),'reading_reset_required');
+      await reason(await get({'X-Orna-Reset-Version':'9'}),'reading_reset_required');
+      await reason(await get({...reset,origin:'https://evil.test'}),'invalid_origin');
+      await reason(await request(path+'?user=b',access,null,reset),'invalid_request');
+      for(const verb of ['POST','DELETE'])assert.equal((await request(path,access,null,reset,verb)).status,401);
+      assert.deepEqual(await accepted(await get()),{configured:false});
+      env.ORNA_TRANSLATION_KEYRING=JSON.stringify({v1:Buffer.alloc(32,1).toString('base64url')});
+      env.ORNA_TRANSLATION_KEY_VERSION='v1';
+      const body={api_key:'sk-'+crypto.randomUUID(),model:'deepseek-flash'};
+      await accepted(await translationConfigRequest({db,env,userId:'a',method:'POST',body}));
+      const response=await get();
+      assert.equal(response.headers.get('cache-control'),'no-store');
+      assert.deepEqual(await accepted(response),{configured:true,...body});
+      assert.deepEqual(await accepted(await request(path,desktop)),{configured:true,...body});
+      await accepted(await translationConfigRequest({db,env,userId:'a',method:'DELETE'}));
+      delete env.ORNA_TRANSLATION_KEYRING;
+      delete env.ORNA_TRANSLATION_KEY_VERSION;
     });
     const lookup=async key=>accepted(await list({key}));
     assert.deepEqual((await lookup(key)).records.map(r=>r.key),[key]);
@@ -436,6 +458,8 @@ test('device grants share the catalog, files and progress with scoped permission
     await run("UPDATE orna_subscriptions SET status='canceled'");
     await run('UPDATE orna_device_session SET lease_expires_at=1 WHERE id=?',user.device_id);
     await reason(await heartbeat(),'cloud_sync_not_entitled');
+    await reason(await request('translation/config',access,null,headers),'cloud_sync_not_entitled');
+    await reason(await request('annotations/'+key,access,null,headers),'cloud_sync_not_entitled');
     const lease=await db.prepare('SELECT lease_expires_at AS expiry FROM orna_device_session WHERE id=?').bind(user.device_id).first();
     assert.equal(lease.expiry,1,'an ineligible reader must not renew a device slot');
     await run("UPDATE orna_subscriptions SET status='active',plan='pro'");
