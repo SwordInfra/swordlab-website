@@ -1,4 +1,5 @@
 import {readingBatch,readingSnapshot} from './reading-reset.mjs';
+import {readingGuard} from './reading-guard.mjs';
 import {cloudAccessCondition} from './cloud-retention.mjs';
 import {publicMetadata} from './pdf-metadata.mjs';
 import {modeStatement} from './settings.mjs';
@@ -62,11 +63,17 @@ const mutationTimes=c=>serializeTimes(c.payload===null&&c.deleted_at!==undefined
 const storedTimes=c=>c.last_read_at===undefined?mutationTimes(c):JSON.stringify({
   last_read_at:c.last_read_at,submitted_read_at:c.last_read_at,fields:c.field_times??null
 });
-function unpackTimes(row){
+export function unpackTimes(row){
   const stored=JSON.parse(row.field_times);
   return stored?.last_read_at?stored:{fields:stored};
 }
 const changeFields=['key','payload','base_revision','mutation_id'];
+export function readingChange(body){
+  if(!exact(body,['changes'])||!Array.isArray(body.changes)||body.changes.length!==1)return null;
+  const c=body.changes[0];
+  return exact(c,['key','mutation_id','last_read_at','mark_reading'])&&validKey(c.key)&&validUUID(c.mutation_id)&&
+    validCounter(c.last_read_at)&&c.last_read_at>0&&typeof c.mark_reading==='boolean'?c:null;
+}
 async function validChange(userId,c){
   const keys=[...changeFields];
   if(c?.last_read_at!==undefined){
@@ -96,7 +103,7 @@ export function catalogStatement(db,id,{after=0,key=null,ceiling=null,shelf=fals
   const extra=shelf?",(SELECT object_id FROM orna_pdf_locations p WHERE p.user_id=orna_library.user_id AND p.record_key=orna_library.record_key AND provider='orna_cloud') AS object_id":"";
   return db.prepare(`SELECT ${columns}${metadataColumns}${extra} FROM orna_library WHERE user_id=?
     AND ${key?'record_key=?':'sequence>?'} ${ceiling!==null?'AND sequence<=?':''}
-    ${shelf&&ceiling===null?"AND json_extract(payload,'$.source') IN ('online_pdf','local_pdf','web')":''}
+    ${shelf&&ceiling===null?(key?"AND json_extract(payload,'$.source') IN ('online_pdf','local_pdf','web')":"AND payload IS NOT NULL"):''}
     ORDER BY sequence LIMIT ?`).bind(id,key??after,...(ceiling!==null?[ceiling]:[]),limit+1);
 }
 // Only a new or resurrected active record consumes a Plus record slot.
@@ -174,12 +181,12 @@ function accessError(mode,state){
   if(!state)return error(403,'library_consent_required');
   return null;
 }
-export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVersion=0,writeSession=null,staged=null}={}){
+export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVersion=0,writeSession=null,staged=null,reader=null}={}){
   const gate=cloudAccessCondition(userId,now);
   const checks=[];
-  if(writeSession){
-    if(op!=='push'||!await prepareCreate(userId,body,now,staged))return error(400,'invalid_request');
-    const live=creationGuard(userId,writeSession,now,staged);
+  if(writeSession||reader){
+    if(writeSession&&(op!=='push'||!await prepareCreate(userId,body,now,staged)))return error(400,'invalid_request');
+    const live=reader?readingGuard(userId,reader,now):creationGuard(userId,writeSession,now,staged);
     const space=staged?.space??{sql:'1',args:[]};
     checks.push(db.prepare(`SELECT (${live.sql}) AS live,(${space.sql}) AS space`).bind(...live.args,...space.args));
     gate.sql+=` AND (${live.sql}) AND (${space.sql})`;
@@ -273,6 +280,7 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVers
   ]);
   const failure=accessError(mode,stateResult.results[0]);
   if(failure)return failure;
+  if(reader&&!results.shift().results[0]?.live)return error(409,'record_unavailable');
   if(writeSession){
     const {live,space}=results.shift().results[0],row=results[2].results[0];
     if(!live)return error(409,'record_unavailable');

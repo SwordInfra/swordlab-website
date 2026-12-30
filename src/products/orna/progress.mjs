@@ -1,4 +1,4 @@
-import {effectivePlanSql} from './billing.mjs';
+import {readingGuard} from './reading-guard.mjs';
 import {readingBatch,readingSnapshot} from './reading-reset.mjs';
 import {cloudAccessCondition} from './cloud-retention.mjs';
 import {modeStatement} from './settings.mjs';
@@ -26,19 +26,7 @@ export async function progressRequest(db,userId,op,body,now=Date.now(),{resetVer
   }
   if(op==='push'){
     if(!exact(body,['changes'])||!batchValid(body.changes)||!body.changes.every(validChange)||!distinct(body.changes.map(c=>c.key)))return json({error:'invalid_request'},400);
-    // A mobile page observation must target the same live PDF generation
-    // at commit time, even if it was removed after the request was admitted.
-    const local=reader?.source==='local_pdf';
-    const guard=reader?`EXISTS (SELECT 1 FROM orna_library l
-      JOIN orna_library_state s ON s.user_id=l.user_id AND s.consent_version=1
-      JOIN orna_device_session d ON d.user_id=l.user_id
-      JOIN user u ON u.id=d.user_id AND u.emailVerified=1
-      WHERE l.user_id=? AND l.record_key=? AND json_extract(l.payload,'$.created_at')=?
-      AND json_extract(l.payload,'$.source')=? AND d.id=? AND d.access_hash=? AND d.access_expires_at>?
-      ${local?`AND (${effectivePlanSql})='pro' AND EXISTS (
-        SELECT 1 FROM orna_pdf_locations p JOIN orna_settings t ON t.user_id=p.user_id
-        WHERE p.user_id=l.user_id AND p.record_key=l.record_key AND p.provider='orna_cloud' AND t.sync_local_pdfs=1)`:''})`:'1';
-    const guardArgs=reader?[userId,reader.key,reader.createdAt,reader.source,reader.device,reader.accessHash,now,...(local?[userId,now]:[])]:[];
+    const {sql:guard,args:guardArgs}=readingGuard(userId,reader,now);
     // CAS still fences concurrent writes. When both operations have actual
     // reading times, an older or equal-time operation cannot replace the
     // committed one. Legacy requests have no trustworthy operation time.

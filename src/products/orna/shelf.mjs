@@ -1,5 +1,5 @@
 import {digest} from '../../shared/auth/extension.mjs';
-import {catalogStatement} from './library.mjs';
+import {catalogStatement,unpackTimes,libraryRequest,readingChange} from './library.mjs';
 import {ornaProductAccessAllowed} from './membership.mjs';
 import {effectivePlanSql} from './billing.mjs';
 import {readingAccess,readingSnapshot} from './reading-reset.mjs';
@@ -49,7 +49,7 @@ async function catalog(db,id,version,key,after=0,ceiling=null){
 }
 
 // library/list view=shelf projects the same catalog cursor for interactive
-// reading. Only sync clients need field clocks, categories and local paths.
+// reading. Categories and books share a cursor and a single revision fence.
 export async function listShelf(db,id,settings,input){
   const {key=null,after=0,since=null,scope}=input;
   if(Object.keys(input).some(k=>!['view','key','after','since','scope'].includes(k))||
@@ -81,9 +81,13 @@ export async function listShelf(db,id,settings,input){
   if(!delta)rows=await catalog(db,id,settings.reset_version,key,cursor);
   const page=rows.slice(0,batchSize);
   const sources=['online_pdf','local_pdf','web'];
-  const items=delta?page.filter(r=>sources.includes(JSON.parse(r.payload)?.source)):page;
-  const removed_keys=delta?page.filter(r=>r.payload===null).map(r=>r.key):[];
-  const payloads=items.map(row=>JSON.parse(row.payload));
+  const items=[],payloads=[],categories=[],removed_keys=[];
+  for(const row of page){
+    const p=JSON.parse(row.payload);
+    if(!p)removed_keys.push(row.key);
+    else if(p.kind==='category')categories.push({key:row.key,id:p.id,name:p.name});
+    else if(sources.includes(p.source)){items.push(row);payloads.push(p);}
+  }
   const keys=await Promise.all(payloads.map(p=>p.source==='web'?null:progressKey(id,p)));
   const positions=keys.filter(Boolean);
   const progress=new Map();
@@ -94,19 +98,25 @@ export async function listShelf(db,id,settings,input){
     for(const record of result.results)progress.set(record.record_key,record);
   }
   const records=await Promise.all(items.map(async(item,i)=>{
-    const {source,url,title,created_at}=payloads[i],pos=progress.get(keys[i]);
-    if(source==='web')return {key:item.key,progress_key:null,title,created_at,source,url,page_count:null,
+    const {source,url,title,created_at,local_id,category_id}=payloads[i],pos=progress.get(keys[i]);
+    const common={key:item.key,progress_key:keys[i],title,created_at,source,local_id,category_id,
+      ...readingFields(payloads[i],unpackTimes(item))};
+    if(source==='web')return {...common,url,page_count:null,
       cover:false,stored:false,cover_version:null,file_version:null,page:null,operation_at:null,revision:0};
     const online=source==='online_pdf';
     const stored=!!item.object_id&&(online?settings.store_online_pdfs:settings.sync_local_pdfs);
-    return {key:item.key,progress_key:keys[i],title,created_at,source,url:online?url:null,page_count:item.page_count,
+    return {...common,url:online?url:null,page_count:item.page_count,
       cover:!!item.cover_key,stored,
       cover_version:item.cover_key?await digest(item.cover_key):null,
       file_version:stored?await digest(item.object_id):null,
       page:pos?.page??null,operation_at:pos?.operation_at??null,revision:pos?.revision??0};
   }));
-  return json({...settings,records,delta,removed_keys,progress_hints,catalog_changes:delta?page.length:0,
+  return json({...settings,records,categories,delta,removed_keys,progress_hints,catalog_changes:delta?page.length:0,
     next_cursor:page.at(-1)?.sequence??cursor,has_more:rows.length>batchSize});
+}
+
+function readingFields(payload,{last_read_at,fields}){
+  return {last_read_at:last_read_at??null,reading_status:payload.reading_status,reading_status_at:fields?.reading_status??null};
 }
 
 // The same generation fence protects both catalog-bound progress and media.
@@ -125,6 +135,43 @@ function checkOriginal(settings,entry){
     if(!settings.sync_local_pdfs)return error(409,'pdf_storage_inactive');
     if(!entry.row.object_id)return error(404,'pdf_missing');
   }
+}
+
+const binding=({row,payload},session)=>({key:row.key,createdAt:payload.created_at,source:payload.source,
+  device:session.device,accessHash:session.hash});
+
+// Merge a sparse library/push observation against the latest catalog row.
+// Retry a competing edit against its new field clocks, without disclosing
+// private catalog data or modifying the independent progress revision.
+export async function observeReading(db,id,settings,session,input,created){
+  const c=readingChange(input);
+  if(!c)return invalid();
+  const resetVersion=settings.reset_version;
+  for(let attempt=0;attempt<3;attempt++){
+    const entry=await readGeneration(db,id,resetVersion,c.key,created);
+    if(entry instanceof Response)return entry;
+    const failure=checkOriginal(settings,entry);
+    if(failure)return failure;
+    const {row,payload}=entry;
+    if(c.last_read_at<payload.created_at)return invalid();
+    let {fields,last_read_at=0}=unpackTimes(row);
+    const result=()=>json({results:[{key:c.key,status:'applied',...readingFields(payload,{last_read_at,fields})}]});
+    const promote=c.mark_reading&&payload.reading_status==='unread'&&c.last_read_at>(fields?.reading_status??0);
+    if(!promote&&c.last_read_at<=last_read_at)return result();
+    if(row.mutation_id===c.mutation_id)return invalid();
+    if(promote){
+      payload.reading_status='reading';
+      fields={...fields,reading_status:c.last_read_at};
+    }
+    last_read_at=Math.max(last_read_at,c.last_read_at);
+    const change={key:c.key,mutation_id:c.mutation_id,payload,base_revision:row.revision,last_read_at,
+      ...(fields?{field_times:fields}:{})};
+    const response=await libraryRequest(db,id,'push',{changes:[change]},Date.now(),{resetVersion,reader:binding(entry,session)});
+    if(!response.ok)return response;
+    const {results}=await response.json();
+    if(results[0].status==='applied')return result();
+  }
+  return error(503,'library_unavailable');
 }
 
 // A record may be removed and recreated under the same key while R2 is
@@ -172,5 +219,5 @@ export async function bindProgress(db,id,settings,session,input){
   if(c.key!==await progressKey(id,payload))return invalid();
   delete c.record_key;
   delete c.created_at;
-  return {key:row.key,createdAt:payload.created_at,source:payload.source,device:session.device,accessHash:session.hash};
+  return binding(entry,session);
 }
