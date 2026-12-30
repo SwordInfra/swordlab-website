@@ -81,7 +81,13 @@ test('device grants share the catalog, files and progress with scoped permission
     const shelf=await accepted(await list({after:0}));
     assert.equal(shelf.records.length,3);
     assert.deepEqual(await accepted(await list({after:0},desktop)),shelf);
-    assert.doesNotMatch(JSON.stringify(shelf),/field_times|last_read_at|submitted_read_at|file:\/\/\//);
+    assert.doesNotMatch(JSON.stringify(shelf),/field_times|content_hash|submitted_read_at|file:\/\/\//);
+    assert.deepEqual(shelf.categories,[]);
+    assert.equal(shelf.records[0].local_id,local);
+    assert.equal(shelf.records[0].last_read_at,200);
+    assert.equal(shelf.records[0].reading_status,'reading');
+    assert.equal(shelf.records[0].reading_status_at,null);
+    assert.equal(shelf.records[2].last_read_at,null);
     assert.equal(shelf.records[0].operation_at,null);
     assert.equal(shelf.records[0].revision,0);
     const beat=async()=>accepted(await heartbeat());
@@ -108,6 +114,76 @@ test('device grants share the catalog, files and progress with scoped permission
       await accepted(await request('reading-activity/sync',desktop,{date,mutation_id:crypto.randomUUID(),
         reset_version:0,deltas:[{date,seconds:12}]}));
     };
+    await t.test('shared catalog observations preserve categories, explicit status and independent page revisions',async()=>{
+      const id=crypto.randomUUID(),name='Study',category=hash(['orna-library-v1','a','category',id]);
+      const url='https://example.org/study.pdf',key=hash(['orna-library-v1','a','online_pdf',url]);
+      const payload={...changes[1].payload,url,category_id:id,reading_status:'unread'};
+      const write=async(...changes)=>(await accepted(await request('library/push',desktop,
+        {changes:changes.map(c=>({...c,mutation_id:crypto.randomUUID()}))}))).results;
+      await write({key:category,base_revision:0,payload:{kind:'category',id,name}},
+        {key,base_revision:0,payload,field_times:{title:130,category_id:120}});
+      const added=await delta(shelf);
+      assert.equal(added.catalog_changes,2);
+      assert.deepEqual(added.categories,[{key:category,id,name}]);
+      assert.equal(added.records[0].category_id,id);
+      assert.deepEqual((await accepted(await list({},desktop))).categories,added.categories);
+      await write({key:category,base_revision:1,payload:{kind:'category',id,name:'Renamed'}});
+      const renamed=await delta(added);
+      assert.deepEqual(renamed.records,[]);
+      assert.deepEqual(renamed.categories,[{key:category,id,name:'Renamed'}]);
+      const read=(last_read_at,reading_started_at=last_read_at)=>({key,last_read_at,reading_started_at,mutation_id:crypto.randomUUID()});
+      const observe=(c,token=access,h=headers)=>request('library/push',token,{changes:[c]},h);
+      const apply=async(...args)=>(await accepted(await observe(...args))).results[0];
+      const first=read(140,null);
+      await reason(await observe(first,desktop,{'X-Orna-Reset-Version':'0'}),'invalid_request');
+      await reason(await observe({...changes[1],payload,key}),'create_only_required');
+      const missing={key,mutation_id:first.mutation_id,last_read_at:140};
+      for(const c of [missing,{...missing,mark_reading:true},{...first,payload},{...first,field_times:{}},
+        {...first,mutation_id:'oops'},read(99,null),read(200.5),read(140,99),read(140,141),read(140,120.5),
+        read(140,true),read(140,'130')])await reason(await observe(c),'invalid_request');
+      await reason(await observe(first,access,{'X-Orna-Record-Created-At':'100'}),'reading_reset_required');
+      await reason(await observe(first,desktop,{'X-Orna-Record-Created-At':'100'}),'reading_reset_required');
+      await reason(await observe(first,access,{...headers,'X-Orna-Record-Created-At':'101'}),'record_unavailable');
+      await reason(await observe({...first,key:changes[2].key}),'record_unavailable');
+      await reason(await observe({...first,key:changes[0].key}),'pdf_storage_not_entitled');
+      assert.deepEqual(await apply(first),{key,status:'applied',last_read_at:140,reading_status:'unread',reading_status_at:null});
+      const observed=await beat();
+      assert.equal(observed.shelf_version,renamed.shelf_version+1);
+      assert.deepEqual(await apply(first),await apply(first,desktop));
+      assert.deepEqual(await beat(),observed);
+      assert.deepEqual(await apply(read(170,155),desktop),{key,status:'applied',last_read_at:170,reading_status:'reading',reading_status_at:155});
+      const promoted=(await delta(observed)).records[0];
+      assert.equal(promoted.last_read_at,170);
+      assert.equal(promoted.reading_status,'reading');
+      assert.equal(promoted.reading_status_at,155);
+      assert.equal(promoted.revision,0);
+      assert.equal(promoted.page,null);
+      const row=(await accepted(await request('library/list',desktop,{after:observed.catalog_cursor}))).records[0];
+      assert.deepEqual(row.field_times,{title:130,category_id:120,reading_status:155});
+      assert.deepEqual(row.payload,{...payload,reading_status:'reading'});
+      await write({key,base_revision:row.revision,payload,field_times:{reading_status:220}});
+      // An offline session qualified before a desktop reset, but continued
+      // collecting samples after it. Upload time must not become status time.
+      const delayed=read(245,215);
+      const reset={key,status:'applied',last_read_at:245,reading_status:'unread',reading_status_at:220};
+      assert.deepEqual(await apply(delayed),reset);
+      const afterReset=await beat();
+      assert.deepEqual(await apply(delayed),reset);
+      assert.deepEqual(await apply(read(245,220)),reset);
+      assert.deepEqual(await apply(read(195)),reset);
+      assert.deepEqual(await beat(),afterReset);
+      // A newer qualifying event may arrive before the previous sample
+      // in event time. Keep the winning clock independently for each field.
+      assert.deepEqual(await apply(read(240,225)),{key,status:'applied',last_read_at:245,reading_status:'reading',reading_status_at:225});
+      await write({key,base_revision:row.revision+3,payload:{...payload,reading_status:'finished'},field_times:{reading_status:250}});
+      assert.deepEqual(await apply(read(270)),{key,status:'applied',last_read_at:270,reading_status:'finished',reading_status_at:250});
+      const beforeDelete=await beat();
+      await write({key:category,base_revision:2,payload:null},{key,base_revision:row.revision+5,payload:null});
+      const removed=await delta(beforeDelete);
+      assert.deepEqual(removed.removed_keys,[category,key]);
+      assert.deepEqual(removed.categories,[]);
+      await reason(await observe(first),'record_unavailable');
+    });
     const checkpoint=await accepted(await list({after:0}));
     await t.test('a different counter scope always requires a complete snapshot',async()=>{
       assert.equal(checkpoint.shelf_scope,'library-web');
@@ -119,6 +195,17 @@ test('device grants share the catalog, files and progress with scoped permission
     });
     await t.test('reading-time sync leaves the shelf checkpoint unchanged',async()=>{
       await activity();
+      const date='2026-12-25',mutation_id=crypto.randomUUID();
+      const body={date,mutation_id,reset_version:0,deltas:[{date,seconds:8}]};
+      const sync=(token,body,h={'X-Orna-Reset-Version':'0'})=>request('reading-activity/sync',token,body,h);
+      await reason(await sync(access,body,{}),'reading_reset_required');
+      await reason(await sync(access,body,{'X-Orna-Reset-Version':'5'}),'reading_reset_required');
+      await reason(await sync(access,{...body,reset_version:1}),'activity_reset');
+      const response=await accepted(await sync(access,body));
+      assert.equal(response.ack,mutation_id);
+      assert.equal(response.summaries.find(row=>row.period===date).read_seconds,20);
+      assert.deepEqual(await accepted(await sync(desktop,body)),response);
+      assert.deepEqual(await accepted(await sync(access,{date})),await accepted(await sync(desktop,{date})));
       const current=await beat();
       assert.equal(current.shelf_version,checkpoint.shelf_version);
       assert.equal(current.catalog_cursor,checkpoint.catalog_cursor);

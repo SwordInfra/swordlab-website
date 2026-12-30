@@ -1,7 +1,7 @@
 import {consoleAsset,builtConsole} from './products/orna/console-asset.mjs';
 import {openConsole,openPath} from './products/orna/console-open.mjs';
 import {passwordGrant} from './products/orna/password-grant.mjs';
-import {shelfAccess,listShelf,bindProgress,readMedia} from './products/orna/shelf.mjs';
+import {shelfAccess,listShelf,bindProgress,readMedia,observeReading} from './products/orna/shelf.mjs';
 import {readingReset,readingAccess} from './products/orna/reading-reset.mjs';
 import {preparePdfProviderSelection} from './products/orna/pdf-provider-selection.mjs';
 import {storageAuthPath,storageAuthorizationRequest} from './products/orna/storage-auth-api.mjs';
@@ -377,12 +377,13 @@ async function handle(request,env,ctx,reader,bundle) {
   const authOperation=['token','upgrade','refresh','logout'].some(op=>path==='/api/orna/v1/account/'+op);
   const pdfTicket=path.startsWith('/api/orna/v1/pdf/')&&path.endsWith('/content')&&!bearer(request);
   const createOnly=request.headers.get('X-Orna-Create-Only')==='1';
+  const boundCatalog=path==='/api/orna/v1/library/push'&&request.headers.has('X-Orna-Record-Created-At');
   const catalogWrite=path==='/api/orna/v1/library/push'&&request.method==='POST'||
     /^\/api\/orna\/v1\/pdf\/[A-Za-z0-9_-]{43}$/.test(path)&&request.method==='PUT';
   const mediaRead=/^\/api\/orna\/v1\/(?:pdf\/[A-Za-z0-9_-]{43}\/content|pdf-metadata\/[A-Za-z0-9_-]{43}\/cover)$/.test(path)
     &&['GET','HEAD'].includes(request.method);
   const readerOperation=catalogWrite||mediaRead||request.method==='POST'&&[
-    '/api/orna/v1/account/heartbeat','/api/orna/v1/library/list','/api/orna/v1/progress/push'
+    '/api/orna/v1/account/heartbeat','/api/orna/v1/library/list','/api/orna/v1/progress/push','/api/orna/v1/reading-activity/sync'
   ].includes(path);
   const foreignOrigin=request.headers.has('origin')&&request.headers.get('origin')!==origin;
   let admitted=null,session=null,writeSession=null,shelf;
@@ -393,8 +394,9 @@ async function handle(request,env,ctx,reader,bundle) {
     const authorize=async(id,restricted)=>{
       if(!restricted)return productAccess(id);
       if(foreignOrigin)return error(403,'invalid_origin');
-      if(catalogWrite&&!createOnly)return error(403,'create_only_required');
-      if((catalogWrite||mediaRead||path.endsWith('/progress/push'))&&!request.headers.has('X-Orna-Reset-Version'))
+      if(catalogWrite&&!createOnly&&!boundCatalog)return error(403,'create_only_required');
+      if((catalogWrite||mediaRead||path.endsWith('/progress/push')||path.endsWith('/reading-activity/sync'))&&
+        !request.headers.has('X-Orna-Reset-Version'))
         return error(409,'reading_reset_required');
       shelf=await shelfAccess(env,id,request);
       return shelf instanceof Response?shelf:true;
@@ -707,6 +709,20 @@ async function handle(request,env,ctx,reader,bundle) {
         return grant instanceof Response?grant:await listShelf(env.AUTH_DB,user.id,grant,input);
       }
       if(op==='list'&&session.restricted)return error(403,'shelf_view_required');
+      // Full sync can carry the same generation header. Only the change
+      // shape selects a sparse observation. No reader gets general writes.
+      if(op==='push'&&!createOnly){
+        const change=input.changes?.[0]??{};
+        if(Object.hasOwn(change,'reading_started_at')||
+          Object.hasOwn(change,'last_read_at')&&!Object.hasOwn(change,'payload')){
+          if(!boundCatalog)return error(400,'invalid_request');
+          if(!request.headers.has('X-Orna-Reset-Version'))return error(409,'reading_reset_required');
+          const grant=await accessShelf();
+          return grant instanceof Response?grant:await observeReading(env.AUTH_DB,user.id,grant,session,input,
+            request.headers.get('X-Orna-Record-Created-At'));
+        }
+        if(session.restricted)return error(403,'create_only_required');
+      }
       const response=await libraryRequest(env.AUTH_DB,user.id,op,input,Date.now(),{resetVersion:reset.version,writeSession});
       if(op==='push'&&response.ok&&env.ORNA_STORAGE){
         const {results}=await response.clone().json();

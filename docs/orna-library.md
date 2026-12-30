@@ -3,7 +3,7 @@
 The catalog is separate from the existing [PDF progress protocol](orna-cloud.md).
 It stores explicitly saved online PDFs, ordinary webpages, local PDF record
 descriptors (including their source file URLs) and user categories. The catalog itself does not store PDF bytes, browser history, credentials or native database contents.
-Reading-duration/open-count statistics remain local. Local PDF page progress uses the existing progress API, independently of the file archive preference in commercial Plus and Pro. Local PDF bytes use the separate Sync local PDFs preference (Pro only); legacy gate-off behavior is unchanged.
+Account reading duration syncs through `reading-activity/sync`. Per-book open counts remain local. Local PDF page progress uses the existing progress API, independently of the file archive preference in commercial Plus and Pro. Local PDF bytes use the separate Sync local PDFs preference (Pro only); legacy gate-off behavior is unchanged.
 
 ## Privacy and deployment
 
@@ -68,7 +68,9 @@ No tombstones are deleted and no additional migration is required.
 ## HTTP contract
 
 All operations are POST JSON under `/api/orna/v1/library/`, authenticated with
-`Authorization: Bearer <extension token>`.
+`Authorization: Bearer <device token>`. The table describes full catalog sync.
+Both grants can also use the [shelf view and sparse reading observations](orna-devices.md#recording-a-reading-session)
+on the same list and push routes.
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
