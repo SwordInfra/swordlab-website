@@ -206,6 +206,20 @@ export async function readMedia(db,id,request,settings,key,cover,open){
   }
 }
 
+// Check the opened PDF generation and its original before binding a read
+// or progress update to the active device.
+export async function bindReading(db,id,settings,session,key,created,position=null){
+  const entry=await readGeneration(db,id,settings.reset_version,key,created);
+  if(entry instanceof Response)return entry;
+  const failure=checkOriginal(settings,entry);
+  if(failure)return failure;
+  if(position){
+    if(entry.row.page_count!=null&&position.page>entry.row.page_count)return error(400,'page_count_mismatch');
+    if(position.key!==await progressKey(id,entry.payload))return invalid();
+  }
+  return binding(entry,session);
+}
+
 // Bind a normal progress change to the edition the reader actually opened.
 // Validate both keys and the device before handing it to the shared CAS.
 export async function bindProgress(db,id,settings,session,input){
@@ -213,14 +227,9 @@ export async function bindProgress(db,id,settings,session,input){
   const c=input.changes[0];
   if(!Number.isSafeInteger(c?.created_at)||!Number.isSafeInteger(c.page)||
     !Number.isSafeInteger(c.operation_at)||c.operation_at<=0||c.device_id!==session.device)return invalid();
-  const entry=await readGeneration(db,id,settings.reset_version,c.record_key,String(c.created_at));
-  if(entry instanceof Response)return entry;
-  const failure=checkOriginal(settings,entry);
-  if(failure)return failure;
-  const {row,payload}=entry;
-  if(row.page_count!=null&&c.page>row.page_count)return error(400,'page_count_mismatch');
-  if(c.key!==await progressKey(id,payload))return invalid();
+  const reader=await bindReading(db,id,settings,session,c.record_key,String(c.created_at),c);
+  if(reader instanceof Response)return reader;
   delete c.record_key;
   delete c.created_at;
-  return binding(entry,session);
+  return reader;
 }

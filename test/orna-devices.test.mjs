@@ -106,6 +106,24 @@ test('device grants share the catalog, files and progress with scoped permission
     const pdf='pdf/'+changes[0].key+'/content';
     await reason(await request(pdf,access,null,headers),'pdf_storage_not_entitled');
     const key=changes[1].key;
+    await t.test('reader grants can read only highlights for an accessible live edition',async()=>{
+      const path='annotations/'+key;
+      const empty={version:0,items:[],fingerprint:null};
+      const body={version:0,fingerprint:'0123456789abcdef',items:[{id:crypto.randomUUID(),color:2,rects:[[1,10,20,30,40]]}]};
+      const read=(h=headers,token=access)=>request(path,token,null,h);
+      assert.deepEqual(await accepted(await read()),empty);
+      const written=await accepted(await request(path,desktop,body,headers,'PUT'));
+      assert.deepEqual(written,{...body,version:1});
+      assert.deepEqual(await accepted(await read()),written);
+      await reason(await read({'X-Orna-Record-Created-At':'100'}),'reading_reset_required');
+      await reason(await read({'X-Orna-Reset-Version':'0'}),'invalid_request');
+      await reason(await read({...headers,'X-Orna-Record-Created-At':'101'}),'record_unavailable');
+      await reason(await read({...headers,'X-Orna-Reset-Version':'9'}),'reading_reset_required');
+      await reason(await request('annotations/'+changes[0].key,access,null,headers),'pdf_storage_not_entitled');
+      await reason(await request('annotations/'+changes[2].key,access,null,headers),'record_unavailable');
+      assert.equal((await request(path,access,{...written,items:[]},headers,'PUT')).status,401);
+      assert.deepEqual(await accepted(await read(headers,desktop)),written);
+    });
     const lookup=async key=>accepted(await list({key}));
     assert.deepEqual((await lookup(key)).records.map(r=>r.key),[key]);
     assert.equal((await lookup(changes[2].key)).records[0].source,'web');

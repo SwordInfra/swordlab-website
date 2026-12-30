@@ -12,6 +12,7 @@ All clients use `/api/orna/v1/`. The authenticated device determines permissions
 | POST | `library/push` | Use full catalog changes, a reading observation or an add-only change. |
 | POST | `reading-activity/sync` | Request account summaries or submit an idempotent batch of daily seconds. |
 | POST | `progress/push` | Send changes keyed by progress_key. A generation-bound change also includes record_key and created_at. |
+| GET | `annotations/{key}` | Read the shared PDF highlights. Reader grants require X-Orna-Reset-Version and X-Orna-Record-Created-At, a live accessible PDF and a matching device session. Match the fingerprint before displaying marks. Reader grants cannot modify highlights. |
 | GET | `pdf-metadata/{key}/cover` | Return the current cover. |
 | GET, HEAD | `pdf/{key}/content` | Supports ranges. Validate X-Orna-File-Version and byte length before reusing an original. |
 | PUT | `pdf/{key}` | Upload a PDF or atomically add its record and original. |

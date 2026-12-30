@@ -1,7 +1,7 @@
 import {consoleAsset,builtConsole} from './products/orna/console-asset.mjs';
 import {openConsole,openPath} from './products/orna/console-open.mjs';
 import {passwordGrant} from './products/orna/password-grant.mjs';
-import {shelfAccess,listShelf,bindProgress,readMedia,observeReading} from './products/orna/shelf.mjs';
+import {shelfAccess,listShelf,bindProgress,readMedia,observeReading,bindReading} from './products/orna/shelf.mjs';
 import {readingReset,readingAccess} from './products/orna/reading-reset.mjs';
 import {preparePdfProviderSelection} from './products/orna/pdf-provider-selection.mjs';
 import {storageAuthPath,storageAuthorizationRequest} from './products/orna/storage-auth-api.mjs';
@@ -382,7 +382,8 @@ async function handle(request,env,ctx,reader,bundle) {
     /^\/api\/orna\/v1\/pdf\/[A-Za-z0-9_-]{43}$/.test(path)&&request.method==='PUT';
   const mediaRead=/^\/api\/orna\/v1\/(?:pdf\/[A-Za-z0-9_-]{43}\/content|pdf-metadata\/[A-Za-z0-9_-]{43}\/cover)$/.test(path)
     &&['GET','HEAD'].includes(request.method);
-  const readerOperation=catalogWrite||mediaRead||request.method==='POST'&&[
+  const readAnnotations=request.method==='GET'&&/^\/api\/orna\/v1\/annotations\/[A-Za-z0-9_-]{43}$/.test(path);
+  const readerOperation=catalogWrite||mediaRead||readAnnotations||request.method==='POST'&&[
     '/api/orna/v1/account/heartbeat','/api/orna/v1/library/list','/api/orna/v1/progress/push','/api/orna/v1/reading-activity/sync'
   ].includes(path);
   const foreignOrigin=request.headers.has('origin')&&request.headers.get('origin')!==origin;
@@ -395,9 +396,10 @@ async function handle(request,env,ctx,reader,bundle) {
       if(!restricted)return productAccess(id);
       if(foreignOrigin)return error(403,'invalid_origin');
       if(catalogWrite&&!createOnly&&!boundCatalog)return error(403,'create_only_required');
-      if((catalogWrite||mediaRead||path.endsWith('/progress/push')||path.endsWith('/reading-activity/sync'))&&
+      if((catalogWrite||mediaRead||readAnnotations||path.endsWith('/progress/push')||path.endsWith('/reading-activity/sync'))&&
         !request.headers.has('X-Orna-Reset-Version'))
         return error(409,'reading_reset_required');
+      if(readAnnotations&&!request.headers.has('X-Orna-Record-Created-At'))return error(400,'invalid_request');
       shelf=await shelfAccess(env,id,request);
       return shelf instanceof Response?shelf:true;
     };
@@ -691,7 +693,10 @@ async function handle(request,env,ctx,reader,bundle) {
       catch(e){return e.message==='too_large'?error(413,'annotations_too_large'):error(400,'invalid_request');}
     }
     try{
-      return await annotationsRequest(env.AUTH_DB,admitted.id,key,request.headers.get('X-Orna-Record-Created-At'),body,reset.version);
+      const created=request.headers.get('X-Orna-Record-Created-At');
+      const binding=session.restricted?await bindReading(env.AUTH_DB,admitted.id,shelf,session,key,created):null;
+      if(binding instanceof Response)return binding;
+      return await annotationsRequest(env.AUTH_DB,admitted.id,key,created,body,reset.version,binding);
     }catch(e){return syncFailure(e,'annotations_unavailable');}
   }
   if(path.startsWith('/api/orna/v1/library/')){
