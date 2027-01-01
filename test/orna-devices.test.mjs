@@ -508,7 +508,7 @@ test('device grants share the catalog, files and progress with scoped permission
         await reason(await share({...shareBody,url}),'invalid_request');
       }
       await reason(await share({...shareBody,source:'local_pdf'}),'invalid_request');
-      await reason(await share({...shareBody,category_id:crypto.randomUUID()}),'invalid_request');
+      await reason(await share({...shareBody,category_id:crypto.randomUUID()}),'category_unavailable');
       await reason(await share({...shareBody,source:'online_pdf',url:'http://example.org/book.pdf'}),'invalid_request');
       await reason(await share({...shareBody,created_at:null}),'invalid_request');
       const url='https://example.com/blog/?article=1#section';
@@ -613,6 +613,87 @@ test('device grants share the catalog, files and progress with scoped permission
       const rows=await db.prepare('SELECT committed,size_bytes FROM orna_pdf_objects WHERE record_key=?').bind(winner.key).all();
       assert.deepEqual(rows.results,[{committed:1,size_bytes:content.length}]);
       assert.equal((await count()).n,before.n+2);
+    });
+    await t.test('single-record shares create or select a shelf only when the book is committed',async()=>{
+      const category_id=crypto.randomUUID(),name='Résumé 文集';
+      const header=value=>({...reset,'X-Orna-Category-Name':encodeURIComponent(value)});
+      const category=async id=>db.prepare(`SELECT json_extract(payload,'$.name') AS name FROM orna_library
+        WHERE user_id='a' AND record_key=?`).bind(hash(['orna-library-v1','a','category',id])).first();
+      const add={...shareBody,url:'https://example.org/article#start',category_id};
+      for(const value of ['', ' ', 'bad\rname', 'a'.repeat(41)]){
+        await reason(await share(add,access,header(value)),'invalid_request');
+      }
+      await reason(await share(add,access,{...reset,'X-Orna-Category-Name':'%FF'}),'invalid_request');
+      await reason(await share({...add,category_id:null},access,header(name)),'invalid_request');
+      await reason(await share({...add,category_id:'bad'},access,header(name)),'invalid_request');
+      await reason(await share(add,access,header('未分类')),'category_name_taken');
+      const checkpoint=await beat();
+      const added=await receipt(await share(add,access,header(' '+name+' ')));
+      assert.deepEqual(await receipt(await share(add,access,header(name))),{...added,status:'conflict'});
+      assert.equal(added.status,'applied');
+      assert.equal((await category(category_id)).name,name);
+      const published=await delta(checkpoint);
+      assert.deepEqual(published.categories.map(c=>c.id),[category_id]);
+      assert.equal(published.records[0].category_id,category_id);
+      assert.equal(published.catalog_changes,2);
+      const another={...add,url:'https://example.org/second.pdf',source:'online_pdf'};
+      const other=crypto.randomUUID();
+      await reason(await share({...another,category_id:other},access,header(name.toUpperCase())),'category_name_taken');
+      await reason(await share(another,access,header('Reused ID')),'category_unavailable');
+      const linked=await receipt(await share(another));
+      assert.equal((await lookup(linked.key)).records[0].category_id,category_id);
+      assert.equal((await receipt(await share({...add,category_id:other},access,header('Duplicate')))).status,'conflict');
+      assert.equal(await category(other),null);
+      await run("UPDATE orna_subscriptions SET plan='plus'");
+      const denied={...another,url:'https://example.org/over-limit.pdf',category_id:other};
+      assert.equal((await receipt(await share(denied,access,header('Over limit')))).status,'quota');
+      assert.equal(await category(other),null);
+      await run("UPDATE orna_subscriptions SET plan='pro'");
+
+      const data='%PDF-1.7 new shelf';
+      const dest={'X-Orna-Category-ID':other};
+      await reason(await upload(data,dest),'category_unavailable');
+      assert.equal((await lookup(localKey(data))).records.length,0);
+      const stored=await accepted(await upload(data,{...dest,...header('我的 PDF')}));
+      assert.equal(stored.created,true);
+      assert.equal((await category(other)).name,'我的 PDF');
+      assert.equal((await lookup(stored.key)).records[0].category_id,other);
+      const repeat=crypto.randomUUID();
+      assert.equal((await accepted(await upload(data,{'X-Orna-Category-ID':repeat,...header('Never created')}))).created,false);
+      assert.equal(await category(repeat),null);
+      const selected=await accepted(await upload(data+' 2',dest));
+      assert.equal((await lookup(selected.key)).records[0].category_id,other);
+
+      const created={...reset,'X-Orna-Record-Created-At':String(now)};
+      const move=(key,from_category_id,category_id)=>({key,mutation_id:crypto.randomUUID(),from_category_id,category_id});
+      const apply=(change,h=created,token=access)=>request('library/push',token,{changes:[change]},h);
+      const relocating=move(added.key,category_id,other);
+      await reason(await apply(relocating,reset),'create_only_required');
+      await reason(await apply(relocating,{...created,...addOnly}),'invalid_request');
+      await reason(await apply({...relocating,title:'forged'}),'invalid_request');
+      await reason(await apply({...relocating,category_id:'bad'}),'invalid_request');
+      await reason(await apply(relocating,{...created,'X-Orna-Record-Created-At':'5'}),'record_unavailable');
+      await reason(await apply(relocating,{...created,'X-Orna-Reset-Version':'2'}),'reading_reset_required');
+      await reason(await apply({...relocating,category_id:crypto.randomUUID()}),'category_unavailable');
+      const before=(await lookup(added.key)).records[0];
+      assert.equal((await receipt(await apply(relocating))).status,'applied');
+      assert.equal((await receipt(await apply(relocating))).status,'applied');
+      assert.deepEqual((await lookup(added.key)).records[0],{...before,category_id:other});
+      const newShelf=move(added.key,category_id,repeat);
+      assert.equal((await receipt(await apply(newShelf,{...created,...header('Stale')}))).status,'conflict');
+      assert.equal(await category(repeat),null);
+      const time=now+20;
+      const observation={key:stored.key,mutation_id:crypto.randomUUID(),reading_started_at:time,last_read_at:time+2};
+      await accepted(await apply(observation));
+      const original=(await lookup(stored.key)).records[0];
+      assert.equal(original.reading_status,'reading');
+      assert.equal(original.last_read_at,time+2);
+      const toNew=move(stored.key,other,repeat);
+      assert.equal((await receipt(await apply(toNew,{...created,...header('新书架')}))).status,'applied');
+      assert.equal((await category(repeat)).name,'新书架');
+      assert.deepEqual((await lookup(stored.key)).records[0],{...original,category_id:repeat});
+      assert.equal((await receipt(await apply(move(stored.key,repeat,null),created,desktop))).status,'applied');
+      assert.equal((await lookup(stored.key)).records[0].category_id,null);
     });
     const refresh={client_id,refresh_token:user.refresh_token,next_refresh_token:randomToken(),next_access_token:randomToken()};
     const rotated=await accepted(await request('account/refresh',null,refresh));

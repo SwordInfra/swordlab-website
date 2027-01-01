@@ -294,7 +294,7 @@ async function createPdf(env,provider,request,id,key,resetVersion,writeSession){
   if(!bytes)return error(400,'invalid_pdf');
   let source;
   try{source=await localSource(request,bytes);}catch{return error(400,'invalid_request');}
-  const payload={kind:'record',...source,category_id:null,reading_status:'unread'};
+  const payload={kind:'record',...source,category_id:request.headers.get('X-Orna-Category-ID'),reading_status:'unread'};
   if(!Number.isSafeInteger(payload.created_at)||payload.created_at<=0||!payload.title.trim()||
     payload.title.length>1024||await expectedKey(id,payload)!==key)return error(400,'invalid_request');
   const [prior]=await readingSnapshot(db,id,resetVersion,[
@@ -323,7 +323,8 @@ async function createPdf(env,provider,request,id,key,resetVersion,writeSession){
           AND EXISTS (SELECT 1 FROM orna_pdf_storage WHERE object_key=?)`).bind(size,candidate,candidate)
       ]};
     const changes=[{key,payload,base_revision:0,mutation_id}];
-    const response=await libraryRequest(db,id,'push',{changes},now,{resetVersion,writeSession,staged});
+    const response=await libraryRequest(db,id,'push',{changes},now,{resetVersion,writeSession,staged,
+      categoryName:request.headers.get('X-Orna-Category-Name')});
     if(!response.ok)return response;
     const {results:[{status}]}=await response.json();
     if(status==='quota')return error(409,'record_quota_exceeded');
