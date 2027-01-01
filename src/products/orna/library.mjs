@@ -128,7 +128,7 @@ function activeRecordQuota(userId,change,now){
 async function prepareCreate(userId,body,now,staged){
   if(!exact(body,['changes'])||!Array.isArray(body.changes)||body.changes.length!==1)return false;
   const c=body.changes[0],p=c?.payload;
-  if(c?.base_revision!==0||p?.kind!=='record'||p.category_id!==null||p.reading_status!=='unread'||
+  if(c?.base_revision!==0||p?.kind!=='record'||p.reading_status!=='unread'||
     !validCounter(p.created_at)||!p.created_at||c.field_times!==undefined||c.last_read_at!==undefined)return false;
   if(staged){
     if(p.source!=='local_pdf'||p.url!==null||c.key!==staged.key)return false;
@@ -149,6 +149,72 @@ async function prepareCreate(userId,body,now,staged){
   p.created_at=Math.min(p.created_at,now);
   if(c.key===undefined)c.key=await expectedKey(userId,p);
   return true;
+}
+
+// A share may use an existing category or create one with the book. Never
+// accept a standalone category mutation or an unsynchronized category ID.
+async function shareCategory(db,userId,version,id,encoded,now){
+  if(id===null)return encoded===null?null:error(400,'invalid_request');
+  const key=await expectedKey(userId,{kind:'category',id});
+  if(encoded===null)return {
+    sql:`EXISTS (SELECT 1 FROM orna_library WHERE user_id=? AND record_key=?
+      AND json_extract(payload,'$.kind')='category' AND json_extract(payload,'$.id')=?)`,
+    args:[userId,key,id]
+  };
+  let name;
+  try{name=decodeURIComponent(encoded).trim();}catch{return error(400,'invalid_request');}
+  if(!validText(name,40))return error(400,'invalid_request');
+  // SQLite lower() folds ASCII only. Compare names in JS, then fence new
+  // and renamed categories by their monotonic sequence in the write batch.
+  const [categories]=await readingSnapshot(db,userId,version,[db.prepare(
+    `SELECT sequence,json_extract(payload,'$.name') AS name FROM orna_library
+      WHERE user_id=? AND json_extract(payload,'$.kind')='category'`).bind(userId)]);
+  const normalized=name.toLowerCase();
+  if(name==='未分类'||categories.results.some(row=>row.name.toLowerCase()===normalized))
+    return {sql:'0',args:[],reason:'category_name_taken'};
+  const latest=categories.results.reduce((max,row)=>Math.max(max,row.sequence),0);
+  const mutation=crypto.randomUUID();
+  return {
+    sql:`NOT EXISTS (SELECT 1 FROM orna_library WHERE user_id=? AND record_key=?)
+      AND NOT EXISTS (SELECT 1 FROM orna_library WHERE user_id=? AND sequence>? AND json_extract(payload,'$.kind')='category')`,
+    args:[userId,key,userId,latest],
+    // Only the immediately preceding record write can authorize the insert.
+    // Conflicts, tombstones and quota failures all report zero changes.
+    commit:[
+      db.prepare('UPDATE orna_library_state SET sequence=sequence+1 WHERE user_id=? AND changes()=1').bind(userId),
+      db.prepare(`INSERT INTO orna_library(user_id,record_key,payload,revision,sequence,mutation_id,updated_at,pdf_generation,field_times)
+        SELECT user_id,?,?,1,sequence,?,?,?,? FROM orna_library_state WHERE user_id=? AND changes()=1`)
+        .bind(key,serialize({kind:'category',id,name}),mutation,now,mutation,serializeTimes({name:now}),userId)
+    ]
+  };
+}
+
+// A sparse move is an explicit operation, separate from create-only writes.
+// Re-read after a concurrent rename or reading update. A different source
+// category or book generation cannot be overwritten by a stale share sheet.
+export async function moveCategory(db,userId,resetVersion,session,body,created,categoryName){
+  const c=body?.changes?.[0];
+  if(!exact(body,['changes'])||!Array.isArray(body.changes)||body.changes.length!==1||
+    !exact(c,['key','mutation_id','from_category_id','category_id'])||!validKey(c.key)||!validUUID(c.mutation_id)||
+    ![c.from_category_id,c.category_id].every(id=>id===null||validUUID(id))||
+    c.from_category_id===c.category_id)return error(400,'invalid_request');
+  const reply=status=>json({results:[{key:c.key,status}]});
+  for(let attempt=0;attempt<3;attempt++){
+    const [rows]=await readingSnapshot(db,userId,resetVersion,[catalogStatement(db,userId,{key:c.key,shelf:true})]);
+    const row=rows.results[0],payload=row&&JSON.parse(row.payload);
+    if(!payload||String(payload.created_at)!==created)return error(409,'record_unavailable');
+    if(payload.category_id===c.category_id)return reply('applied');
+    if(payload.category_id!==c.from_category_id||row.mutation_id===c.mutation_id)return reply('conflict');
+    const now=Date.now();
+    const {fields,last_read_at}=unpackTimes(row);
+    payload.category_id=c.category_id;
+    const change={key:c.key,payload,base_revision:row.revision,mutation_id:c.mutation_id,
+      field_times:{...fields,category_id:now},...(last_read_at?{last_read_at}:{})};
+    const response=await libraryRequest(db,userId,'push',{changes:[change]},now,{resetVersion,moveSession:session,categoryName});
+    if(!response.ok)return response;
+    if((await response.json()).results[0].status==='applied')return reply('applied');
+  }
+  return reply('conflict');
 }
 
 // Recheck the actual token and lease in the write transaction. An upload
@@ -189,12 +255,12 @@ export function libraryConsentStatement(db,userId,now,gate){
     AND (${gate.sql})
     ON CONFLICT(user_id) DO NOTHING`).bind(userId,now,userId,...gate.args);
 }
-export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVersion=0,writeSession=null,staged=null,reader=null}={}){
+export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVersion=0,writeSession=null,staged=null,reader=null,moveSession=null,categoryName=null}={}){
   const gate=cloudAccessCondition(userId,now);
   const checks=[];
-  if(writeSession||reader){
+  if(writeSession||moveSession||reader){
     if(writeSession&&(op!=='push'||!await prepareCreate(userId,body,now,staged)))return error(400,'invalid_request');
-    const live=reader?readingGuard(userId,reader,now):creationGuard(userId,writeSession,now,staged);
+    const live=reader?readingGuard(userId,reader,now):creationGuard(userId,writeSession??moveSession,now,staged);
     const space=staged?.space??{sql:'1',args:[]};
     checks.push(db.prepare(`SELECT (${live.sql}) AS live,(${space.sql}) AS space`).bind(...live.args,...space.args));
     gate.sql+=` AND (${live.sql}) AND (${space.sql})`;
@@ -229,6 +295,17 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVers
     if(body.after>state.sequence)return error(400,'invalid_cursor');
     const records=rows.results.slice(0,BATCH_SIZE).map(deserialize);
     return json({pdf_metadata_supported:true,records,next_cursor:records.at(-1)?.sequence??body.after,has_more:rows.results.length>BATCH_SIZE});
+  }
+
+  let category;
+  if(writeSession||moveSession){
+    category=await shareCategory(db,userId,resetVersion,body.changes[0].payload.category_id,categoryName,now);
+    if(category instanceof Response)return category;
+    if(category){
+      checks.push(db.prepare(`SELECT (${category.sql}) AS available`).bind(...category.args));
+      gate.sql+=` AND (${category.sql})`;
+      gate.args.push(...category.args);
+    }
   }
 
   // A counter increment and its CAS mutation share a D1 transaction. Gaps
@@ -275,20 +352,27 @@ export async function libraryRequest(db,userId,op,body,now=Date.now(),{resetVers
           OR json_extract(excluded.field_times,'$.deleted_at') IS NULL
           OR json_extract(orna_library.payload,'$.kind')<>'record'
           OR json_extract(orna_library.payload,'$.created_at')<=json_extract(excluded.field_times,'$.deleted_at'))
-      ${writeSession?'RETURNING record_key':''}`)
+      ${writeSession||moveSession?'RETURNING record_key':''}`)
       .bind(userId,c.key,serialize(c.payload),c.mutation_id,now,c.mutation_id,storedTimes(c),userId,MAX_REVISION,userId,...gate.args,
         userId,c.key,c.base_revision,serialize(c.payload),...quota.args,c.last_read_at??null,mutationTimes(c),writeSession?c.payload.created_at:c.base_revision,MAX_REVISION),
     select(db,userId,c.key,quota.args.length?quota:null)
   ];});
   const [mode,stateResult,...results]=await readingBatch(db,userId,resetVersion,[
-    modeStatement(db,userId,now),stateStatement(db,userId),...checks,...statements,...(staged?.commit??[])
+    modeStatement(db,userId,now),stateStatement(db,userId),...checks,...statements,...(category?.commit??[]),...(staged?.commit??[])
   ]);
   const failure=accessError(mode,stateResult.results[0]);
   if(failure)return failure;
   if(reader&&!results.shift().results[0]?.live)return error(409,'record_unavailable');
-  if(writeSession){
-    const {live,space}=results.shift().results[0],row=results[2].results[0];
+  if(writeSession||moveSession){
+    const {live,space}=results.shift().results[0];
     if(!live)return error(409,'record_unavailable');
+    // Retried creates still acknowledge an existing book, even when the
+    // original request already committed the new category name.
+    if(category&&!results.shift().results[0]?.available&&(moveSession||!results[2].results[0]?.payload))
+      return error(409,category.reason??'category_unavailable');
+    if(moveSession)return json({results:[{key:body.changes[0].key,
+      status:results[1].results.length?'applied':'conflict'}]});
+    const row=results[2].results[0];
     if(!row?.payload&&!space)return error(409,'storage_quota_exceeded');
     if(row&&!row.payload&&!row.plan_quota_blocked)return error(409,'record_unavailable');
     // Keep push statuses but never expose an existing record or private path.

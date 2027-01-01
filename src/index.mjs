@@ -1,6 +1,7 @@
 import {consoleAsset,builtConsole} from './products/orna/console-asset.mjs';
 import {openConsole,openPath} from './products/orna/console-open.mjs';
 import {passwordGrant} from './products/orna/password-grant.mjs';
+import {listShareShelves} from './products/orna/share-shelves.mjs';
 import {shelfAccess,listShelf,bindProgress,readMedia,observeReading,bindReading} from './products/orna/shelf.mjs';
 import {readingReset,readingAccess} from './products/orna/reading-reset.mjs';
 import {preparePdfProviderSelection} from './products/orna/pdf-provider-selection.mjs';
@@ -28,7 +29,7 @@ import {pdfEntry} from './products/orna/pdf-entry.mjs';
 import {pdfRequest,onPdfLibraryMutation,collectPdfGarbage} from './products/orna/pdf-storage.mjs';
 import {externalPdfUploadRequest,isExternalUploadOperation} from './products/orna/external-pdf-upload-api.mjs';
 import {metadataRequest,collectCoverGarbage} from './products/orna/pdf-metadata.mjs';
-import { libraryRequest } from './products/orna/library.mjs';
+import {libraryRequest,moveCategory} from './products/orna/library.mjs';
 import {annotationsRequest,annotationBytes} from './products/orna/annotations.mjs';
 import {checkoutEnabled,getEntitlements,getTrialStatus} from './products/orna/billing.mjs';
 import {cloudAccess} from './products/orna/cloud-retention.mjs';
@@ -715,26 +716,31 @@ async function handle(request,env,ctx,reader,bundle) {
     let input;try{input=await readBody(request,op==='push'?192*1024:16384);}catch{return error(400,'invalid_request');}
     try{
       if(!await cloudRequestAllowed(env.AUTH_DB,user.id))return error(409,'sync_mode_inactive');
-      if(op==='list'&&input.view==='shelf'){
+      if(op==='list'&&['share','shelf'].includes(input.view)){
         const grant=await accessShelf();
-        return grant instanceof Response?grant:await listShelf(env.AUTH_DB,user.id,grant,input);
+        const list=input.view==='share'?listShareShelves:listShelf;
+        return grant instanceof Response?grant:await list(env.AUTH_DB,user.id,grant,input);
       }
       if(op==='list'&&session.restricted)return error(403,'shelf_view_required');
       // Full sync can carry the same generation header. Only the change
-      // shape selects a sparse observation. No reader gets general writes.
+      // shape selects a sparse operation. No reader gets general writes.
+      const categoryName=request.headers.get('X-Orna-Category-Name');
       if(op==='push'&&!createOnly){
         const change=input.changes?.[0]??{};
-        if(Object.hasOwn(change,'reading_started_at')||
+        const move=Object.hasOwn(change,'from_category_id');
+        if(move||Object.hasOwn(change,'reading_started_at')||
           Object.hasOwn(change,'last_read_at')&&!Object.hasOwn(change,'payload')){
           if(!boundCatalog)return error(400,'invalid_request');
           if(!request.headers.has('X-Orna-Reset-Version'))return error(409,'reading_reset_required');
           const grant=await accessShelf();
-          return grant instanceof Response?grant:await observeReading(env.AUTH_DB,user.id,grant,session,input,
-            request.headers.get('X-Orna-Record-Created-At'));
+          if(grant instanceof Response)return grant;
+          const created=request.headers.get('X-Orna-Record-Created-At');
+          return move?await moveCategory(env.AUTH_DB,user.id,grant.reset_version,session,input,created,categoryName)
+            :await observeReading(env.AUTH_DB,user.id,grant,session,input,created);
         }
         if(session.restricted)return error(403,'create_only_required');
       }
-      const response=await libraryRequest(env.AUTH_DB,user.id,op,input,Date.now(),{resetVersion:reset.version,writeSession});
+      const response=await libraryRequest(env.AUTH_DB,user.id,op,input,Date.now(),{resetVersion:reset.version,writeSession,categoryName});
       if(op==='push'&&response.ok&&env.ORNA_STORAGE){
         const {results}=await response.clone().json();
         await onPdfLibraryMutation(env.AUTH_DB,env.ORNA_STORAGE,user.id,results,reset.version).catch(()=>{});
