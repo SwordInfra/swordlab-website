@@ -16,7 +16,7 @@
   },
   "description": "SwordLab studio website and shared product backend platform",
   "dependencies": {
-    "@noble/hashes": "2.4.0",
+    "@noble/hashes": "2.5.1",
     "aws4fetch": "1.0.20",
     "better-auth": "1.7.31",
     "jose": "6.2.18"
